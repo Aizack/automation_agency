@@ -584,7 +584,7 @@ export const PublicRestaurantMenu: React.FC<PublicRestaurantMenuProps> = ({ clie
                             onClick={() => setIsCartOpen(true)}
                             className="px-5 py-3 bg-[#D9381E] hover:bg-[#C22E15] text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-2 shadow-sm"
                         >
-                            <span>Ver Pedido</span>
+                            <span>🛎️ Ver Detalle y Pedir</span>
                             <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                         </button>
                     </div>
@@ -802,7 +802,11 @@ export const PublicRestaurantMenu: React.FC<PublicRestaurantMenuProps> = ({ clie
                             className="w-full py-4 bg-[#D9381E] hover:bg-[#C22E15] text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
                         >
                             <span className="material-symbols-outlined text-[20px]">send</span>
-                            {submitting ? 'Enviando Pedido a Cocina...' : '🚀 Confirmar & Enviar Pedido a Cocina'}
+                            {submitting
+                                ? 'Enviando Pedido...'
+                                : orderType === 'mesa'
+                                    ? '🛎️ Confirmar y Enviar Pedido al Mesero'
+                                    : '🛵 Confirmar Pedido a Domicilio'}
                         </button>
                     </div>
                 </div>
@@ -821,7 +825,7 @@ export const PublicRestaurantMenu: React.FC<PublicRestaurantMenuProps> = ({ clie
                         </div>
                         <div>
                             <h3 className="font-serif font-bold text-[#2C2825] text-xl">
-                                {orderType === 'domicilio' ? '🟡 Pedido Registrado (Pago Pendiente)' : '¡Pedido Recibido en Cocina!'}
+                                {orderType === 'domicilio' ? '🟡 Pedido Registrado (Pago Pendiente)' : '🛎️ ¡Pedido Enviado al Mesero!'}
                             </h3>
                             <p className="text-xs text-[#6C655F] mt-1.5 leading-relaxed">
                                 {orderType === 'domicilio' ? (
@@ -830,7 +834,7 @@ export const PublicRestaurantMenu: React.FC<PublicRestaurantMenuProps> = ({ clie
                                     </>
                                 ) : (
                                     <>
-                                        Tu comanda <strong>#{orderSuccess.order_number}</strong> para la <strong>Mesa #{tableNumber}</strong> ha sido enviada al KDS de cocina.
+                                        Tu pedido <strong>#{orderSuccess.order_number}</strong> para la <strong>Mesa #{tableNumber}</strong> ha sido recibido. Tu mesero te atenderá y llevará los platos a tu mesa.
                                     </>
                                 )}
                             </p>

@@ -35,7 +35,7 @@ import { SaaSErpHabilitacionDian } from './SaaSErpHabilitacionDian';
 import { SaaSErpAiAgentModule } from './SaaSErpAiAgentModule';
 import { SaaSErpEmployeeProfile } from './SaaSErpEmployeeProfile';
 import { NotificationBell } from './NotificationBell';
-import { FrantErpMobileView } from './FrantErpMobileView';
+import { MobileRoleRouter } from '../mobile/router/MobileRoleRouter';
 import { SaaSErpECommerceWizard } from './SaaSErpECommerceWizard';
 
 interface Client {
@@ -1090,7 +1090,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
 
   if (isMobile) {
     return (
-      <FrantErpMobileView
+      <MobileRoleRouter
         clientId={clientId}
         clientData={clientData}
         activeTab={activeTab}

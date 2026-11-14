@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../utils/api';
 import JsBarcode from 'jsbarcode';
-import { printBarcodes, previewBarcodes, LABEL_PRINT_PROFILES, DEFAULT_LABEL_PRINT_SETTINGS, type LabelProfileId } from '../utils/barcodePrinter';
+import { printBarcodes, LABEL_PRINT_PROFILES, DEFAULT_LABEL_PRINT_SETTINGS, type LabelProfileId } from '../utils/barcodePrinter';
 import { 
     checkPrintAgentStatus, 
      
@@ -654,6 +654,7 @@ export const SaaSErpInventory: React.FC<SaaSErpInventoryProps> = ({ clientId: ra
             setPrintQuantity(prod.stock || 1);
         }
         setIsPrintModalOpen(true);
+        setShowDirectConfirm(false);
     };
 
     const getItemsToPrint = (): any[] => {
@@ -703,14 +704,23 @@ export const SaaSErpInventory: React.FC<SaaSErpInventoryProps> = ({ clientId: ra
         setIsPrintModalOpen(false);
     };
 
+    const [showDirectConfirm, setShowDirectConfirm] = useState(false);
+
     const handlePrintDirectWindows = () => {
         const items = getItemsToPrint();
         if (items.length === 0) {
             alert('Por favor, ingresa al menos 1 copia para imprimir.');
             return;
         }
+        setShowDirectConfirm(true);
+    };
+
+    const handleExecuteDirectWindowsPrint = () => {
+        const items = getItemsToPrint();
+        if (items.length === 0) return;
         const printer = selectedAgentPrinter || getSavedThermalPrinter() || 'Print Etiquetas y recibos';
         triggerProtocolPrint('print', { items, printer, density: 8, speed: 3 }, printer);
+        setShowDirectConfirm(false);
         setIsPrintModalOpen(false);
     };
 
@@ -720,8 +730,7 @@ export const SaaSErpInventory: React.FC<SaaSErpInventoryProps> = ({ clientId: ra
             alert('Por favor, ingresa al menos 1 copia para previsualizar.');
             return;
         }
-        const selectedSettings = LABEL_PRINT_PROFILES[printProfileId] || DEFAULT_LABEL_PRINT_SETTINGS;
-        previewBarcodes(items, selectedSettings);
+        setShowDirectConfirm(true);
     };
 
     // Categories and Refill States
@@ -2135,8 +2144,102 @@ export const SaaSErpInventory: React.FC<SaaSErpInventoryProps> = ({ clientId: ra
                                     </div>
                                 </div>
                             </div>
-                            <div className="space-y-4">
-                                {/* Selector de Variante / Color si el producto tiene variantes */}
+                            {showDirectConfirm ? (
+                                <div className="space-y-4">
+                                    <div className="bg-[#FAF8F5] border border-[#161616] p-4 space-y-3">
+                                        <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-2">
+                                            <span className="text-xs font-bold uppercase tracking-wider text-[#D9381E] flex items-center gap-1.5 font-mono">
+                                                <span className="material-symbols-outlined text-[18px]">verified</span>
+                                                Vista Previa del Rollo Térmico Doble (2 Columnas)
+                                            </span>
+                                            <span className="text-[10px] font-mono font-bold bg-[#161616] text-white px-2 py-0.5">
+                                                TSPL RAW • 203 DPI
+                                            </span>
+                                        </div>
+
+                                        <p className="text-xs text-[#6B6862] leading-relaxed">
+                                            Así saldrán exactamente las etiquetas en tu impresora <strong>4BARCODE 3B-365B</strong> (rollo de 2 columnas de 65.5 x 15 mm):
+                                        </p>
+
+                                        {/* Simulación física del papel con 2 etiquetas por fila */}
+                                        <div className="bg-[#EAE7DE] p-4 border border-[#E2DFD7] flex justify-center">
+                                            <div className="grid grid-cols-2 gap-2 max-w-sm w-full">
+                                                {/* Sticker Izquierdo */}
+                                                <div className="bg-white p-2.5 border border-stone-300 shadow-xs text-center space-y-1">
+                                                    <div className="text-[9px] font-bold text-[#161616] truncate uppercase">
+                                                        {printProduct.name}
+                                                    </div>
+                                                    <div className="flex justify-center my-0.5">
+                                                        <BarcodeSVG value={activePrintSku || '000000'} size="sm" />
+                                                    </div>
+                                                    <div className="flex justify-between items-center text-[9px] font-mono font-bold text-[#161616] pt-0.5 border-t border-stone-200">
+                                                        <span>{activePrintSku}</span>
+                                                        <span className="text-[#D9381E]">{formatPrice(printProduct.price)}</span>
+                                                    </div>
+                                                </div>
+
+                                                {/* Sticker Derecho */}
+                                                <div className="bg-white p-2.5 border border-stone-300 shadow-xs text-center space-y-1">
+                                                    <div className="text-[9px] font-bold text-[#161616] truncate uppercase">
+                                                        {printProduct.name}
+                                                    </div>
+                                                    <div className="flex justify-center my-0.5">
+                                                        <BarcodeSVG value={activePrintSku || '000000'} size="sm" />
+                                                    </div>
+                                                    <div className="flex justify-between items-center text-[9px] font-mono font-bold text-[#161616] pt-0.5 border-t border-stone-200">
+                                                        <span>{activePrintSku}</span>
+                                                        <span className="text-[#D9381E]">{formatPrice(printProduct.price)}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Parámetros de Impresión */}
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono bg-white p-3 border border-[#E2DFD7]">
+                                            <div>
+                                                <span className="text-[10px] text-[#6B6862] block">TOTAL ETIQUETAS:</span>
+                                                <strong className="text-sm text-[#161616]">
+                                                    {getItemsToPrint().reduce((sum, it) => sum + (parseInt(it.quantity) || 0), 0)} stickers
+                                                </strong>
+                                            </div>
+                                            <div>
+                                                <span className="text-[10px] text-[#6B6862] block">FILAS EN ROLLO:</span>
+                                                <strong className="text-sm text-[#161616]">
+                                                    {Math.ceil(getItemsToPrint().reduce((sum, it) => sum + (parseInt(it.quantity) || 0), 0) / 2)} avances
+                                                </strong>
+                                            </div>
+                                            <div className="sm:col-span-1 col-span-2">
+                                                <span className="text-[10px] text-[#6B6862] block">IMPRESORA DESTINO:</span>
+                                                <strong className="text-xs text-emerald-800 truncate block">
+                                                    {selectedAgentPrinter || getSavedThermalPrinter() || 'Print Etiquetas y recibos'}
+                                                </strong>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Botones de Confirmación */}
+                                    <div className="flex justify-end gap-3 pt-3 border-t border-[#E2DFD7]">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowDirectConfirm(false)}
+                                            className="px-4 py-2.5 bg-white hover:bg-[#EAE7DE] border border-[#E2DFD7] text-[#161616] text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                                        >
+                                            Volver y Ajustar
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleExecuteDirectWindowsPrint}
+                                            className="px-6 py-2.5 bg-[#D9381E] hover:bg-[#B82E17] text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer flex items-center gap-2 shadow-sm"
+                                        >
+                                            <span className="material-symbols-outlined text-[18px]">bolt</span>
+                                            Confirmar y Enviar al Cabezal ({getItemsToPrint().reduce((sum, it) => sum + (parseInt(it.quantity) || 0), 0)} u.)
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="space-y-4">
+                                        {/* Selector de Variante / Color si el producto tiene variantes */}
                                 {printProduct.variants && printProduct.variants.length > 0 && (
                                     <div className="space-y-3">
                                         {/* Selector de Modo: Individual o Todas Juntas */}
@@ -2454,6 +2557,8 @@ export const SaaSErpInventory: React.FC<SaaSErpInventoryProps> = ({ clientId: ra
                                     Imprimir Directo (Agente Windows)
                                 </button>
                             </div>
+                        </>
+                    )}
                         </div>
                     </div>,
                     document.body

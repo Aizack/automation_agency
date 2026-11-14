@@ -111,31 +111,31 @@ export const SaaSErpPrintingSettings: React.FC = () => {
                                 AGENTE ACTIVO (v{agentVersion})
                             </span>
                         ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-red-900 text-xs font-mono font-bold">
-                                <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                                AGENTE NO DETECTADO
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#EFF6FF] border border-[#BFDBFE] text-blue-900 text-xs font-mono font-bold" title="El navegador restringe la lectura de puertos locales, pero el protocolo directo de Windows está activo y listo para imprimir.">
+                                <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                                IMPRESIÓN DIRECTA (WINDOWS) LISTA
                             </span>
                         )}
                         <button
                             type="button"
+                            onClick={handleDirectProtocolTest}
+                            className="px-4 py-2 bg-[#D9381E] hover:bg-[#B82E17] text-white text-xs font-bold font-mono uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition shadow-sm"
+                            title="Dispara la impresión directamente a Windows (funciona sin importar las restricciones del navegador)"
+                        >
+                            <span className="material-symbols-outlined text-[18px]">bolt</span>
+                            Imprimir Etiqueta de Prueba
+                        </button>
+                        <button
+                            type="button"
                             onClick={checkStatus}
                             disabled={checking}
-                            className="px-3 py-1.5 bg-[#FAF8F5] hover:bg-[#EAE7DE] border border-[#E2DFD7] text-[#161616] text-xs font-bold font-mono uppercase tracking-wider flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
-                            title="Verificar conexión local con http://127.0.0.1:19890"
+                            className="px-3 py-2 bg-[#FAF8F5] hover:bg-[#EAE7DE] border border-[#E2DFD7] text-[#6B6862] text-xs font-mono uppercase tracking-wider flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
+                            title="Comprobar si el navegador permite comunicación HTTP local"
                         >
                             <span className={`material-symbols-outlined text-[16px] ${checking ? 'animate-spin' : ''}`}>
                                 refresh
                             </span>
-                            {checking ? 'Verificando...' : 'Verificar'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleDirectProtocolTest}
-                            className="px-3 py-1.5 bg-[#D9381E] hover:bg-[#B82E17] text-white text-xs font-bold font-mono uppercase tracking-wider flex items-center gap-1 cursor-pointer transition shadow-xs"
-                            title="Dispara la impresión directamente a Windows (funciona incluso con VPN o sin HTTP)"
-                        >
-                            <span className="material-symbols-outlined text-[16px]">bolt</span>
-                            Imprimir Prueba Directa
+                            {checking ? 'Verificando...' : 'Re-verificar HTTP'}
                         </button>
                     </div>
                 </div>

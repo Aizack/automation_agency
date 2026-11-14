@@ -125,16 +125,38 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
         }
     };
 
+    const parseUtcDate = (dateStr: string) => {
+        if (!dateStr) return new Date();
+        if (!dateStr.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(dateStr)) {
+            return new Date(dateStr.replace(' ', 'T') + 'Z');
+        }
+        return new Date(dateStr);
+    };
+
     // Semáforo de Tiempo
     const getTimerColor = (createdAt: string) => {
-        const elapsedMins = (currentTime.getTime() - new Date(createdAt).getTime()) / (1000 * 60);
-        if (elapsedMins < 8) return { bg: 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400', label: '🟢 En tiempo' };
-        if (elapsedMins < 15) return { bg: 'bg-amber-500/10 border-amber-500/40 text-amber-400', label: '🟡 Atención' };
-        return { bg: 'bg-rose-500/20 border-rose-500/60 text-rose-400 animate-pulse', label: '🔴 Demorado' };
+        const orderDate = parseUtcDate(createdAt);
+        const elapsedMins = Math.max(0, (currentTime.getTime() - orderDate.getTime()) / (1000 * 60));
+        if (elapsedMins < 8) return {
+            cardBg: 'bg-white border-[#2D5A27]',
+            badgeBg: 'bg-[#EAF2ED] text-[#2D5A27] border-[#2D5A27]/30',
+            label: '🟢 En tiempo'
+        };
+        if (elapsedMins < 15) return {
+            cardBg: 'bg-white border-[#B06000]',
+            badgeBg: 'bg-[#FEF7E0] text-[#B06000] border-[#B06000]/30',
+            label: '🟡 Atención'
+        };
+        return {
+            cardBg: 'bg-[#FDF2F0] border-[#D9381E] ring-1 ring-[#D9381E]',
+            badgeBg: 'bg-[#FCE8E6] text-[#D9381E] border-[#D9381E]/30',
+            label: '🔴 Demorado'
+        };
     };
 
     const getElapsedMinutes = (createdAt: string) => {
-        const diffMs = currentTime.getTime() - new Date(createdAt).getTime();
+        const orderDate = parseUtcDate(createdAt);
+        const diffMs = Math.max(0, currentTime.getTime() - orderDate.getTime());
         const mins = Math.floor(diffMs / 60000);
         const secs = Math.floor((diffMs % 60000) / 1000);
         return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
@@ -211,32 +233,32 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
                         return (
                             <div
                                 key={ord.id}
-                                className={`rounded-3xl border p-4 space-y-4 flex flex-col justify-between transition-all shadow-lg ${timer.bg}`}
+                                className={`p-4 space-y-4 flex flex-col justify-between transition-all shadow-md rounded-none border-2 ${timer.cardBg}`}
                             >
                                 <div className="space-y-3">
                                     {/* Cabecera Tarjeta con Distinción de Tipo de Pedido */}
-                                    <div className="flex items-center justify-between border-b border-outline/10 pb-3">
+                                    <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
                                         <div>
                                             <div className="flex items-center gap-1.5 mb-1">
-                                                <span className="text-xs font-bold text-primary uppercase tracking-wider">
-                                                    {ord.order_number}
+                                                <span className="text-xs font-mono font-black text-[#D9381E] uppercase tracking-wider">
+                                                    #{ord.order_number}
                                                 </span>
                                                 {ord.order_type === 'domicilio' || (!ord.table_number && ord.customer_name) ? (
-                                                    <span className="bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[9px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 animate-pulse">
-                                                        🛵 DOMICILIO (EMPAQUE DE VIAJE)
+                                                    <span className="bg-[#E8F4F8] text-[#006699] border border-[#006699]/30 text-[9px] font-mono font-bold px-2 py-0.5 rounded-none flex items-center gap-1">
+                                                        🛵 DOMICILIO
                                                     </span>
                                                 ) : ord.order_type === 'para_llevar' || !ord.table_number ? (
-                                                    <span className="bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[9px] font-black px-2 py-0.5 rounded-full flex items-center gap-1">
-                                                        🛍️ PARA LLEVAR (RECOGIDA)
+                                                    <span className="bg-[#FAF8F5] text-[#161616] border border-[#E2DFD7] text-[9px] font-mono font-bold px-2 py-0.5 rounded-none flex items-center gap-1">
+                                                        🛍️ PARA LLEVAR
                                                     </span>
                                                 ) : (
-                                                    <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-black px-2 py-0.5 rounded-full flex items-center gap-1">
-                                                        🪑 SERVICIO EN MESA (VAJILLA)
+                                                    <span className="bg-[#E6F4EA] text-[#137333] border border-[#137333]/30 text-[9px] font-mono font-bold px-2 py-0.5 rounded-none flex items-center gap-1">
+                                                        🪑 MESA {ord.table_number || 'SALÓN'}
                                                     </span>
                                                 )}
                                             </div>
 
-                                            <h3 className="text-base font-extrabold text-on-surface flex items-center gap-1.5">
+                                            <h3 className="text-base font-serif font-bold text-[#161616] flex items-center gap-1.5">
                                                 <span>{ord.station === 'bar' ? '🍹' : '🍽️'}</span>
                                                 {ord.table_number
                                                     ? `Mesa ${ord.table_number} (${ord.zone || 'Salón'})`
@@ -246,37 +268,39 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
 
                                         {/* Temporizador */}
                                         <div className="text-right">
-                                            <span className="font-mono text-sm font-black text-on-surface block">
+                                            <span className="font-mono text-base font-bold text-[#161616] block">
                                                 ⏱️ {elapsed}
                                             </span>
-                                            <span className="text-[10px] font-bold uppercase">{timer.label}</span>
+                                            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 border ${timer.badgeBg}`}>
+                                                {timer.label}
+                                            </span>
                                         </div>
                                     </div>
 
                                     {/* Mesero Asignado */}
                                     {ord.waiter_name && (
-                                        <div className="text-[11px] text-on-surface-variant flex items-center gap-1">
+                                        <div className="text-xs text-[#76746E] flex items-center gap-1 font-mono">
                                             <span className="material-symbols-outlined text-[14px]">person</span>
-                                            Mesero: <strong className="text-on-surface">{ord.waiter_name}</strong>
+                                            Mesero: <strong className="text-[#161616]">{ord.waiter_name}</strong>
                                         </div>
                                     )}
 
                                     {/* Lista de Ítems / Platos */}
-                                    <div className="space-y-2.5 my-2">
+                                    <div className="space-y-2 my-2">
                                         {ord.items && ord.items.map((item, idx) => (
-                                            <div key={idx} className="bg-surface/50 border border-outline/10 p-2.5 rounded-2xl text-xs space-y-1">
-                                                <div className="flex items-center justify-between font-bold text-on-surface">
-                                                    <span>{item.name}</span>
+                                            <div key={idx} className="bg-[#FAF8F5] border border-[#E2DFD7] p-2.5 rounded-none text-xs space-y-1">
+                                                <div className="flex items-center justify-between font-bold text-[#161616]">
+                                                    <span className="font-serif text-sm">{item.name}</span>
                                                     <div className="flex items-center gap-1.5">
                                                         <button
                                                             type="button"
                                                             onClick={() => handleViewRecipe(undefined, item.name)}
-                                                            className="text-[10px] bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 px-1.5 py-0.5 rounded-lg transition font-medium cursor-pointer"
-                                                            title="Ver Receta Secreta e Instructivo SOP"
+                                                            className="text-[10px] font-mono bg-white hover:bg-[#FAF8F5] text-[#161616] border border-[#E2DFD7] px-1.5 py-0.5 rounded-none transition font-bold cursor-pointer"
+                                                            title="Ver Receta e Instructivo SOP"
                                                         >
                                                             📖 SOP
                                                         </button>
-                                                        <span className="bg-primary/20 text-primary px-2 py-0.5 rounded-full font-black text-[11px]">
+                                                        <span className="bg-[#161616] text-[#F6F4EE] px-2 py-0.5 rounded-none font-mono font-bold text-xs">
                                                             x{item.quantity}
                                                         </span>
                                                     </div>
@@ -284,21 +308,21 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
 
                                                 {/* Remociones (Notas en rojo) */}
                                                 {item.removals && item.removals.length > 0 && (
-                                                    <div className="text-[11px] text-rose-400 font-semibold flex items-start gap-1">
-                                                        <span>🚫</span> {item.removals.join(', ')}
+                                                    <div className="text-[11px] text-[#C5221F] font-mono font-semibold flex items-start gap-1">
+                                                        <span>🚫</span> Sin: {item.removals.join(', ')}
                                                     </div>
                                                 )}
 
                                                 {/* Adicionales (Notas en verde) */}
                                                 {item.additions && item.additions.length > 0 && (
-                                                    <div className="text-[11px] text-emerald-400 font-semibold flex items-start gap-1">
-                                                        <span>➕</span> {item.additions.join(', ')}
+                                                    <div className="text-[11px] text-[#137333] font-mono font-semibold flex items-start gap-1">
+                                                        <span>➕</span> Con: {item.additions.join(', ')}
                                                     </div>
                                                 )}
 
                                                 {/* Notas especiales del cliente */}
                                                 {item.notes && (
-                                                    <div className="text-[11px] text-amber-400 italic font-medium">
+                                                    <div className="text-[11px] text-[#B06000] font-mono italic">
                                                         📝 "{item.notes}"
                                                     </div>
                                                 )}
@@ -308,19 +332,19 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
 
                                     {/* Notas generales de la comanda */}
                                     {ord.notes && (
-                                        <div className="bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-2xl text-xs text-amber-300 font-medium">
+                                        <div className="bg-[#FEF7E0] border border-[#B06000]/30 p-2.5 rounded-none text-xs text-[#B06000] font-mono">
                                             💡 Nota: {ord.notes}
                                         </div>
                                     )}
                                 </div>
 
                                 {/* Acciones KDS */}
-                                <div className="pt-3 border-t border-outline/10 space-y-2">
+                                <div className="pt-3 border-t border-[#E2DFD7] space-y-2">
                                     {ord.status === 'pending' && (
                                         <button
                                             type="button"
                                             onClick={() => handleUpdateStatus(ord.id, 'in_preparation')}
-                                            className="w-full py-2.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                                            className="w-full py-2.5 bg-[#B06000] hover:bg-[#8e4d00] text-white font-mono font-bold text-xs rounded-none transition cursor-pointer flex items-center justify-center gap-1.5 uppercase shadow-xs border-0"
                                         >
                                             <span className="material-symbols-outlined text-[16px]">skillet</span>
                                             Iniciar Preparación
@@ -331,7 +355,7 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
                                         <button
                                             type="button"
                                             onClick={() => handleUpdateStatus(ord.id, 'ready')}
-                                            className="w-full py-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                                            className="w-full py-2.5 bg-[#137333] hover:bg-[#0e5c27] text-white font-mono font-bold text-xs rounded-none transition cursor-pointer flex items-center justify-center gap-1.5 uppercase shadow-xs border-0"
                                         >
                                             <span className="material-symbols-outlined text-[16px]">check_circle</span>
                                             Marcar Listo para Servir
@@ -339,7 +363,7 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
                                     )}
 
                                     {ord.status === 'ready' && (
-                                        <div className="bg-emerald-500/20 border border-emerald-500/40 p-2.5 rounded-xl text-center text-xs font-bold text-emerald-400 flex flex-col items-center justify-center gap-2">
+                                        <div className="bg-[#E6F4EA] border border-[#137333]/40 p-2.5 rounded-none text-center text-xs font-mono font-bold text-[#137333] flex flex-col items-center justify-center gap-2">
                                             <div className="flex items-center gap-1">
                                                 <span className="material-symbols-outlined text-[18px]">notifications_active</span>
                                                 ¡Listo! Esperando Recogida por Mesero
@@ -347,7 +371,7 @@ export const RestaurantKdsDisplay: React.FC<RestaurantKdsDisplayProps> = ({ clie
                                             <button
                                                 type="button"
                                                 onClick={() => handleUpdateStatus(ord.id, 'delivered')}
-                                                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 border-0 shadow-sm"
+                                                className="w-full py-2 bg-[#161616] hover:bg-[#2b2b2b] text-[#F6F4EE] rounded-none font-mono font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 border-0 shadow-xs uppercase tracking-wider"
                                             >
                                                 <span className="material-symbols-outlined text-[16px]">done_all</span>
                                                 Marcar Entregado a Mesa (Archivar)

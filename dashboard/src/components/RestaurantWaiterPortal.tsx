@@ -69,9 +69,17 @@ export const RestaurantWaiterPortal: React.FC<RestaurantWaiterPortalProps> = ({ 
         try {
             const payload = JSON.stringify({ c: clientId, t: tNumber });
             const b64 = btoa(payload).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-            return `${window.location.protocol}//${window.location.host}/m/t_${b64}`;
+            let host = window.location.host;
+            if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+                host = `${window.location.hostname === 'localhost' ? '192.168.1.62' : window.location.hostname}:5174`;
+            }
+            return `${window.location.protocol}//${host}/m/t_${b64}`;
         } catch {
-            return `${window.location.protocol}//${window.location.host}/m/${clientId}?table=${encodeURIComponent(tNumber)}`;
+            let host = window.location.host;
+            if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+                host = `${window.location.hostname === 'localhost' ? '192.168.1.62' : window.location.hostname}:5174`;
+            }
+            return `${window.location.protocol}//${host}/m/${clientId}?table=${encodeURIComponent(tNumber)}`;
         }
     };
 
@@ -319,6 +327,7 @@ export const RestaurantWaiterPortal: React.FC<RestaurantWaiterPortalProps> = ({ 
             case 'free': return 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400';
             case 'occupied': return 'bg-rose-500/20 border-rose-500/50 text-rose-400';
             case 'waiting_food': return 'bg-amber-500/20 border-amber-500/50 text-amber-400';
+            case 'served': return 'bg-purple-500/20 border-purple-500/50 text-purple-700';
             case 'billing': return 'bg-sky-500/20 border-sky-500/50 text-sky-400';
             default: return 'bg-surface-container border-outline/20 text-on-surface';
         }
@@ -329,6 +338,7 @@ export const RestaurantWaiterPortal: React.FC<RestaurantWaiterPortalProps> = ({ 
             case 'free': return 'Libre';
             case 'occupied': return 'Ocupada';
             case 'waiting_food': return 'En Cocina';
+            case 'served': return 'Platos Servidos';
             case 'billing': return 'Pidiendo Cuenta';
             default: return status;
         }
@@ -364,6 +374,7 @@ export const RestaurantWaiterPortal: React.FC<RestaurantWaiterPortalProps> = ({ 
                         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#2D5A27]"></span> Libre</span>
                         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#D9381E]"></span> Ocupada</span>
                         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#9E5D14]"></span> En Cocina</span>
+                        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#6B21A8]"></span> Platos Servidos</span>
                         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#1D5288]"></span> Pidiendo Cuenta</span>
                     </div>
                 </div>

@@ -11405,13 +11405,17 @@ export const server = app.listen(PORT, () => {
     try {
       const { clientId } = req.params;
       const station = req.query.station as string; // 'kitchen' o 'bar'
+      const includeDelivered = req.query.includeDelivered === 'true';
+      const statusFilter = includeDelivered
+        ? "('pending', 'in_preparation', 'ready', 'delivered')"
+        : "('pending', 'in_preparation', 'ready')";
       let query = `
-        SELECT k.id, k.order_number, k.station, k.status, k.items, k.notes, k.prep_start_time, k.ready_time, k.created_at,
+        SELECT k.id, k.table_id, k.order_number, k.station, k.status, k.items, k.notes, k.prep_start_time, k.ready_time, k.created_at,
                t.table_number, t.zone, e.name as waiter_name
         FROM kitchen_orders k
         LEFT JOIN restaurant_tables t ON k.table_id = t.id
         LEFT JOIN employees e ON k.waiter_id = e.id
-        WHERE k.client_id = $1 AND k.status IN ('pending', 'in_preparation', 'ready')
+        WHERE k.client_id = $1 AND k.status IN ${statusFilter}
       `;
       const params: any[] = [clientId];
       if (station && (station === 'kitchen' || station === 'bar')) {
@@ -11470,6 +11474,38 @@ export const server = app.listen(PORT, () => {
          RETURNING *`,
         [status, orderId, clientId]
       );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Comanda no encontrada.' });
+      }
+
+      const order = result.rows[0];
+      const tableId = order.table_id;
+
+      // Sincronización automática con el estado de la Mesa en Salón
+      if (tableId) {
+        if (status === 'delivered') {
+          // Verificar si aún quedan comandas pendientes o en cocina para esa mesa
+          const remainingRes = await pool.query(
+            `SELECT COUNT(*) FROM kitchen_orders 
+             WHERE table_id = $1 AND client_id = $2 AND status IN ('pending', 'in_preparation', 'ready')`,
+            [tableId, clientId]
+          );
+          const remainingCount = parseInt(remainingRes.rows[0]?.count || '0', 10);
+          if (remainingCount === 0) {
+            // Todos los platos de la mesa fueron entregados: pasar estado a 'served' (Platos Servidos)
+            await pool.query(
+              `UPDATE restaurant_tables SET status = 'served' WHERE id = $1 AND client_id = $2`,
+              [tableId, clientId]
+            );
+          }
+        } else if (status === 'in_preparation') {
+          await pool.query(
+            `UPDATE restaurant_tables SET status = 'waiting_food' WHERE id = $1 AND client_id = $2`,
+            [tableId, clientId]
+          );
+        }
+      }
 
       res.json({ success: true, order: result.rows[0] });
     } catch (err: any) {

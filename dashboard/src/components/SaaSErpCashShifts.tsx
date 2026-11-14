@@ -610,7 +610,7 @@ export const SaaSErpCashShifts: React.FC<SaaSErpCashShiftsProps> = ({ clientId: 
                   <th className="p-3.5 text-right">Gastos Efectivo</th>
                   <th className="p-3.5 text-right">Esperado</th>
                   <th className="p-3.5 text-right">Físico Contado</th>
-                  <th className="p-3.5 text-right">Diferencia</th>
+                  <th className="p-3.5 text-right" title="Desfase entre el dinero físico contado y el dinero esperado en el sistema">Desfase (Sobrante/Faltante)</th>
                   <th className="p-3.5 text-center">Estado</th>
                   <th className="p-3.5 text-center">Detalle / Auditoría</th>
                 </tr>
@@ -665,10 +665,16 @@ export const SaaSErpCashShifts: React.FC<SaaSErpCashShiftsProps> = ({ clientId: 
                       </td>
                       <td className="p-3.5 font-mono font-bold text-xs text-right">
                         {shift.status === 'open' ? (
-                          <span className="text-[#76746E] font-normal">-</span>
+                          <span className="text-[#76746E] font-normal" title="Se calcula al ingresar el conteo físico en el cierre de turno">En curso (-)</span>
                         ) : (
                           <span className={shift.cash_difference < 0 ? 'text-[#C5221F]' : shift.cash_difference > 0 ? 'text-[#137333]' : 'text-[#137333]'}>
-                            {shift.cash_difference === 0 ? 'Exacto ($0)' : formatCOP(shift.cash_difference)}
+                            {shift.cash_difference === 0 ? (
+                              <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px]">Sin desfase ($0)</span>
+                            ) : shift.cash_difference > 0 ? (
+                              <span className="text-emerald-800 font-bold">+{formatCOP(shift.cash_difference)} (Sobrante)</span>
+                            ) : (
+                              <span className="text-[#C5221F] font-bold">{formatCOP(shift.cash_difference)} (Faltante)</span>
+                            )}
                           </span>
                         )}
                       </td>
@@ -931,7 +937,7 @@ export const SaaSErpCashShifts: React.FC<SaaSErpCashShiftsProps> = ({ clientId: 
               {/* Diferencia calculada en vivo */}
               {currentShift && closeReportedCash !== '' && !isNaN(parseFloat(closeReportedCash)) && (
                 <div className="p-3 border border-[#E2DFD7] bg-white font-mono text-xs flex justify-between items-center">
-                  <span>Diferencia Calculada:</span>
+                  <span>Desfase de Caja (Calculado):</span>
                   {(() => {
                     const diff = parseFloat(closeReportedCash) - currentShift.live_expected_cash;
                     return (
@@ -1048,7 +1054,7 @@ export const SaaSErpCashShifts: React.FC<SaaSErpCashShiftsProps> = ({ clientId: 
                   </p>
                 </div>
                 <div className="space-y-0.5">
-                  <span className="text-[9px] font-mono uppercase text-[#76746E] block font-bold">Diferencia</span>
+                  <span className="text-[9px] font-mono uppercase text-[#76746E] block font-bold">Desfase de Caja</span>
                   <p className={`text-xs sm:text-sm font-mono font-bold ${
                     auditSelectedShift?.status === 'open' 
                       ? 'text-[#76746E]' 
@@ -1057,10 +1063,12 @@ export const SaaSErpCashShifts: React.FC<SaaSErpCashShiftsProps> = ({ clientId: 
                       : 'text-[#137333]'
                   }`}>
                     {auditSelectedShift?.status === 'open' 
-                      ? '-' 
+                      ? 'En curso (-)' 
                       : auditData.summary.cash_difference === 0 
-                      ? 'Exacto ($0)' 
-                      : formatCOP(auditData.summary.cash_difference)}
+                      ? 'Sin desfase ($0)' 
+                      : auditData.summary.cash_difference > 0
+                      ? `+${formatCOP(auditData.summary.cash_difference)} (Sobrante)`
+                      : `${formatCOP(auditData.summary.cash_difference)} (Faltante)`}
                   </p>
                 </div>
               </div>

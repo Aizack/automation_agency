@@ -97,15 +97,17 @@ export const triggerProtocolPrint = (action: 'test' | 'print', payload?: any, ta
         }
     }
 
-    const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
-    iframe.src = url;
-    document.body.appendChild(iframe);
-    setTimeout(() => {
-        try {
-            document.body.removeChild(iframe);
-        } catch {}
-    }, 3000);
+    // Usar window.location.href directo para garantizar que el navegador invoque a Windows
+    try {
+        window.location.href = url;
+    } catch {
+        const a = document.createElement('a');
+        a.href = url;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => a.remove(), 1000);
+    }
 };
 
 export const printTestLabelViaAgent = async (
