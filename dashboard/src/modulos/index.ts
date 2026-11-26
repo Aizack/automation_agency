@@ -41,3 +41,18 @@ export { LinkCaja } from './Caja/linkCaja';
 // Módulo 6: CRM / Clientes
 export { OrquestadorCRM } from './orquestadorCRM';
 export { LinkCRM } from './CRM/linkCRM';
+
+// Módulo 7: Empleados, Nómina & Turnos
+export { OrquestadorEmpleados, OrquestadorPerfilEmpleado } from './orquestadorEmpleados';
+export { LinkEmpleados } from './Empleados/linkEmpleados';
+export { LinkPerfilEmpleado } from './Empleados/linkPerfilEmpleado';
+
+// Módulo 8: Finanzas (Contabilidad, Gastos, Cotizaciones)
+export {
+  OrquestadorContabilidad,
+  OrquestadorGastos,
+  OrquestadorCotizaciones,
+} from './orquestadorFinanzas';
+export { LinkContabilidad } from './Finanzas/linkContabilidad';
+export { LinkGastos } from './Finanzas/linkGastos';
+export { LinkCotizaciones } from './Finanzas/linkCotizaciones';
