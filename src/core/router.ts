@@ -2,6 +2,8 @@ import { getClientConfigByPhone } from './config';
 import { AIAgent } from '../agents/base';
 import { pool } from '../database/postgres';
 import { activeWaSessions } from '../services/whatsapp';
+import { GuardrailsService } from '../services/guardrailsService';
+import { FastPathService } from '../services/fastPathService';
 
 // Mapas en memoria para gestionar confirmaciones pendientes
 // 1. Confirmación del Asesor (¿Desea mandar notificación al cliente de que ya está disponible? si/no)
@@ -34,22 +36,6 @@ export const routeIncomingMessage = async (
   fallbackTenantId?: string
 ): Promise<string | undefined> => {
   console.log(`[Router] Nuevo mensaje recibido en la línea: ${recipientPhone} de ${senderPhone} (Tenant: ${fallbackTenantId || 'auto'})`);
-
-  // --- RUTA DIRECTA SUPER ADMIN / INGENIERO DEVOPS (WHATSAPP) ---
-  const cleanSender = String(senderPhone || '').replace(/\D/g, '');
-  const isSuperAdminDev = cleanSender.endsWith('3046247664') || cleanSender === '573046247664' || cleanSender === '3046247664';
-
-  if (isSuperAdminDev) {
-    console.log(`[Router] 🚀 Instrucción directa de Super Admin (+${senderPhone}): "${messageText}"`);
-    try {
-      const { processDevOpsInstruction } = require('../services/devopsAgent');
-      const devopsReply = await processDevOpsInstruction(messageText, senderPhone);
-      return devopsReply;
-    } catch (devopsErr: any) {
-      console.error('[Router] Error en ejecutor DevOps:', devopsErr);
-      return `⚠️ *Error en agente DevOps*: ${devopsErr.message}`;
-    }
-  }
 
   // 1. Identificar el Tenant (Cliente) desde la Base de Datos
   let clientConfig = await getClientConfigByPhone(recipientPhone);
@@ -555,9 +541,33 @@ export const routeIncomingMessage = async (
     }
   }
 
-  // --- FLUJO CONVERSACIONAL DE IA ---
+  // --- FLUJO CONVERSACIONAL DE IA & OPTIMIZACIONES ---
 
   console.log(`[Router] Mensaje ruteado al cliente: ${clientConfig.name} (ID: ${clientConfig.id})`);
+
+  // 1. Guardrail Perimetral: Bloqueo de Prompt Injection y temas ajenos al negocio (Costo $0 tokens)
+  const guardrailCheck = GuardrailsService.validateIncoming(messageText, clientConfig.name, clientConfig.category || 'general');
+  if (!guardrailCheck.allowed && guardrailCheck.response) {
+    console.log(`[Router] 🛡️ Guardrail activado (${guardrailCheck.reason}). Respondiendo con contención (Costo $0 tokens).`);
+    pool.query(`
+      INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+      VALUES ($1, $2, $3, $4, 0, 0, 0)
+    `, [clientId, senderPhone || 'desconocido', messageText, guardrailCheck.response]).catch(() => {});
+
+    return guardrailCheck.response;
+  }
+
+  // 2. Fast-Path Router: Respuestas deterministas a preguntas frecuentes (Horarios, Ubicación, Métodos de Pago, Catálogo) (Costo $0 tokens)
+  const fastPathCheck = await FastPathService.checkFastPath(messageText, clientConfig);
+  if (fastPathCheck.handled && fastPathCheck.response) {
+    console.log(`[Router] ⚡ Fast-Path activado (${fastPathCheck.intent}). Respondiendo con Costo $0 tokens.`);
+    pool.query(`
+      INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+      VALUES ($1, $2, $3, $4, 0, 0, 0)
+    `, [clientId, senderPhone || 'desconocido', messageText, fastPathCheck.response]).catch(() => {});
+
+    return fastPathCheck.response;
+  }
 
   // 3. Instanciar el Agente con la configuración del Cliente
   const agent = new AIAgent(clientConfig);

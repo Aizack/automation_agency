@@ -73,6 +73,7 @@ import { registerShutdownHandlers, restoreSystemState } from './services/shutdow
 import { startScheduler } from './services/scheduler';
 import { logReqAudit, logAudit } from './services/auditService';
 import { processElectronicInvoice, checkElectronicInvoicePermission } from './services/electronicInvoiceService';
+import { FaqMiningService } from './services/faqMiningService';
 import { testAlegraConnection } from './services/alegraService';
 import { testSiigoConnection } from './services/siigoService';
 import { getInvoicePrintData, generatePOSThermalTicketHTML } from './services/pdfGeneratorService';
@@ -1383,7 +1384,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
         const token = jwt.sign(
           { id: client.id, name: client.contact_name || client.name || 'Isac', username: client.username, role: sessionRole, clientId: client.id, sessionId },
           JWT_SECRET,
-          { expiresIn: '4h' }
+          { expiresIn: '12h' }
         );
 
         return res.json({
@@ -1453,7 +1454,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
         const token = jwt.sign(
           { id: tenantUser.client_id, userId: tenantUser.user_id, name: tenantUser.full_name || tenantUser.username, username: tenantUser.username, role: sessionRole, clientId: tenantUser.client_id, permissions, sessionId },
           JWT_SECRET,
-          { expiresIn: '4h' }
+          { expiresIn: '12h' }
         );
 
         return res.json({
@@ -1537,7 +1538,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
             sessionId
           },
           JWT_SECRET,
-          { expiresIn: '4h' }
+          { expiresIn: '12h' }
         );
 
         return res.json({
@@ -1792,7 +1793,7 @@ app.post('/api/auth/mfa/verify-challenge', async (req: Request, res: Response) =
         sessionId 
       },
       JWT_SECRET,
-      { expiresIn: '4h' }
+      { expiresIn: '12h' }
     );
 
     return res.json({
@@ -4568,7 +4569,7 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
 
     // Calcular estado inicial de la factura
     let initialStatus = 'pending';
-    if (paymentMethod === 'contado' || paymentMethod === 'efectivo' || paymentMethod === 'transferencia' || paymentMethod === 'tarjeta' || paymentMethod === 'tarjeta_credito' || paymentMethod === 'tarjeta_debito') {
+    if (paymentMethod === 'contado' || paymentMethod === 'efectivo' || paymentMethod === 'transferencia' || paymentMethod === 'tarjeta' || paymentMethod === 'tarjeta_credito' || paymentMethod === 'tarjeta_debito' || paymentMethod === 'sistecredito' || paymentMethod === 'addi') {
       initialStatus = 'paid';
     } else if (paymentMethod === 'cuotas' || paymentMethod === 'credito') {
       if (initialAbono >= cleanTotal) {
@@ -4655,6 +4656,10 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
       `, [validCreatedAt, clientId, validCustomerId]);
     }
 
+    const resolvedDeliveryDate = (finalDeliveryMethod === 'domicilio')
+      ? ((deliveryDate && String(deliveryDate).trim()) ? new Date(deliveryDate) : (cleanDueDate ? new Date(cleanDueDate) : validCreatedAt))
+      : null;
+
     // 1. Insertar Factura
     const invoiceResult = await dbClient.query(`
       INSERT INTO invoices (
@@ -4689,7 +4694,7 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
       finalDeliveryMethod,
       cleanDeliveryFee,
       deliveryAddress || customerAddress || null,
-      deliveryDate || null,
+      resolvedDeliveryDate,
       finalDeliveryMethod === 'domicilio' ? 'pending' : 'entregado',
       transferBank || null,
       transferDestinationAccount || null,
@@ -6552,6 +6557,7 @@ app.get('/api/clients/:clientId/deliveries', authenticateToken as any, authorize
          i.delivery_fee,
          i.delivery_date,
          COALESCE(d.status, i.delivery_status) AS delivery_status,
+         COALESCE(i.reschedule_notes, d.notes) AS reschedule_notes,
          i.created_at,
          d.id AS delivery_row_id,
          d.invoice_id,
@@ -6585,6 +6591,7 @@ app.get('/api/clients/:clientId/deliveries', authenticateToken as any, authorize
         delivery_fee: row.delivery_fee ?? '0',
         delivery_date: row.delivery_date,
         delivery_status: row.delivery_status,
+        reschedule_notes: row.reschedule_notes || null,
         delivery_guy_id: row.delivery_guy_id || null,
         delivery_guy_name: row.delivery_guy_name || 'Sin asignar',
         created_at: row.created_at,
@@ -6908,7 +6915,8 @@ app.post('/api/clients/:clientId/deliveries/seed-test', async (req: Request, res
 app.patch('/api/clients/:clientId/invoices/:invoiceId/delivery', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId, invoiceId } = req.params;
-    const { deliveryMethod, deliveryFee, deliveryAddress, deliveryDate, deliveryStatus, deliveryGuyId } = req.body;
+    const { deliveryMethod, deliveryFee, deliveryAddress, deliveryDate, deliveryStatus, deliveryGuyId, notes, rescheduleNotes } = req.body;
+    const finalRescheduleNotes = rescheduleNotes || notes || null;
 
     const result = await pool.query(
       `UPDATE invoices
@@ -6917,15 +6925,17 @@ app.patch('/api/clients/:clientId/invoices/:invoiceId/delivery', authenticateTok
            delivery_address = COALESCE($3, delivery_address),
            delivery_date = COALESCE($4, delivery_date),
            delivery_status = COALESCE($5, delivery_status),
+           reschedule_notes = COALESCE($6, reschedule_notes),
            updated_at = NOW()
-       WHERE client_id = $6 AND id = $7
-       RETURNING id, delivery_method, delivery_fee, delivery_address, delivery_date, delivery_status`,
+       WHERE client_id = $7 AND id = $8
+       RETURNING id, delivery_method, delivery_fee, delivery_address, delivery_date, delivery_status, reschedule_notes`,
       [
         deliveryMethod || null,
         deliveryFee !== undefined ? parseFloat(deliveryFee) : null,
         deliveryAddress || null,
         deliveryDate || null,
         deliveryStatus || null,
+        finalRescheduleNotes,
         clientId,
         invoiceId
       ]
@@ -6958,7 +6968,7 @@ app.patch('/api/clients/:clientId/invoices/:invoiceId/delivery', authenticateTok
                address = $5,
                status = $6,
                delivery_guy_id = COALESCE($7, delivery_guy_id),
-               notes = COALESCE(notes, 'Sin notas')
+               notes = COALESCE($8, notes)
            WHERE client_id = $1 AND invoice_id = $2`,
           [
             clientId,
@@ -6967,13 +6977,14 @@ app.patch('/api/clients/:clientId/invoices/:invoiceId/delivery', authenticateTok
             invoice.customer_phone,
             destinationAddress,
             invoice.delivery_status || 'pending',
-            deliveryGuyId !== undefined ? deliveryGuyId : null
+            deliveryGuyId !== undefined ? deliveryGuyId : null,
+            finalRescheduleNotes
           ]
         );
       } else {
         await pool.query(
           `INSERT INTO deliveries (client_id, invoice_id, recipient_name, recipient_phone, address, status, delivery_guy_id, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'Sin notas')`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
           [
             clientId,
             invoiceId,
@@ -6981,7 +6992,8 @@ app.patch('/api/clients/:clientId/invoices/:invoiceId/delivery', authenticateTok
             invoice.customer_phone,
             destinationAddress,
             invoice.delivery_status || 'pending',
-            deliveryGuyId || null
+            deliveryGuyId || null,
+            finalRescheduleNotes || 'Sin notas'
           ]
         );
       }
@@ -11042,7 +11054,9 @@ export const server = app.listen(PORT, () => {
         'tarjeta_debito': 'tarjeta_debito',
         'cuotas': 'credito',
         'por_cuotas': 'credito',
-        'credito': 'credito'
+        'credito': 'credito',
+        'sistecredito': 'sistecredito',
+        'addi': 'addi'
       };
 
       const groupedMap = new Map<string, { method: string, count: number, total: number }>();
@@ -11485,7 +11499,6 @@ export const server = app.listen(PORT, () => {
       // Sincronización automática con el estado de la Mesa en Salón
       if (tableId) {
         if (status === 'delivered') {
-          // Verificar si aún quedan comandas pendientes o en cocina para esa mesa
           const remainingRes = await pool.query(
             `SELECT COUNT(*) FROM kitchen_orders 
              WHERE table_id = $1 AND client_id = $2 AND status IN ('pending', 'in_preparation', 'ready')`,
@@ -11493,7 +11506,6 @@ export const server = app.listen(PORT, () => {
           );
           const remainingCount = parseInt(remainingRes.rows[0]?.count || '0', 10);
           if (remainingCount === 0) {
-            // Todos los platos de la mesa fueron entregados: pasar estado a 'served' (Platos Servidos)
             await pool.query(
               `UPDATE restaurant_tables SET status = 'served' WHERE id = $1 AND client_id = $2`,
               [tableId, clientId]
@@ -14080,6 +14092,68 @@ Responde ÚNICAMENTE en formato JSON válido estricto sin bloques de markdown:
         message: `Estado del domicilio para factura ${invoiceNumber} actualizado a '${status}' exitosamente.`,
         delivery: upsertRes.rows[0]
       });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --- OPTIMIZADOR DE COSTOS / PLANTILLAS DE PREGUNTAS FRECUENTES ($0 TOKENS) ---
+
+  // 1. Obtener plantillas frecuentes de un cliente
+  app.get('/api/clients/:clientId/faq-templates', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const templates = await FaqMiningService.getTemplatesByClient(clientId);
+      res.json({ success: true, templates });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 2. Ejecutar minería manual de plantillas desde el historial de interacciones
+  app.post('/api/clients/:clientId/faq-templates/mine', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const result = await FaqMiningService.mineTemplatesFromInteractions(clientId);
+      const templates = await FaqMiningService.getTemplatesByClient(clientId);
+      res.json({ 
+        success: true, 
+        message: `Análisis completado: ${result.createdCount} plantillas nuevas descubiertas, ${result.updatedCount} actualizadas.`, 
+        createdCount: result.createdCount,
+        updatedCount: result.updatedCount,
+        templates 
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 3. Modificar o activar/desactivar una plantilla
+  app.put('/api/clients/:clientId/faq-templates/:templateId', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const templateId = String(req.params.templateId);
+      const { responseText, isActive, intentTitle } = req.body;
+      const updated = await FaqMiningService.updateTemplate(clientId, templateId, { responseText, isActive, intentTitle });
+      if (!updated) {
+        return res.status(404).json({ success: false, error: 'Plantilla no encontrada o no pertenece a este tenant.' });
+      }
+      res.json({ success: true, message: 'Plantilla actualizada exitosamente.' });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 4. Eliminar una plantilla
+  app.delete('/api/clients/:clientId/faq-templates/:templateId', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const templateId = String(req.params.templateId);
+      const deleted = await FaqMiningService.deleteTemplate(clientId, templateId);
+      if (!deleted) {
+        return res.status(404).json({ success: false, error: 'Plantilla no encontrada o no pertenece a este tenant.' });
+      }
+      res.json({ success: true, message: 'Plantilla eliminada exitosamente.' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }

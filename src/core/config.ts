@@ -23,6 +23,9 @@ export interface ClientConfig {
   nit?: string;
   address?: string;
   invoiceFooter?: string;
+  businessHours?: string;
+  googleMapsUrl?: string;
+  slug?: string;
   metaPhoneNumberId?: string;
   metaWabaId?: string;
   metaWaToken?: string;
@@ -60,6 +63,9 @@ export const getClientConfigByPhone = async (phone: string): Promise<ClientConfi
         nit,
         address,
         invoice_footer AS "invoiceFooter",
+        COALESCE(business_hours, 'Lunes a Sábado de 8:00 a.m. a 6:00 p.m.') AS "businessHours",
+        google_maps_url AS "googleMapsUrl",
+        slug,
         meta_phone_number_id AS "metaPhoneNumberId",
         meta_waba_id AS "metaWabaId",
         meta_wa_token AS "metaWaToken"
@@ -106,6 +112,9 @@ export const getClientConfigById = async (id: string): Promise<ClientConfig | nu
         nit,
         address,
         invoice_footer AS "invoiceFooter",
+        COALESCE(business_hours, 'Lunes a Sábado de 8:00 a.m. a 6:00 p.m.') AS "businessHours",
+        google_maps_url AS "googleMapsUrl",
+        slug,
         meta_phone_number_id AS "metaPhoneNumberId",
         meta_waba_id AS "metaWabaId",
         meta_wa_token AS "metaWaToken"

@@ -762,6 +762,8 @@ export const initDatabase = async () => {
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS delivery_address TEXT;
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS delivery_date TIMESTAMP;
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(20) DEFAULT 'pending';
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS delivery_notes TEXT;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS reschedule_notes TEXT;
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS seller_employee_id UUID;
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS employee_id UUID;
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS seller_name VARCHAR(150);
@@ -1558,6 +1560,46 @@ export const initDatabase = async () => {
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 CONSTRAINT unique_user_active_session UNIQUE (user_type, user_id)
             );
+
+            -- Optimizaciones de IA: Horarios de atención, Ubicación Maps y Caché Semántica
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS business_hours TEXT DEFAULT 'Lunes a Sábado de 8:00 a.m. a 6:00 p.m.';
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS google_maps_url TEXT;
+
+            ALTER TABLE interactions ALTER COLUMN sender_phone TYPE VARCHAR(100);
+            ALTER TABLE takeover_sessions ALTER COLUMN customer_phone TYPE VARCHAR(100);
+            ALTER TABLE crm_customers ALTER COLUMN phone TYPE VARCHAR(100);
+
+            CREATE TABLE IF NOT EXISTS semantic_cache (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                query_text TEXT NOT NULL,
+                query_embedding vector(768) NOT NULL,
+                response_text TEXT NOT NULL,
+                hit_count INT DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_semantic_cache_client ON semantic_cache(client_id);
+
+            -- Plantillas de Preguntas Frecuentes Auto-generadas por IA Ancladas por Tenant (client_id)
+            CREATE TABLE IF NOT EXISTS client_faq_templates (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                intent_title VARCHAR(150) NOT NULL,
+                sample_questions JSONB NOT NULL DEFAULT '[]'::jsonb,
+                response_text TEXT NOT NULL,
+                embedding vector(768),
+                keywords TEXT[] DEFAULT '{}',
+                hit_count INT DEFAULT 0,
+                estimated_savings_usd NUMERIC(10, 6) DEFAULT 0.000000,
+                frequency_detected INT DEFAULT 1,
+                is_active BOOLEAN DEFAULT TRUE,
+                is_auto_promoted BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_faq_templates_client ON client_faq_templates(client_id);
+            CREATE INDEX IF NOT EXISTS idx_faq_templates_active ON client_faq_templates(client_id, is_active);
         `);
 
         // Sincronización de contact_name a full_name en users para corregir nombres de tienda en accesos

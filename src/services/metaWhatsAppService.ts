@@ -11,15 +11,32 @@ export class MetaWhatsAppService {
     phoneNumberId: string, 
     toPhone: string, 
     text: string, 
-    accessToken: string
+    accessToken: string,
+    replyToMessageId?: string
   ): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
       if (!toPhone) {
         console.error('[Meta API Sender] ❌ Error: toPhone es undefined o está vacío.');
         return { success: false, error: 'toPhone es invalido' };
       }
-      const cleanPhone = String(toPhone).replace(/[^0-9]/g, '');
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+
+      const requestBody: any = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: destination,
+        type: 'text',
+        text: { preview_url: false, body: text }
+      };
+
+      // Si el mensaje es una respuesta (crucial para usuarios BSUID/Privacidad de Meta), adjuntar context.message_id
+      if (replyToMessageId) {
+        requestBody.context = {
+          message_id: replyToMessageId
+        };
+      }
 
       const response = await fetch(url, {
         method: 'POST',
@@ -27,23 +44,17 @@ export class MetaWhatsAppService {
           'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: cleanPhone,
-          type: 'text',
-          text: { preview_url: false, body: text }
-        })
+        body: JSON.stringify(requestBody)
       });
 
       const resData: any = await response.json();
 
       if (!response.ok) {
-        console.error(`[Meta API Sender] Error enviando mensaje a +${cleanPhone}:`, resData);
+        console.error(`[Meta API Sender] Error enviando mensaje a ${destination}:`, resData);
         return { success: false, error: resData.error?.message || 'Error en Graph API de Meta' };
       }
 
-      console.log(`[Meta API Sender] ✅ Mensaje enviado exitosamente a +${cleanPhone} (ID: ${resData.messages?.[0]?.id})`);
+      console.log(`[Meta API Sender] ✅ Mensaje enviado exitosamente a ${destination} (ID: ${resData.messages?.[0]?.id})`);
       return { success: true, data: resData };
     } catch (error: any) {
       console.error('[Meta API Sender] Excepción de red:', error);
@@ -65,7 +76,8 @@ export class MetaWhatsAppService {
       if (!toPhone) {
         return { success: false, error: 'toPhone es invalido' };
       }
-      const cleanPhone = String(toPhone).replace(/[^0-9]/g, '');
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
 
       const response = await fetch(url, {
@@ -77,7 +89,7 @@ export class MetaWhatsAppService {
         body: JSON.stringify({
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
-          to: cleanPhone,
+          to: destination,
           type: 'template',
           template: {
             name: 'frant_auth_otp',
@@ -111,11 +123,11 @@ export class MetaWhatsAppService {
       const resData: any = await response.json();
 
       if (!response.ok) {
-        console.warn(`[Meta Auth Template Sender] ⚠️ Error enviando plantilla a +${cleanPhone}:`, resData);
+        console.warn(`[Meta Auth Template Sender] ⚠️ Error enviando plantilla a ${destination}:`, resData);
         return { success: false, error: resData.error?.message || 'Error enviando plantilla en Meta' };
       }
 
-      console.log(`[Meta Auth Template Sender] ✅ Plantilla OTP enviada exitosamente a +${cleanPhone} (ID: ${resData.messages?.[0]?.id})`);
+      console.log(`[Meta Auth Template Sender] ✅ Plantilla OTP enviada exitosamente a ${destination} (ID: ${resData.messages?.[0]?.id})`);
       return { success: true, data: resData };
     } catch (error: any) {
       console.error('[Meta Auth Template Sender] Excepción de red:', error);
@@ -141,15 +153,49 @@ export class MetaWhatsAppService {
           const phoneNumberId = metadata.phone_number_id;
           const displayPhoneNumber = metadata.display_phone_number?.replace(/\D/g, '');
 
+          // Registrar estados de entrega de Meta (sent, delivered, read, failed)
+          if (value.statuses && Array.isArray(value.statuses)) {
+            for (const st of value.statuses) {
+              const errInfo = st.errors ? JSON.stringify(st.errors) : '';
+              console.log(`[Meta Webhook Status] 📬 Estado: ${st.status} | MsgID: ${st.id} | Destinatario: ${st.recipient_id || st.recipient_user_id} ${errInfo}`);
+            }
+          }
+
           const messages = value.messages || [];
           for (const msg of messages) {
             // Solo procesamos mensajes de texto entrantes
             if (msg.type !== 'text' || !msg.text?.body) continue;
 
-            const senderPhone = msg.from || msg.author || value.contacts?.[0]?.wa_id || value.contacts?.[0]?.phone || '573332792837';
+            // Extraer el remitente real (número telefónico o BSUID de privacidad de Meta como CO.2171768810392841)
+            const contact = value.contacts && value.contacts[0] ? value.contacts[0] : null;
+            const rawSender = 
+              msg.from || 
+              msg.from_user_id || 
+              msg.author || 
+              (contact ? (contact.wa_id || contact.user_id || contact.phone) : null);
+
+            if (!rawSender) {
+              console.error(`[Meta Webhook] ❌ Error: No se pudo determinar el remitente del mensaje. Payload:`, JSON.stringify(msg));
+              continue;
+            }
+
+            const isBsuid = typeof rawSender === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(rawSender.trim());
+            const senderPhone = isBsuid ? rawSender.trim() : String(rawSender).replace(/\D/g, '');
+
+            if (!senderPhone) {
+              console.error(`[Meta Webhook] ❌ Error: No se pudo formatear el remitente del mensaje. Raw:`, rawSender);
+              continue;
+            }
+
+            // Evitar que el bot procese sus propios mensajes salientes o ecos de sincronización móvil
+            if (displayPhoneNumber && (senderPhone === displayPhoneNumber || senderPhone.replace(/\D/g, '') === displayPhoneNumber)) {
+              console.log(`[Meta Webhook] ℹ️ Ignorando mensaje propio / eco de sincronización móvil (${senderPhone})`);
+              continue;
+            }
+
             const messageBody = msg.text.body;
 
-            console.log(`[Meta Webhook] 📩 Mensaje recibido de +${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber}): "${messageBody}"`);
+            console.log(`[Meta Webhook] 📩 Mensaje recibido de ${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber}): "${messageBody}"`);
 
             // 1. Buscar qué tenant / cliente posee este phoneNumberId o displayPhoneNumber
             let tenantId = 'admin';
@@ -181,22 +227,24 @@ export class MetaWhatsAppService {
 
             // 2. Procesar el mensaje a través del motor de Agentes IA (Gemini 3.8 Flash)
             const botPhone = displayPhoneNumber || phoneNumberId;
+            const incomingMessageId = msg.id;
+
             const responseText = await routeIncomingMessage(
               botPhone,
               senderPhone,
               messageBody,
               async (to, text) => {
-                await this.sendMetaTextMessage(phoneNumberId, to || senderPhone, text, metaToken);
+                await this.sendMetaTextMessage(phoneNumberId, to || senderPhone, text, metaToken, incomingMessageId);
               },
               async (to, filePath) => {
-                await this.sendMetaTextMessage(phoneNumberId, to || senderPhone, `[Nota de voz adjunta]`, metaToken);
+                await this.sendMetaTextMessage(phoneNumberId, to || senderPhone, `[Nota de voz adjunta]`, metaToken, incomingMessageId);
               },
               tenantId
             );
 
             // 3. Responder al usuario en WhatsApp vía Meta Graph API
             if (responseText && senderPhone) {
-              await this.sendMetaTextMessage(phoneNumberId, senderPhone, responseText, metaToken);
+              await this.sendMetaTextMessage(phoneNumberId, senderPhone, responseText, metaToken, incomingMessageId);
             }
           }
         }

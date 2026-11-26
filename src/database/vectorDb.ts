@@ -121,6 +121,10 @@ export class VectorDatabase {
 
             // 1. Vectorizar la consulta del usuario
             const queryEmbedding = await this.getEmbedding(userQuery);
+            if (!queryEmbedding || queryEmbedding.length === 0) {
+                console.log("[Vector DB] No se pudo generar embedding para la consulta.");
+                return "";
+            }
             const vectorStr = `[${queryEmbedding.join(',')}]`;
 
             // 2. Buscar en PostgreSQL ordenando por distancia de coseno (<=>)
@@ -144,6 +148,86 @@ export class VectorDatabase {
         } catch (error) {
             console.error(`[Vector DB] ❌ Error en la búsqueda semántica:`, error);
             return "";
+        }
+    }
+
+    /**
+     * Busca en la caché semántica si existe una respuesta previa guardada
+     * para una consulta con alta similitud de coseno (>= 94%).
+     * Si coincide, permite responder a costo 0 de tokens de LLM.
+     */
+    static async searchSemanticCache(clientId: string, userQuery: string): Promise<string | null> {
+        try {
+            if (!process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY === "API_KEY_MISSING") {
+                return null;
+            }
+
+            const queryEmbedding = await this.getEmbedding(userQuery);
+            if (!queryEmbedding || queryEmbedding.length === 0) {
+                return null;
+            }
+
+            const vectorStr = `[${queryEmbedding.join(',')}]`;
+
+            // Buscamos similitud coseno >= 0.94 (distancia <= 0.06)
+            const res = await pool.query(
+                `SELECT id, response_text, (1 - (query_embedding <=> $2::vector)) AS similarity
+                 FROM semantic_cache
+                 WHERE client_id = $1
+                   AND (1 - (query_embedding <=> $2::vector)) >= 0.94
+                 ORDER BY similarity DESC
+                 LIMIT 1`,
+                [clientId, vectorStr]
+            );
+
+            if (res.rows.length > 0 && res.rows[0].response_text) {
+                const match = res.rows[0];
+                console.log(`[Semantic Cache] ⚡ Cache HIT! (Similitud: ${(match.similarity * 100).toFixed(1)}%) para "${userQuery}"`);
+                
+                // Actualizar contador de aciertos en background
+                pool.query(
+                    `UPDATE semantic_cache SET hit_count = hit_count + 1, updated_at = NOW() WHERE id = $1`,
+                    [match.id]
+                ).catch(() => {});
+
+                return match.response_text;
+            }
+
+            return null;
+        } catch (error) {
+            console.warn(`[Semantic Cache] Advertencia al consultar caché:`, error);
+            return null;
+        }
+    }
+
+    /**
+     * Guarda una respuesta en la caché semántica si es una consulta informativa general.
+     */
+    static async storeSemanticCache(clientId: string, userQuery: string, responseText: string): Promise<void> {
+        try {
+            if (!responseText || responseText.length < 20 || responseText.length > 2000) return;
+            if (!userQuery || userQuery.length < 5 || userQuery.length > 200) return;
+
+            // No cachear si la respuesta contiene datos transaccionales específicos
+            // (números de factura FV-, citas agendadas dinámicas o números de teléfono de clientes)
+            if (/FV-\d+|cita agendada|comprobante|recibo de pago|\b\d{10}\b/i.test(responseText)) {
+                return;
+            }
+
+            const queryEmbedding = await this.getEmbedding(userQuery);
+            if (!queryEmbedding || queryEmbedding.length === 0) return;
+
+            const vectorStr = `[${queryEmbedding.join(',')}]`;
+
+            await pool.query(
+                `INSERT INTO semantic_cache (client_id, query_text, query_embedding, response_text)
+                 VALUES ($1, $2, $3::vector, $4)`,
+                [clientId, userQuery.trim(), vectorStr, responseText.trim()]
+            );
+
+            console.log(`[Semantic Cache] 💾 Respuesta indexada en caché para "${userQuery}"`);
+        } catch (error) {
+            console.warn(`[Semantic Cache] Error al guardar en caché:`, error);
         }
     }
 }
