@@ -56,3 +56,20 @@ export {
 export { LinkContabilidad } from './Finanzas/linkContabilidad';
 export { LinkGastos } from './Finanzas/linkGastos';
 export { LinkCotizaciones } from './Finanzas/linkCotizaciones';
+
+// Módulo 9: Clínica & Óptica (Citas, Fórmulas, Laboratorio)
+export {
+  OrquestadorCitas,
+  OrquestadorFormulas,
+  OrquestadorLaboratorio,
+} from './orquestadorClinicaOptica';
+
+// Módulo 10: Operaciones (Compras, Proveedores) & Configuración (Agente IA, Tienda)
+export {
+  OrquestadorOrdenesCompra,
+  OrquestadorProveedores,
+} from './orquestadorOperaciones';
+export {
+  OrquestadorAgenteIA,
+  OrquestadorConfiguracionTienda,
+} from './orquestadorConfiguracion';

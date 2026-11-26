@@ -7,6 +7,8 @@ import { OrquestadorCaja } from './orquestadorCaja';
 import { OrquestadorCRM } from './orquestadorCRM';
 import { OrquestadorEmpleados } from './orquestadorEmpleados';
 import { OrquestadorContabilidad, OrquestadorGastos, OrquestadorCotizaciones } from './orquestadorFinanzas';
+import { OrquestadorCitas, OrquestadorFormulas, OrquestadorLaboratorio } from './orquestadorClinicaOptica';
+import { OrquestadorOrdenesCompra, OrquestadorProveedores } from './orquestadorOperaciones';
 
 export type ModuloId =
   | 'facturacion'
@@ -18,7 +20,12 @@ export type ModuloId =
   | 'caja'
   | 'contabilidad'
   | 'gastos'
-  | 'cotizaciones';
+  | 'cotizaciones'
+  | 'citas'
+  | 'formulas'
+  | 'laboratorio'
+  | 'compras'
+  | 'proveedores';
 
 export interface MainOrquestadorProps {
     moduloActivo: ModuloId;
@@ -61,6 +68,21 @@ export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, 
 
         case 'cotizaciones':
             return <OrquestadorCotizaciones clientId={clientId} />;
+
+        case 'citas':
+            return <OrquestadorCitas clientId={clientId} />;
+
+        case 'formulas':
+            return <OrquestadorFormulas clientId={clientId} />;
+
+        case 'laboratorio':
+            return <OrquestadorLaboratorio clientId={clientId} />;
+
+        case 'compras':
+            return <OrquestadorOrdenesCompra clientId={clientId} />;
+
+        case 'proveedores':
+            return <OrquestadorProveedores clientId={clientId} />;
 
         // Futuros orquestadores a conectar conforme se modularicen:
         // case 'inventario':
