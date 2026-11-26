@@ -43,26 +43,24 @@ export interface LabelPrintSettings {
     paddingMm: number;
     paddingLeftMm?: number;
     paddingRightMm?: number;
+    offsetYMm?: number;
 }
 
 export const LABEL_PRINT_PROFILES: Record<LabelProfileId, LabelPrintSettings> = {
     'two-column': {
         id: 'two-column',
-        name: '2 Columnas - Óptica / Joyería (65.5 x 15 mm)',
-        // [MODO MANUAL CON LINER COMPLETO]:
-        // pageWidthMm: 70.5,
-        // paddingLeftMm: 3.0,
-        // paddingRightMm: 1.0,
-        // [MODO GOBERNADO POR EL DRIVER - MATERIAL DOBLE 65.5 x 15 mm]:
-        pageWidthMm: 65.5,
-        rowHeightMm: 15,
+        name: '2 Columnas - Óptica / Joyería (70.5 x 15 mm)',
+        // Medidas físicas exactas según printer-layout-calibration.md:
+        pageWidthMm: 70.5,
+        rowHeightMm: 15.0,
         pageOrientation: 'portrait',
         columns: 2,
         stickerWidthMm: 31.5,
         stickerGapMm: 2.5,
         paddingMm: 1,
-        paddingLeftMm: 0,
-        paddingRightMm: 0
+        paddingLeftMm: 3.0,
+        paddingRightMm: 1.0,
+        offsetYMm: 0
     },
     'single-column': {
         id: 'single-column',
@@ -151,16 +149,12 @@ export const buildBarcodePrintHtml = (
     if (!items || items.length === 0) return '';
 
     const isTwoCol = settings.columns === 2;
-    // [MODO MANUAL CON LINER COMPLETO]:
-    // const paddingLeft = settings.paddingLeftMm ?? (isTwoCol ? 3.0 : 0);
-    // const paddingRight = settings.paddingRightMm ?? (isTwoCol ? 1.0 : 0);
-    // const totalPageWidth = isTwoCol ? 70.5 : settings.pageWidthMm;
-    // [MODO GOBERNADO POR EL DRIVER - MATERIAL 65.5 x 15 mm]:
-    const paddingLeft = settings.paddingLeftMm ?? 0;
-    const paddingRight = settings.paddingRightMm ?? 0;
+    const paddingLeft = settings.paddingLeftMm ?? (isTwoCol ? 3.0 : 0);
+    const paddingRight = settings.paddingRightMm ?? (isTwoCol ? 1.0 : 0);
     const stickerWidth = isTwoCol ? 31.5 : settings.pageWidthMm;
     const gap = isTwoCol ? (settings.stickerGapMm || 2.5) : 0;
-    const totalPageWidth = settings.pageWidthMm || 65.5;
+    const totalPageWidth = settings.pageWidthMm || (isTwoCol ? 70.5 : 65.5);
+    const offsetY = settings.offsetYMm ?? 0;
 
     const rowGroups = normalizePrintItems(items, settings.columns);
     const rowsHtml = rowGroups.map((row) => {
@@ -171,7 +165,8 @@ export const buildBarcodePrintHtml = (
 
             if (isEmpty) {
                 return `
-                    <div class="sticker-individual empty" style="width:${stickerWidth}mm;height:${settings.rowHeightMm}mm;${marginStyle}visibility:hidden;">
+                    <div class="sticker-individual empty" style="width:${stickerWidth}mm;height:${settings.rowHeightMm}mm;${marginStyle}">
+                        <div style="width:100%;height:100%;border:1px dashed #d5d0c5;border-radius:1.5px;display:flex;align-items:center;justify-content:center;color:#b0aba0;font-size:6.5px;font-family:monospace;">[ETIQUETA EN BLANCO]</div>
                     </div>
                 `;
             }
@@ -183,9 +178,11 @@ export const buildBarcodePrintHtml = (
 
             return `
                 <div class="sticker-individual" style="width:${stickerWidth}mm;height:${settings.rowHeightMm}mm;${marginStyle}">
-                    <div class="sticker-titulo">${safeName}</div>
-                    <div class="sticker-barcode">${svg}</div>
-                    <div class="sticker-detalle">${cleanSku} &nbsp; ${priceFormatted}</div>
+                    <div class="sticker-content" style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;${offsetY !== 0 ? `transform:translateY(${offsetY}mm);` : ''}">
+                        <div class="sticker-titulo">${safeName}</div>
+                        <div class="sticker-barcode">${svg}</div>
+                        <div class="sticker-detalle">${cleanSku} &nbsp; ${priceFormatted}</div>
+                    </div>
                 </div>
             `;
         }).join('');
@@ -201,8 +198,7 @@ export const buildBarcodePrintHtml = (
     <title>Imprimir Códigos de Barras</title>
     <style>
         @page {
-            /* [TAMAÑO FORZADO POR CSS ANTERIOR]: */
-            /* size: ${totalPageWidth}mm ${settings.rowHeightMm}mm; */
+            size: ${totalPageWidth}mm ${settings.rowHeightMm + 2.5}mm;
             margin: 0mm !important;
         }
         *, *::before, *::after {
@@ -215,12 +211,8 @@ export const buildBarcodePrintHtml = (
         html, body {
             margin: 0 !important;
             padding: 0 !important;
-            /* [ANCHOS FORZADOS POR CSS ANTERIOR]: */
-            /* width: ${totalPageWidth}mm !important; */
-            /* min-width: ${totalPageWidth}mm !important; */
-            /* max-width: ${totalPageWidth}mm !important; */
-            width: 100% !important;
-            background: #ffffff !important;
+            width: ${totalPageWidth}mm !important;
+            background: #FAF7F0 !important;
             color: #000000 !important;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
             font-size: 10px !important;
@@ -229,13 +221,20 @@ export const buildBarcodePrintHtml = (
             zoom: 1 !important;
             -webkit-text-size-adjust: 100% !important;
             text-size-adjust: 100% !important;
-            overflow: hidden !important;
+        }
+        @media print {
+            body {
+                background: #ffffff !important;
+            }
+            .sticker-individual {
+                box-shadow: none !important;
+            }
+            .sticker-individual.empty {
+                visibility: hidden !important;
+            }
         }
         .fila-etiquetas {
-            /* [ANCHO Y PADDINGS FORZADOS POR CSS ANTERIOR]: */
-            /* width: ${totalPageWidth}mm; */
-            /* padding-left: 3.0mm; padding-right: 1.0mm; */
-            width: 100%;
+            width: ${totalPageWidth}mm;
             height: ${settings.rowHeightMm}mm;
             max-height: ${settings.rowHeightMm}mm;
             box-sizing: border-box;
@@ -245,15 +244,16 @@ export const buildBarcodePrintHtml = (
             align-items: center;
             padding-left: ${paddingLeft}mm;
             padding-right: ${paddingRight}mm;
-            margin: 0;
+            margin: 0 0 2.5mm 0;
             overflow: hidden;
             page-break-after: always;
             break-after: page;
             page-break-inside: avoid;
             break-inside: avoid;
-            background: #ffffff;
+            background: transparent;
         }
         .fila-etiquetas:last-child {
+            margin-bottom: 0;
             page-break-after: avoid;
             break-after: avoid;
         }
@@ -270,9 +270,13 @@ export const buildBarcodePrintHtml = (
             overflow: hidden;
             flex-shrink: 0;
             text-align: center;
+            background: #ffffff;
+            border-radius: 1.5px;
+            box-shadow: 0 0 0 1px rgba(0,0,0,0.12);
         }
         .sticker-individual.empty {
-            visibility: hidden;
+            background: rgba(255,255,255,0.5);
+            box-shadow: none;
         }
         .sticker-titulo {
             font-size: 6.5px;
@@ -332,6 +336,52 @@ export const buildBarcodePrintHtml = (
     ` : ''}
 </body>
 </html>`;
+};
+
+export const printBarcodeDocumentNatively = (
+    items: PrintItem[], 
+    settings: LabelPrintSettings = DEFAULT_LABEL_PRINT_SETTINGS
+) => {
+    if (!items || items.length === 0) return;
+
+    const html = buildBarcodePrintHtml(items, settings, false);
+
+    try {
+        let iframe = document.getElementById('frant-print-native-frame') as HTMLIFrameElement;
+        if (!iframe) {
+            iframe = document.createElement('iframe');
+            iframe.id = 'frant-print-native-frame';
+            iframe.style.position = 'fixed';
+            iframe.style.top = '-9999px';
+            iframe.style.left = '-9999px';
+            iframe.style.width = '70.5mm';
+            iframe.style.height = '100mm';
+            iframe.style.border = 'none';
+            iframe.style.opacity = '0';
+            document.body.appendChild(iframe);
+        }
+
+        const doc = iframe.contentWindow?.document;
+        if (doc) {
+            doc.open();
+            doc.write(html);
+            doc.close();
+
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow?.focus();
+                    iframe.contentWindow?.print();
+                } catch (e) {
+                    printBarcodes(items, settings);
+                }
+            }, 250);
+            return;
+        }
+    } catch (e) {
+        console.warn('Iframe print failed, falling back to popup window:', e);
+    }
+
+    printBarcodes(items, settings);
 };
 
 export const printBarcodes = (items: PrintItem[], settings: LabelPrintSettings = DEFAULT_LABEL_PRINT_SETTINGS) => {

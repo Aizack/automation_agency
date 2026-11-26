@@ -1,0 +1,35 @@
+/**
+ * Barrel Central de Módulos (Nivel 2)
+ * -------------------------------------------------------------
+ * Exporta todos los orquestadores y widgets reutilizables listos
+ * para ser ensamblados por el Módulo Todo-en-Uno (Cockpit) o por
+ * cualquier vista del ERP sin acoplamiento.
+ */
+
+// Orquestador Maestro
+export { MainOrquestador } from './mainOrquestador';
+export type { ModuloId, MainOrquestadorProps } from './mainOrquestador';
+
+// Módulo 1: Facturación
+export { OrquestadorFacturacion } from './orquestadorFacturacion';
+export { LinkFacturacion } from './Facturacion/linkFacturacion';
+export { CreateInvoiceModal } from './Facturacion/modals/CreateInvoiceModal';
+export { InvoiceDetailModal } from './Facturacion/modals/InvoiceDetailModal';
+
+// Módulo 2: Cartera
+export { OrquestadorCartera } from './orquestadorCartera';
+export { LinkCartera } from './Cartera/linkCartera';
+export { PaymentInstallmentModal } from './Cartera/modals/PaymentInstallmentModal';
+
+// Módulo 3: Domicilios & Rutas
+export { OrquestadorDomicilios } from './orquestadorDomicilios';
+export { LinkDomicilios } from './Domicilios/linkDomicilios';
+export { TodayDeliveriesWidget } from './Domicilios/widgets/TodayDeliveriesWidget';
+export { DeliveryStopCard } from './Domicilios/components/DeliveryStopCard';
+
+// Módulo 4: Inventario
+export { OrquestadorInventario } from './orquestadorInventario';
+export { LinkInventario } from './Inventario/linkInventario';
+export { UniversalStockSearchWidget } from './Inventario/widgets/UniversalStockSearchWidget';
+export { BarcodeSVG } from './Inventario/components/BarcodeSVG';
+export { InventoryRotationView } from './Inventario/components/InventoryRotationView';
