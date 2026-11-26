@@ -3259,11 +3259,11 @@ const resolveAuditUserName = async (req: Request, clientId: string): Promise<str
   return 'Administrador de Sede';
 };
 
-// Validador estricto de SKU: solo números puros (8 a 14 dígitos). Rechaza texto, espacios, signos $
+// Validador estricto de SKU: solo números puros (máximo 8 dígitos numéricos, exactamente 8). Rechaza texto, espacios, signos $
 const isValidNumericSku = (val: any): boolean => {
   if (!val || typeof val !== 'string') return false;
   const clean = val.trim();
-  return /^[0-9]{8,14}$/.test(clean);
+  return /^[0-9]{8}$/.test(clean);
 };
 
 // Crear nuevo producto en inventario (soporta modo simple y modo con variantes de color)
@@ -3286,7 +3286,7 @@ app.post('/api/clients/:clientId/products', authenticateToken as any, authorizeC
 
     const modsJson = available_modifiers ? (typeof available_modifiers === 'string' ? available_modifiers : JSON.stringify(available_modifiers)) : '[]';
 
-    // Regla del sistema: Validar SKU estricto (numérico limpio 8-14 dígitos). Si no cumple o está vacío, generar consecutivo oficial.
+    // Regla del sistema: Validar SKU estricto (máximo 8 dígitos numéricos, exactamente 8). Si no cumple o está vacío, generar consecutivo oficial.
     let finalProductSku = isValidNumericSku(sku) ? sku.trim() : null;
     if (!hasVarBool && !finalProductSku) {
       const seqRes = await pool.query(`SELECT nextval('product_sku_seq')::TEXT as next_sku`);
@@ -3863,7 +3863,7 @@ app.get('/api/clients/:clientId/purchase-orders', authenticateToken as any, auth
                     'id', poi.id, 
                     'product_id', poi.product_id,
                     'product_name', COALESCE(p.name, poi.new_product_data->>'name', 'Producto Nuevo'),
-                    'sku', COALESCE(p.sku, poi.new_product_data->>'sku', 'N/A'),
+                    'sku', COALESCE(p.sku, NULLIF(poi.new_product_data->>'sku', ''), 'N/A'),
                     'quantity', poi.quantity, 
                     'cost_price', poi.cost_price,
                     'is_new_product', COALESCE(poi.is_new_product, false),
@@ -4130,10 +4130,12 @@ app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticate
       return res.status(400).json({ success: false, error: 'Esta orden de compra ya fue recibida.' });
     }
 
-    // Actualizar cantidades revisadas si fueron pasadas
+    // Actualizar cantidades revisadas si fueron pasadas y mapear por ID
+    const reviewedMap = new Map<string, any>();
     if (reviewed_items && Array.isArray(reviewed_items)) {
       for (const rItem of reviewed_items) {
         if (rItem.id) {
+          reviewedMap.set(rItem.id, rItem);
           await dbClient.query(
             `UPDATE purchase_order_items 
              SET received_quantity = $1, item_status = $2 
@@ -4170,24 +4172,39 @@ app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticate
         // CREACIÓN DE PRODUCTO NUEVO DESDE EL JSON BORRADOR
         const npData = typeof item.new_product_data === 'string' ? JSON.parse(item.new_product_data) : item.new_product_data;
         const prodName = npData.name || 'Producto Nuevo Sin Nombre';
-        const prodSku = npData.sku || ('SKU-' + Math.floor(100000 + Math.random() * 900000));
         const prodCost = finalCostPrice;
         const prodPrice = parseFloat(npData.price) || (prodCost * 1.5);
         const prodCategory = npData.category_id || null;
         const prodType = npData.product_type || 'inventory';
+        const prodBrand = npData.brand || null;
+        const prodColor = npData.color || null;
+        const prodMaterial = npData.material || null;
+        const prodStyle = npData.style || null;
+        const prodDescription = npData.description || null;
+        const prodMinStock = parseInt(npData.min_stock) || 2;
+        const prodPromoDiscount = parseFloat(npData.promo_discount) || 0;
         const attributesObj = npData.attributes || {};
         const variantsList = Array.isArray(npData.variants) ? npData.variants : [];
         const hasVariants = variantsList.length > 0;
 
-        // Insertar producto principal
+        // Regla oficial del sistema: SKU numérico puro (máximo 8 dígitos numéricos, exactamente 8) o consecutivo de product_sku_seq
+        let prodSku = isValidNumericSku(npData.sku) ? String(npData.sku).trim() : null;
+        if (!hasVariants && !prodSku) {
+          const seqRes = await dbClient.query(`SELECT nextval('product_sku_seq')::TEXT as next_sku`);
+          prodSku = seqRes.rows[0].next_sku;
+        }
+
+        // Insertar producto principal incluyendo marca, color, material y estilo
         const insertProdRes = await dbClient.query(
           `INSERT INTO products (
-             client_id, name, sku, price, cost_price, stock, min_stock, category_id, product_type, attributes, has_variants
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             client_id, name, sku, description, price, cost_price, stock, min_stock, category_id, product_type,
+             brand, color, material, style, promo_discount, attributes, has_variants
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
            RETURNING id, name, sku, stock, min_stock, price`,
           [
-            clientId, prodName, prodSku, prodPrice, prodCost, 
-            hasVariants ? 0 : qtyToReceive, 2, prodCategory, prodType, 
+            clientId, prodName, prodSku || null, prodDescription, prodPrice, prodCost,
+            hasVariants ? 0 : qtyToReceive, prodMinStock, prodCategory, prodType,
+            prodBrand, prodColor, prodMaterial, prodStyle, prodPromoDiscount,
             JSON.stringify(attributesObj), hasVariants
           ]
         );
@@ -4199,15 +4216,26 @@ app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticate
           [newProd.id, item.id]
         );
 
-        // Crear variantes si existen
+        // Crear variantes si existen, asignando SKU consecutivo oficial a cada una
         if (hasVariants) {
           let totalVariantStock = 0;
-          for (const v of variantsList) {
+          let firstVariantSku: string | null = null;
+          const variantPrintRows: Array<{ name: string; sku: string; qty: number }> = [];
+
+          for (let i = 0; i < variantsList.length; i++) {
+            const v = variantsList[i];
             const vName = v.variant_name || v.color || 'Estándar';
             const vColorHex = v.color_hex || null;
-            const vSku = v.sku || `${newProd.sku}-${vName.substring(0, 3).toUpperCase()}`;
-            const vQty = parseInt(v.quantity) || parseInt(v.qty) || Math.floor(qtyToReceive / variantsList.length);
+            let vSku = isValidNumericSku(v.sku) ? String(v.sku).trim() : '';
+            if (!vSku) {
+              const seqRes = await dbClient.query(`SELECT nextval('product_sku_seq')::TEXT as next_sku`);
+              vSku = seqRes.rows[0].next_sku;
+            }
+            if (i === 0) firstVariantSku = vSku;
+
+            const vQty = parseInt(v.quantity) || parseInt(v.qty) || parseInt(v.stock) || Math.floor(qtyToReceive / variantsList.length);
             totalVariantStock += vQty;
+            variantPrintRows.push({ name: vName, sku: vSku, qty: vQty });
 
             await dbClient.query(
               `INSERT INTO product_variants (
@@ -4216,47 +4244,168 @@ app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticate
               [newProd.id, clientId, vName, vColorHex, vSku, prodPrice, prodCost, vQty, 2]
             );
           }
-          // Actualizar stock total del producto principal
-          await dbClient.query(`UPDATE products SET stock = $1 WHERE id = $2`, [totalVariantStock, newProd.id]);
+
+          // Actualizar stock total y copiar SKU de primera variante si el producto padre quedó sin SKU
+          await dbClient.query(
+            `UPDATE products SET stock = $1, sku = COALESCE(sku, $2) WHERE id = $3`,
+            [totalVariantStock, firstVariantSku, newProd.id]
+          );
+          if (!newProd.sku && firstVariantSku) {
+            newProd.sku = firstVariantSku;
+          }
           newProd.stock = totalVariantStock;
+
+          if (variantsList.length > 1) {
+            for (const vp of variantPrintRows) {
+              if (vp.qty > 0) {
+                productsReceived.push({
+                  id: newProd.id,
+                  name: `${newProd.name} - ${vp.name}`,
+                  sku: vp.sku,
+                  price: newProd.price,
+                  quantity: vp.qty,
+                  new_stock: newProd.stock
+                });
+              }
+            }
+          } else {
+            productsReceived.push({
+              id: newProd.id,
+              name: newProd.name,
+              sku: newProd.sku,
+              price: newProd.price,
+              quantity: qtyToReceive,
+              new_stock: newProd.stock
+            });
+          }
+        } else {
+          productsReceived.push({
+            id: newProd.id,
+            name: newProd.name,
+            sku: newProd.sku,
+            price: newProd.price,
+            quantity: qtyToReceive,
+            new_stock: newProd.stock
+          });
         }
 
-        productsReceived.push({
-          id: newProd.id,
-          name: newProd.name,
-          sku: newProd.sku,
-          price: newProd.price,
-          quantity: qtyToReceive,
-          new_stock: newProd.stock
-        });
-
       } else if (item.product_id) {
-        // PRODUCTO EXISTENTE: INCREMENTAR STOCK
-        const pResult = await dbClient.query(
-          `UPDATE products 
-           SET stock = stock + $1, cost_price = $2
-           WHERE client_id = $3 AND id = $4
-           RETURNING id, name, sku, stock, min_stock, price`,
-          [qtyToReceive, finalCostPrice, clientId, item.product_id]
+        // PRODUCTO EXISTENTE: VERIFICAR SI MANEJA VARIANTES
+        const prodCheck = await dbClient.query(
+          `SELECT id, name, sku, stock, min_stock, price, has_variants FROM products WHERE client_id = $1 AND id = $2`,
+          [clientId, item.product_id]
         );
-        
-        if (pResult.rows.length > 0) {
-          const prod = pResult.rows[0];
-          productsReceived.push({
-            id: prod.id,
-            name: prod.name,
-            sku: prod.sku,
-            price: prod.price,
-            quantity: qtyToReceive,
-            new_stock: prod.stock
-          });
 
-          if (prod.stock > (prod.min_stock || 5)) {
-            await logger.resolveAlert(
-              `stock_low_${prod.id}`, 
-              `El stock del producto "${prod.name}" se ha restablecido a ${prod.stock} unidades tras recepción de compra.`, 
-              clientId as string
+        if (prodCheck.rows.length > 0) {
+          const existingProd = prodCheck.rows[0];
+          const reviewedItem = reviewedMap.get(item.id);
+          let updatedProd: any = null;
+
+          if (existingProd.has_variants) {
+            const rawDists = Array.isArray(reviewedItem?.variant_distributions)
+              ? reviewedItem.variant_distributions.filter((d: any) => (parseInt(d.quantity) || 0) > 0)
+              : [];
+
+            if (rawDists.length > 0) {
+              for (const dist of rawDists) {
+                const distQty = parseInt(dist.quantity) || 0;
+                if (distQty <= 0) continue;
+
+                if (dist.variant_id) {
+                  await dbClient.query(
+                    `UPDATE product_variants
+                     SET stock = stock + $1, cost_price = $2
+                     WHERE id = $3 AND product_id = $4`,
+                    [distQty, finalCostPrice, dist.variant_id, existingProd.id]
+                  );
+                } else if (dist.variant_name && String(dist.variant_name).trim()) {
+                  const vName = String(dist.variant_name).trim();
+                  const existingVarRes = await dbClient.query(
+                    `SELECT id FROM product_variants WHERE product_id = $1 AND LOWER(variant_name) = LOWER($2) LIMIT 1`,
+                    [existingProd.id, vName]
+                  );
+                  if (existingVarRes.rows.length > 0) {
+                    await dbClient.query(
+                      `UPDATE product_variants SET stock = stock + $1, cost_price = $2 WHERE id = $3`,
+                      [distQty, finalCostPrice, existingVarRes.rows[0].id]
+                    );
+                  } else {
+                    const seqRes = await dbClient.query(`SELECT nextval('product_sku_seq')::TEXT as next_sku`);
+                    const nextSku = seqRes.rows[0].next_sku;
+                    await dbClient.query(
+                      `INSERT INTO product_variants (
+                         product_id, client_id, variant_name, sku, price, cost_price, stock, min_stock
+                       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                      [existingProd.id, clientId, vName, nextSku, existingProd.price, finalCostPrice, distQty, 2]
+                    );
+                  }
+                }
+              }
+            } else {
+              // Fallback: sumar a la primera variante existente o crear 'Estándar' si aún no tiene
+              const firstVarRes = await dbClient.query(
+                `SELECT id FROM product_variants WHERE product_id = $1 ORDER BY created_at ASC LIMIT 1`,
+                [existingProd.id]
+              );
+              if (firstVarRes.rows.length > 0) {
+                await dbClient.query(
+                  `UPDATE product_variants SET stock = stock + $1, cost_price = $2 WHERE id = $3`,
+                  [qtyToReceive, finalCostPrice, firstVarRes.rows[0].id]
+                );
+              } else {
+                const seqRes = await dbClient.query(`SELECT nextval('product_sku_seq')::TEXT as next_sku`);
+                const nextSku = seqRes.rows[0].next_sku;
+                await dbClient.query(
+                  `INSERT INTO product_variants (
+                     product_id, client_id, variant_name, sku, price, cost_price, stock, min_stock
+                   ) VALUES ($1, $2, 'Estándar', $3, $4, $5, $6, $7)`,
+                  [existingProd.id, clientId, nextSku, existingProd.price, finalCostPrice, qtyToReceive, 2]
+                );
+              }
+            }
+
+            const varSumRes = await dbClient.query(
+              `SELECT COALESCE(SUM(stock), 0)::INTEGER as total_stock FROM product_variants WHERE product_id = $1`,
+              [existingProd.id]
             );
+            const totalVarStock = varSumRes.rows[0]?.total_stock ?? 0;
+
+            const pResult = await dbClient.query(
+              `UPDATE products
+               SET stock = $1, cost_price = $2
+               WHERE client_id = $3 AND id = $4
+               RETURNING id, name, sku, stock, min_stock, price`,
+              [totalVarStock, finalCostPrice, clientId, existingProd.id]
+            );
+            updatedProd = pResult.rows[0];
+          } else {
+            const pResult = await dbClient.query(
+              `UPDATE products 
+               SET stock = stock + $1, cost_price = $2
+               WHERE client_id = $3 AND id = $4
+               RETURNING id, name, sku, stock, min_stock, price`,
+              [qtyToReceive, finalCostPrice, clientId, item.product_id]
+            );
+            updatedProd = pResult.rows[0];
+          }
+
+          if (updatedProd) {
+            productsReceived.push({
+              id: updatedProd.id,
+              name: updatedProd.name,
+              sku: updatedProd.sku,
+              price: updatedProd.price,
+              quantity: qtyToReceive,
+              new_stock: updatedProd.stock
+            });
+
+            if (updatedProd.stock > (updatedProd.min_stock || 5)) {
+              await logger.resolveAlert(
+                `stock_low_${updatedProd.id}`,
+                `El stock del producto "${updatedProd.name}" se ha restablecido a ${updatedProd.stock} unidades tras recepción de compra.`,
+                clientId as string
+              );
+            }
           }
         }
       }

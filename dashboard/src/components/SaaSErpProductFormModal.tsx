@@ -956,10 +956,11 @@ export const SaaSErpProductFormModal: React.FC<SaaSErpProductFormModalProps> = (
                                         </label>
                                         <input 
                                             type="text"
+                                            maxLength={8}
                                             className="w-full bg-white border border-[#E2DFD7] p-3 text-xs text-[#161616] outline-none focus:border-[#161616] transition font-mono uppercase rounded-none"
                                             value={sku}
-                                            onChange={(e) => setSku(e.target.value.replace(/[^0-9A-Za-z]/g, ''))}
-                                            placeholder="Automático (8 dígitos) o código de barras de fábrica..."
+                                            onChange={(e) => setSku(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+                                            placeholder="Automático (8 dígitos)..."
                                         />
                                     </div>
                                 ) : (
@@ -1284,10 +1285,11 @@ export const SaaSErpProductFormModal: React.FC<SaaSErpProductFormModalProps> = (
                                                                     <td className="py-2 px-2">
                                                                         <input
                                                                             type="text"
+                                                                            maxLength={8}
                                                                             value={v.sku || ''}
                                                                             onChange={(e) => {
                                                                                 const updated = [...variantList];
-                                                                                updated[idx].sku = e.target.value;
+                                                                                updated[idx].sku = e.target.value.replace(/[^0-9]/g, '').slice(0, 8);
                                                                                 setVariantList(updated);
                                                                             }}
                                                                             placeholder="Auto (8 dígitos)"

@@ -9,11 +9,20 @@ interface Supplier {
     name: string;
 }
 
+interface ProductVariant {
+    id: string;
+    variant_name: string;
+    sku?: string;
+    stock: number;
+}
+
 interface Product {
     id: string;
     name: string;
     sku: string;
     price: string | number;
+    has_variants?: boolean;
+    variants?: ProductVariant[];
 }
 
 interface NewProductData {
@@ -29,6 +38,13 @@ interface NewProductData {
     [key: string]: any;
 }
 
+interface VariantDistribution {
+    variant_id?: string;
+    variant_name: string;
+    quantity: number;
+    current_stock?: number;
+}
+
 interface PurchaseOrderItem {
     id?: string;
     product_id?: string | null;
@@ -40,6 +56,7 @@ interface PurchaseOrderItem {
     new_product_data?: NewProductData | null;
     received_quantity?: number;
     item_status?: 'pendiente' | 'recibido' | 'faltante' | 'defectuoso' | 'reclamo';
+    variant_distributions?: VariantDistribution[];
 }
 
 interface PurchaseOrder {
@@ -89,6 +106,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
     // Modal de Revisión y Verificación Físico
     const [reviewOrder, setReviewOrder] = useState<PurchaseOrder | null>(null);
     const [reviewItems, setReviewItems] = useState<PurchaseOrderItem[]>([]);
+    const [newVariantNames, setNewVariantNames] = useState<{ [itemIdx: number]: string }>({});
     const [disputeNotesInput, setDisputeNotesInput] = useState('');
     const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
@@ -238,16 +256,20 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
             ? Number(draftData.cost_price) 
             : (currentItem?.cost_price || 0);
 
+        const rawSku = typeof draftData.sku === 'string' ? draftData.sku.trim() : '';
+        const cleanSku = /^[0-9]{8}$/.test(rawSku) ? rawSku : '';
+
         const updatedItems = [...items];
         updatedItems[newProductTargetIndex] = {
             product_id: null,
             product_name: `✨ [NUEVO] ${draftData.name || 'Producto Sin Nombre'}`,
-            sku: draftData.sku || `SKU-${Math.floor(100000 + Math.random() * 900000)}`,
+            sku: cleanSku,
             quantity: totalQty,
             cost_price: costUnit,
             is_new_product: true,
             new_product_data: {
                 ...draftData,
+                sku: cleanSku || null,
                 stock: totalQty,
                 cost_price: costUnit
             }
@@ -324,13 +346,68 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
     const handleOpenReviewModal = (po: PurchaseOrder) => {
         setReviewOrder(po);
         setDisputeNotesInput(po.dispute_notes || '');
+        setNewVariantNames({});
         setReviewItems(
-            po.items.map(it => ({
-                ...it,
-                received_quantity: it.received_quantity !== undefined ? it.received_quantity : it.quantity,
-                item_status: it.item_status || 'recibido'
-            }))
+            po.items.map(it => {
+                const matchedProd = (!it.is_new_product && it.product_id)
+                    ? products.find(p => p.id === it.product_id)
+                    : undefined;
+                const hasVars = Boolean(matchedProd?.has_variants && matchedProd.variants && matchedProd.variants.length > 0);
+                const defaultQty = it.received_quantity !== undefined ? it.received_quantity : it.quantity;
+                const variantDists = hasVars
+                    ? matchedProd!.variants!.map((v, vIdx) => ({
+                        variant_id: v.id,
+                        variant_name: v.variant_name,
+                        quantity: matchedProd!.variants!.length === 1 && vIdx === 0 ? defaultQty : 0,
+                        current_stock: Number(v.stock) || 0
+                    }))
+                    : undefined;
+                return {
+                    ...it,
+                    received_quantity: hasVars
+                        ? (matchedProd!.variants!.length === 1 ? defaultQty : 0)
+                        : defaultQty,
+                    item_status: it.item_status || 'recibido',
+                    variant_distributions: variantDists
+                };
+            })
         );
+    };
+
+    const handleUpdateVariantDistQty = (itemIdx: number, varIdx: number, qty: number) => {
+        const cleanQty = Math.max(0, qty || 0);
+        setReviewItems(prev => {
+            const next = [...prev];
+            const item = { ...next[itemIdx] };
+            const dists = [...(item.variant_distributions || [])];
+            dists[varIdx] = { ...dists[varIdx], quantity: cleanQty };
+            item.variant_distributions = dists;
+            item.received_quantity = dists.reduce((sum, d) => sum + (d.quantity || 0), 0);
+            next[itemIdx] = item;
+            return next;
+        });
+    };
+
+    const handleAddVariantDist = (itemIdx: number) => {
+        const rawName = (newVariantNames[itemIdx] || '').trim();
+        if (!rawName) return;
+
+        setReviewItems(prev => {
+            const next = [...prev];
+            const item = { ...next[itemIdx] };
+            const dists = [...(item.variant_distributions || [])];
+            const existsIdx = dists.findIndex(d => d.variant_name.toLowerCase() === rawName.toLowerCase());
+            if (existsIdx >= 0) {
+                dists[existsIdx] = { ...dists[existsIdx], quantity: (dists[existsIdx].quantity || 0) + 1 };
+            } else {
+                dists.push({ variant_name: rawName, quantity: 1, current_stock: 0 });
+            }
+            item.variant_distributions = dists;
+            item.received_quantity = dists.reduce((sum, d) => sum + (d.quantity || 0), 0);
+            next[itemIdx] = item;
+            return next;
+        });
+        setNewVariantNames(prev => ({ ...prev, [itemIdx]: '' }));
     };
 
     // Declarar Reclamo a Proveedor
@@ -380,10 +457,33 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
             return;
         }
 
+        const missingColorItem = reviewItems.find(it => {
+            if (!it.variant_distributions || it.variant_distributions.length === 0) return false;
+            const distSum = it.variant_distributions.reduce((sum, d) => sum + (d.quantity || 0), 0);
+            return (it.received_quantity || 0) > 0 && distSum === 0;
+        });
+        if (missingColorItem) {
+            alert(`El producto "${missingColorItem.product_name || 'seleccionado'}" maneja colores/variantes. Por favor asigna las cantidades recibidas en cada color.`);
+            return;
+        }
+
         if (!confirm('¿Confirmar ingreso físico al inventario? Los productos borrador nuevos se crearán en el catálogo y el stock de los productos recibidos se actualizará.')) return;
 
         setIsSubmittingReview(true);
         try {
+            const payloadItems = reviewItems.map(it => ({
+                ...it,
+                variant_distributions: it.variant_distributions
+                    ? it.variant_distributions
+                        .filter(d => (d.quantity || 0) > 0)
+                        .map(d => ({
+                            variant_id: d.variant_id,
+                            variant_name: d.variant_name,
+                            quantity: d.quantity
+                        }))
+                    : undefined
+            }));
+
             const res = await fetch(`/api/clients/${clientId}/purchase-orders/${reviewOrder.id}/receive`, {
                 method: 'POST',
                 headers: {
@@ -391,7 +491,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                     'Authorization': `Bearer ${token}`
                 },
                 body: JSON.stringify({
-                    reviewed_items: reviewItems
+                    reviewed_items: payloadItems
                 })
             });
 
@@ -598,7 +698,11 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                                                         item.product_name || 'Producto del Catálogo'
                                                                     )}
                                                                 </td>
-                                                                <td className="p-3 text-[#6B6862] font-mono">{item.sku || 'N/A'}</td>
+                                                                <td className="p-3 text-[#6B6862] font-mono">
+                                                                    {item.is_new_product && (!item.sku || item.sku === 'N/A')
+                                                                        ? 'Auto (consecutivo al recibir)'
+                                                                        : (item.sku || 'N/A')}
+                                                                </td>
                                                                 <td className="p-3 text-[#161616] text-center font-bold">{item.quantity} uds</td>
                                                                 <td className="p-3 text-[#161616] text-center font-bold">
                                                                     {item.received_quantity !== undefined ? `${item.received_quantity} uds` : '--'}
@@ -771,7 +875,9 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                                         <div className="p-2 bg-white rounded-md border border-[#D9381E]/40 text-xs flex justify-between items-center h-[38px]">
                                                             <div className="overflow-hidden">
                                                                 <p className="font-bold text-[#D9381E] truncate">{item.product_name}</p>
-                                                                <p className="text-[10px] text-[#6B6862] truncate">SKU: {item.sku}</p>
+                                                                <p className="text-[10px] text-[#6B6862] truncate">
+                                                                    SKU: {item.is_new_product && (!item.sku || item.sku === 'N/A') ? 'Auto (consecutivo al recibir)' : item.sku}
+                                                                </p>
                                                             </div>
                                                             <button
                                                                 type="button"
@@ -937,55 +1043,137 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {reviewItems.map((item, idx) => (
-                                            <tr key={idx} className="border-b border-[#E2DFD7] last:border-0">
-                                                <td className="p-3 font-medium text-[#161616]">
-                                                    {item.is_new_product ? (
-                                                        <span className="text-[#D9381E] font-bold block">
-                                                            ✨ {item.product_name || item.new_product_data?.name} (Borrador Nuevo)
-                                                        </span>
-                                                    ) : (
-                                                        item.product_name || 'Producto del Catálogo'
+                                        {reviewItems.map((item, idx) => {
+                                            const hasVariantDist = Boolean(item.variant_distributions && item.variant_distributions.length > 0);
+                                            const distTotal = (item.variant_distributions || []).reduce((sum, d) => sum + (d.quantity || 0), 0);
+
+                                            return (
+                                                <React.Fragment key={idx}>
+                                                    <tr className="border-b border-[#E2DFD7] last:border-0">
+                                                        <td className="p-3 font-medium text-[#161616]">
+                                                            {item.is_new_product ? (
+                                                                <span className="text-[#D9381E] font-bold block">
+                                                                    ✨ {item.product_name || item.new_product_data?.name} (Borrador Nuevo)
+                                                                </span>
+                                                            ) : (
+                                                                item.product_name || 'Producto del Catálogo'
+                                                            )}
+                                                            <span className="text-[10px] text-[#6B6862] block font-mono">
+                                                                SKU: {item.is_new_product && (!item.sku || item.sku === 'N/A') ? 'Auto (consecutivo al recibir)' : (item.sku || 'N/A')}
+                                                            </span>
+                                                        </td>
+                                                        <td className="p-3 text-center font-bold text-[#161616]">{item.quantity} uds</td>
+                                                        <td className="p-3 text-center">
+                                                            {hasVariantDist ? (
+                                                                <div className="flex flex-col items-center">
+                                                                    <span className={`px-2.5 py-1 rounded-md font-bold text-xs border ${distTotal === 0 ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-[#FAF8F3] border-[#E2DFD7] text-[#161616]'}`}>
+                                                                        {distTotal} uds
+                                                                    </span>
+                                                                    <span className="text-[9px] text-[#6B6862] mt-0.5">Suma de colores</span>
+                                                                </div>
+                                                            ) : (
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    value={item.received_quantity !== undefined ? item.received_quantity : item.quantity}
+                                                                    onChange={(e) => {
+                                                                        const val = parseInt(e.target.value) || 0;
+                                                                        setReviewItems(prev => {
+                                                                            const next = [...prev];
+                                                                            next[idx].received_quantity = val;
+                                                                            return next;
+                                                                        });
+                                                                    }}
+                                                                    className="w-20 text-center bg-white border border-[#E2DFD7] rounded-md p-1.5 font-bold text-[#161616] outline-none"
+                                                                />
+                                                            )}
+                                                        </td>
+                                                        <td className="p-3 text-center">
+                                                            <select
+                                                                value={item.item_status || 'recibido'}
+                                                                onChange={(e) => {
+                                                                    const val = e.target.value as any;
+                                                                    setReviewItems(prev => {
+                                                                        const next = [...prev];
+                                                                        next[idx].item_status = val;
+                                                                        return next;
+                                                                    });
+                                                                }}
+                                                                className="bg-white border border-[#E2DFD7] rounded-md p-1.5 text-xs text-[#161616] font-semibold outline-none cursor-pointer"
+                                                            >
+                                                                <option value="recibido">✅ Recibido OK</option>
+                                                                <option value="faltante">⚠️ Faltante</option>
+                                                                <option value="defectuoso">❌ Defectuoso</option>
+                                                            </select>
+                                                        </td>
+                                                    </tr>
+
+                                                    {hasVariantDist && (
+                                                        <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7]">
+                                                            <td colSpan={4} className="p-3">
+                                                                <div className="space-y-2">
+                                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#161616]">
+                                                                            🎨 Distribución por Color / Variante ({distTotal} / {item.quantity} pedidas)
+                                                                        </span>
+                                                                        {distTotal === 0 && (
+                                                                            <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
+                                                                                ⚠️ Asigna cuántas unidades entran de cada color
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+
+                                                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                                                                        {item.variant_distributions!.map((vd, vIdx) => (
+                                                                            <div key={`${idx}-var-${vIdx}`} className="flex items-center justify-between gap-2 bg-white border border-[#E2DFD7] rounded-md px-2 py-1.5">
+                                                                                <div className="min-w-0">
+                                                                                    <p className="text-[11px] font-bold text-[#161616] truncate" title={vd.variant_name}>
+                                                                                        {vd.variant_name}
+                                                                                    </p>
+                                                                                    <p className="text-[9px] text-[#6B6862]">
+                                                                                        {vd.variant_id ? `Actual: ${vd.current_stock ?? 0}` : 'Color nuevo'}
+                                                                                    </p>
+                                                                                </div>
+                                                                                <input
+                                                                                    type="number"
+                                                                                    min="0"
+                                                                                    value={vd.quantity}
+                                                                                    onChange={(e) => handleUpdateVariantDistQty(idx, vIdx, parseInt(e.target.value) || 0)}
+                                                                                    className="w-14 text-center bg-[#FAF8F5] border border-[#E2DFD7] rounded p-1 text-xs font-bold text-[#161616] outline-none"
+                                                                                />
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+
+                                                                    <div className="flex items-center gap-2 pt-1">
+                                                                        <input
+                                                                            type="text"
+                                                                            placeholder="+ Agregar otro color (ej. Blanco, Azul Claro...)"
+                                                                            value={newVariantNames[idx] || ''}
+                                                                            onChange={(e) => setNewVariantNames(prev => ({ ...prev, [idx]: e.target.value }))}
+                                                                            onKeyDown={(e) => {
+                                                                                if (e.key === 'Enter') {
+                                                                                    e.preventDefault();
+                                                                                    handleAddVariantDist(idx);
+                                                                                }
+                                                                            }}
+                                                                            className="flex-1 max-w-xs bg-white border border-[#E2DFD7] rounded-md px-2.5 py-1 text-[11px] text-[#161616] outline-none"
+                                                                        />
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleAddVariantDist(idx)}
+                                                                            className="px-2.5 py-1 bg-[#161616] hover:bg-black text-white text-[10px] font-bold rounded-md cursor-pointer border-0"
+                                                                        >
+                                                                            + Agregar Color
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
                                                     )}
-                                                    <span className="text-[10px] text-[#6B6862] block font-mono">SKU: {item.sku || 'N/A'}</span>
-                                                </td>
-                                                <td className="p-3 text-center font-bold text-[#161616]">{item.quantity} uds</td>
-                                                <td className="p-3 text-center">
-                                                    <input
-                                                        type="number"
-                                                        min="0"
-                                                        value={item.received_quantity !== undefined ? item.received_quantity : item.quantity}
-                                                        onChange={(e) => {
-                                                            const val = parseInt(e.target.value) || 0;
-                                                            setReviewItems(prev => {
-                                                                const next = [...prev];
-                                                                next[idx].received_quantity = val;
-                                                                return next;
-                                                            });
-                                                        }}
-                                                        className="w-20 text-center bg-white border border-[#E2DFD7] rounded-md p-1.5 font-bold text-[#161616] outline-none"
-                                                    />
-                                                </td>
-                                                <td className="p-3 text-center">
-                                                    <select
-                                                        value={item.item_status || 'recibido'}
-                                                        onChange={(e) => {
-                                                            const val = e.target.value as any;
-                                                            setReviewItems(prev => {
-                                                                const next = [...prev];
-                                                                next[idx].item_status = val;
-                                                                return next;
-                                                            });
-                                                        }}
-                                                        className="bg-white border border-[#E2DFD7] rounded-md p-1.5 text-xs text-[#161616] font-semibold outline-none cursor-pointer"
-                                                    >
-                                                        <option value="recibido">✅ Recibido OK</option>
-                                                        <option value="faltante">⚠️ Faltante</option>
-                                                        <option value="defectuoso">❌ Defectuoso</option>
-                                                    </select>
-                                                </td>
-                                            </tr>
-                                        ))}
+                                                </React.Fragment>
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>
