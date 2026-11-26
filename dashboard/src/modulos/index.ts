@@ -33,3 +33,11 @@ export { LinkInventario } from './Inventario/linkInventario';
 export { UniversalStockSearchWidget } from './Inventario/widgets/UniversalStockSearchWidget';
 export { BarcodeSVG } from './Inventario/components/BarcodeSVG';
 export { InventoryRotationView } from './Inventario/components/InventoryRotationView';
+
+// Módulo 5: Caja & Arqueos
+export { OrquestadorCaja } from './orquestadorCaja';
+export { LinkCaja } from './Caja/linkCaja';
+
+// Módulo 6: CRM / Clientes
+export { OrquestadorCRM } from './orquestadorCRM';
+export { LinkCRM } from './CRM/linkCRM';

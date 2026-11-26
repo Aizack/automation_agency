@@ -3,6 +3,8 @@ import { OrquestadorFacturacion } from './orquestadorFacturacion';
 import { OrquestadorCartera } from './orquestadorCartera';
 import { OrquestadorDomicilios } from './orquestadorDomicilios';
 import { OrquestadorInventario } from './orquestadorInventario';
+import { OrquestadorCaja } from './orquestadorCaja';
+import { OrquestadorCRM } from './orquestadorCRM';
 
 export type ModuloId = 'facturacion' | 'cartera' | 'domicilios' | 'inventario' | 'crm' | 'empleados' | 'caja';
 
@@ -15,8 +17,6 @@ export interface MainOrquestadorProps {
  * * mainOrquestador
  * -------------------------------------------------------------
  * Despachador y Coordinador Central de Módulos (Nivel 2).
- * Conecta el Orquestador Global de la App con los orquestadores
- * específicos de cada módulo (* orquestadorFacturacion, * orquestadorCartera, * orquestadorDomicilios, * orquestadorInventario).
  */
 export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, clientId }) => {
     switch (moduloActivo) {
@@ -31,6 +31,12 @@ export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, 
 
         case 'inventario':
             return <OrquestadorInventario clientId={clientId} />;
+
+        case 'caja':
+            return <OrquestadorCaja clientId={clientId} />;
+
+        case 'crm':
+            return <OrquestadorCRM clientId={clientId} />;
 
         // Futuros orquestadores a conectar conforme se modularicen:
         // case 'inventario':
