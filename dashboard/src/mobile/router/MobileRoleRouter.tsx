@@ -76,9 +76,9 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
 
   const handleSwitchOverrideRole = (r: string) => {
     setOverrideRole(r);
-    if (['mesero', 'waiter'].includes(r)) setEmployeeSubView('mesas');
-    else if (['domiciliario', 'delivery', 'repartidor'].includes(r)) setEmployeeSubView('entregas');
-    else setEmployeeSubView('turno');
+    // Todos los empleados arrancan en su vista de Turno (entrada/salida/RRHH)
+    // y pasan a Mesas o Entregas en 1 toque desde el dock inferior o banner.
+    setEmployeeSubView('turno');
   };
 
   const activeRole = overrideRole || effectiveRole;
