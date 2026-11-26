@@ -287,6 +287,81 @@ def generate_tspl_labels_two_column(items: list, density: int = 8, speed: int = 
     full_script = "\r\n".join(commands) + "\r\n"
     return full_script.encode("ascii", errors="replace")
 
+def generate_escpos_invoice(invoice: dict, store: dict, copies: int = 1) -> bytes:
+    """Genera bytes ESC/POS estándar para recibo térmico de 80mm con corte de papel"""
+    data = bytearray()
+    
+    # Comandos ESC/POS estándar
+    ESC = b'\x1b'
+    GS = b'\x1d'
+    INIT = ESC + b'@'
+    ALIGN_LEFT = ESC + b'a\x00'
+    ALIGN_CENTER = ESC + b'a\x01'
+    ALIGN_RIGHT = ESC + b'a\x02'
+    BOLD_ON = ESC + b'E\x01'
+    BOLD_OFF = ESC + b'E\x00'
+    DOUBLE_HEIGHT = ESC + b'!\x10'
+    NORMAL_SIZE = ESC + b'!\x00'
+    CUT_PAPER = GS + b'V\x41\x03' # Cortar papel tras alimentar 3 líneas
+
+    store_name = store.get("name") or "Díaz Lab"
+    store_nit = store.get("nit") or ""
+    store_address = store.get("address") or ""
+    store_phone = store.get("phoneNumber") or store.get("phone_number") or ""
+    store_footer = store.get("invoiceFooter") or store.get("invoice_footer") or "Garantía legal según normatividad vigente."
+
+    total_amount = float(invoice.get("total_amount") or 0)
+    inv_num = str(invoice.get("invoice_number") or "")
+    customer = invoice.get("customer_name") or "Consumidor Final"
+    doc_num = invoice.get("customer_document_number") or invoice.get("customer_document") or ""
+
+    for _ in range(copies):
+        data.extend(INIT)
+        data.extend(ALIGN_CENTER)
+        data.extend(BOLD_ON + DOUBLE_HEIGHT)
+        data.extend(store_name.encode('latin1', 'replace') + b'\n')
+        data.extend(NORMAL_SIZE + BOLD_OFF)
+
+        if store_nit:
+            data.extend(f"NIT: {store_nit}\n".encode('latin1', 'replace'))
+        if store_address:
+            data.extend(f"{store_address}\n".encode('latin1', 'replace'))
+        if store_phone:
+            data.extend(f"Tel: {store_phone}\n".encode('latin1', 'replace'))
+
+        data.extend(b"------------------------------------------------\n")
+        data.extend(ALIGN_LEFT)
+        data.extend(f"FACTURA: #{inv_num}\n".encode('latin1', 'replace'))
+        data.extend(f"CLIENTE: {customer}\n".encode('latin1', 'replace'))
+        if doc_num:
+            data.extend(f"DOC:     {doc_num}\n".encode('latin1', 'replace'))
+        
+        data.extend(b"------------------------------------------------\n")
+        data.extend(b"CANT  DETALLE                               TOTAL\n")
+        data.extend(b"------------------------------------------------\n")
+
+        for it in invoice.get("items", []):
+            qty = int(it.get("quantity") or 1)
+            name = it.get("product_name") or it.get("inventory_name") or "Item"
+            price = float(it.get("price") or 0)
+            total_it = price * qty
+            line_desc = f"{qty:<4}  {name[:28]:<28}  ${total_it:>9,.0f}\n"
+            data.extend(line_desc.encode('latin1', 'replace'))
+
+        data.extend(b"------------------------------------------------\n")
+        data.extend(ALIGN_RIGHT)
+        data.extend(BOLD_ON)
+        data.extend(f"TOTAL: ${total_amount:>12,.0f}\n".encode('latin1', 'replace'))
+        data.extend(BOLD_OFF)
+
+        data.extend(ALIGN_CENTER)
+        data.extend(b"\n")
+        data.extend(f"{store_footer}\n".encode('latin1', 'replace'))
+        data.extend(b"Gracias por su preferencia!\n\n\n\n")
+        data.extend(CUT_PAPER)
+
+    return bytes(data)
+
 # ----------------- SERVIDOR HTTP CON CORS Y PNA -----------------
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
@@ -501,6 +576,18 @@ def handle_protocol_invocation(url: str):
                 raw_b64 += "=" * ((4 - len(raw_b64) % 4) % 4)
                 data_json = base64.b64decode(raw_b64).decode("utf-8")
                 payload = json.loads(data_json)
+                
+                # Caso Factura POS Térmica
+                if payload.get("type") == "invoice" or payload.get("format") == "pos_80":
+                    inv = payload.get("invoice") or {}
+                    store = payload.get("store") or {}
+                    copies = int(payload.get("copies") or 1)
+                    escpos = generate_escpos_invoice(inv, store, copies=copies)
+                    send_raw_bytes_to_printer(target_printer, escpos, "Frant Invoice Receipt")
+                    logger.info(f"[OK] Factura #{inv.get('invoice_number')} impresa via protocolo en '{target_printer}'.")
+                    return
+
+                # Caso Etiquetas de Código de Barras (TSPL)
                 items = payload.get("items", [])
                 density = int(payload.get("density", 8))
                 speed = int(payload.get("speed", 3))

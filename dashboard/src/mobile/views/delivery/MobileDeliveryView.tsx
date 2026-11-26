@@ -61,6 +61,23 @@ export const MobileDeliveryView: React.FC<MobileDeliveryViewProps> = ({
     }
   };
 
+  const handleSeedTestDeliveries = async () => {
+    try {
+      setLoading(true);
+      const res = await fetch(`/api/clients/${clientId}/deliveries/seed-test`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        await fetchDeliveries();
+      } else {
+        alert(data.error || 'Error al generar entregas de prueba.');
+      }
+    } catch (e) {
+      console.error('Error seeding deliveries:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchDeliveries();
   }, [clientId, employeeId]);
@@ -192,13 +209,24 @@ export const MobileDeliveryView: React.FC<MobileDeliveryViewProps> = ({
             </h2>
             <p className="text-[10px] text-[#6B6862]">Organizada automáticamente por orden de cercanía</p>
           </div>
-          <button
-            type="button"
-            onClick={fetchDeliveries}
-            className="text-[10px] font-bold text-[#D9381E] hover:underline cursor-pointer"
-          >
-            Actualizar
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSeedTestDeliveries}
+              disabled={loading}
+              className="text-[10px] font-bold text-[#137333] hover:underline cursor-pointer"
+              title="Generar 6 entregas de prueba organizadas por cercanía"
+            >
+              + Generar 6 de Prueba
+            </button>
+            <button
+              type="button"
+              onClick={fetchDeliveries}
+              className="text-[10px] font-bold text-[#D9381E] hover:underline cursor-pointer"
+            >
+              Actualizar
+            </button>
+          </div>
         </div>
 
         {/* 3. Listado de Entregas */}
@@ -206,12 +234,20 @@ export const MobileDeliveryView: React.FC<MobileDeliveryViewProps> = ({
           <div className="text-center py-8 text-xs text-[#6B6862]">Cargando tu ruta de entregas...</div>
         ) : deliveries.length === 0 ? (
           <Card padding={3}>
-            <div className="text-center py-6 space-y-1">
+            <div className="text-center py-6 space-y-2">
               <span className="text-3xl block mb-1">🎉</span>
               <p className="text-xs font-bold text-[#161616]">No tienes entregas pendientes asignadas para hoy.</p>
               <p className="text-[10px] text-[#6B6862]">
                 ¡Buen trabajo! Si se asignan nuevas facturas con despacho aparecerán aquí automáticamente.
               </p>
+              <button
+                type="button"
+                onClick={handleSeedTestDeliveries}
+                disabled={loading}
+                className="mt-2 px-3 py-2 bg-[#137333] hover:bg-[#0f5c29] text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer transition shadow-xs"
+              >
+                🧪 Cargar 6 Entregas de Prueba (Ruta Barranquilla)
+              </button>
             </div>
           </Card>
         ) : (

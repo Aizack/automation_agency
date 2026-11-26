@@ -74,6 +74,13 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
   // Estado de simulación para pruebas en caliente (solo administradores)
   const [overrideRole, setOverrideRole] = useState<string | null>(null);
 
+  const handleSwitchOverrideRole = (r: string) => {
+    setOverrideRole(r);
+    if (['mesero', 'waiter'].includes(r)) setEmployeeSubView('mesas');
+    else if (['domiciliario', 'delivery', 'repartidor'].includes(r)) setEmployeeSubView('entregas');
+    else setEmployeeSubView('turno');
+  };
+
   const activeRole = overrideRole || effectiveRole;
 
   const isWaiter = ['mesero', 'waiter', 'capitan_meseros'].includes(activeRole) || (isEmployeeSession && isNamedWaiter && !isNamedDelivery);
@@ -166,7 +173,7 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
           clientData={clientData}
           activeUserName={activeUserName}
           onLogout={onLogout}
-          onSwitchRoleView={(r) => setOverrideRole(r)}
+          onSwitchRoleView={handleSwitchOverrideRole}
           onBackToPc={onBack}
         />
       )}
