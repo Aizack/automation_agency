@@ -6802,14 +6802,14 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
          SELECT sl.id, sl.clock_in, sl.lunch_start, sl.lunch_end, sl.clock_out
          FROM shift_logs sl
          WHERE sl.employee_id = e.id
-           AND (sl.clock_in >= CURRENT_DATE OR sl.clock_out IS NULL)
+           AND sl.clock_in >= CURRENT_DATE
          ORDER BY sl.clock_in DESC
          LIMIT 1
        ) s ON TRUE
        WHERE e.client_id = ANY($1::text[])
          AND COALESCE(e.is_active, TRUE) = TRUE
-         AND LOWER(COALESCE(e.employment_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido')
-         AND LOWER(COALESCE(e.activity_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated')
+         AND LOWER(COALESCE(e.employment_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido', 'unlinked', 'desvinculado')
+         AND LOWER(COALESCE(e.activity_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'unlinked', 'desvinculado')
        ORDER BY COALESCE(c.is_main_branch, FALSE) DESC, c.branch_name ASC, e.name ASC`,
       [branchIds]
     );
@@ -6893,8 +6893,8 @@ app.get('/api/clients/:clientId/delivery-couriers', authenticateToken as any, au
        LEFT JOIN clients c ON c.id = e.client_id
        WHERE e.client_id = ANY($1::text[])
          AND COALESCE(e.is_active, TRUE) = TRUE
-         AND LOWER(COALESCE(e.employment_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido')
-         AND LOWER(COALESCE(e.activity_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated')
+         AND LOWER(COALESCE(e.employment_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido', 'unlinked', 'desvinculado')
+         AND LOWER(COALESCE(e.activity_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'unlinked', 'desvinculado')
          AND (
            LOWER(COALESCE(e.role, '')) LIKE '%domicil%'
            OR LOWER(COALESCE(e.role, '')) LIKE '%repart%'
