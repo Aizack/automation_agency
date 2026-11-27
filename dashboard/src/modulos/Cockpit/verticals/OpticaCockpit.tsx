@@ -7,6 +7,7 @@ import { LinkFacturacion } from '../../Facturacion/linkFacturacion';
 import { LinkCRM } from '../../CRM/linkCRM';
 import { LinkCaja } from '../../Caja/linkCaja';
 import { LinkGastos } from '../../Finanzas/linkGastos';
+import { MultiBranchAttendanceWidget } from '../widgets/MultiBranchAttendanceWidget';
 import { matchesFuzzyTokens } from '../utils/textSearch';
 
 interface OpticaCustomer {
@@ -168,6 +169,8 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
     sessionRole === 'admin' ||
     sessionRole === 'owner' ||
     sessionRole === 'administrador' ||
+    sessionRole.includes('gerent') ||
+    sessionRole.includes('supervisor') ||
     !localStorage.getItem('emp_id');
 
   // --- Refresh tick global ---
@@ -1586,6 +1589,11 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
           />
         </div>
       </div>
+
+      {/* 4. MONITOR GERENCIAL MULTI-SEDE DE ASISTENCIA Y TURNOS (Solo Admin / Gerentes) */}
+      {isAdminUser && (
+        <MultiBranchAttendanceWidget key={`att-${refreshTick}`} clientId={clientId} />
+      )}
 
       {/* MODAL: ABONO / PAGO DESDE LA FICHA DEL PACIENTE */}
       {paymentModalInvoice && (

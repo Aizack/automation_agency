@@ -6752,6 +6752,110 @@ app.get('/api/clients/:clientId/deliveries', authenticateToken as any, authorize
   }
 });
 
+// Endpoint: Panel Gerencial Multi-Sede de Asistencia y Turnos en Vivo (Todas las Sedes del Grupo)
+app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const { clientId } = req.params;
+
+    // 1. Resolver todas las sedes de la empresa (matriz + sucursales)
+    const clientRow = await pool.query(
+      `SELECT id, COALESCE(parent_client_id, id) AS root_id FROM clients WHERE id = $1 LIMIT 1`,
+      [clientId]
+    );
+    const rootId = clientRow.rows[0]?.root_id || clientId;
+    const branchesRes = await pool.query(
+      `SELECT id, name, branch_name, is_main_branch
+       FROM clients
+       WHERE id = $1 OR parent_client_id = $1
+       ORDER BY COALESCE(is_main_branch, FALSE) DESC, created_at ASC`,
+      [rootId]
+    );
+    const branches = branchesRes.rows;
+    const branchIds = branches.map((b: any) => b.id);
+    if (branchIds.length === 0) branchIds.push(clientId);
+
+    // 2. Traer todos los empleados ACTIVOS de todas las sedes + su último turno de hoy o turno abierto
+    const empRes = await pool.query(
+      `SELECT
+         e.id,
+         e.client_id AS branch_id,
+         COALESCE(c.branch_name, c.name) AS branch_name,
+         e.name,
+         e.last_name,
+         e.role,
+         e.phone,
+         s.id AS shift_id,
+         s.clock_in,
+         s.lunch_start,
+         s.lunch_end,
+         s.clock_out,
+         s.work_modality,
+         CASE
+           WHEN s.id IS NOT NULL AND s.clock_out IS NULL
+             THEN GREATEST(0, EXTRACT(EPOCH FROM (NOW() - s.clock_in)))::INT
+           WHEN s.id IS NOT NULL AND s.clock_out IS NOT NULL
+             THEN GREATEST(0, EXTRACT(EPOCH FROM (s.clock_out - s.clock_in)))::INT
+           ELSE 0
+         END AS elapsed_seconds
+       FROM employees e
+       LEFT JOIN clients c ON c.id = e.client_id
+       LEFT JOIN LATERAL (
+         SELECT sl.id, sl.clock_in, sl.lunch_start, sl.lunch_end, sl.clock_out, sl.work_modality
+         FROM shift_logs sl
+         WHERE sl.employee_id = e.id
+           AND (sl.clock_in >= CURRENT_DATE OR sl.clock_out IS NULL)
+         ORDER BY sl.clock_in DESC
+         LIMIT 1
+       ) s ON TRUE
+       WHERE e.client_id = ANY($1::text[])
+         AND COALESCE(e.is_active, TRUE) = TRUE
+         AND LOWER(COALESCE(e.employment_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido')
+         AND LOWER(COALESCE(e.activity_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated')
+       ORDER BY COALESCE(c.is_main_branch, FALSE) DESC, c.branch_name ASC, e.name ASC`,
+      [branchIds]
+    );
+
+    const employees = empRes.rows.map((r: any) => {
+      let shift_status: 'working' | 'lunch' | 'finished' | 'no_started' = 'no_started';
+      if (r.shift_id) {
+        if (!r.clock_out) {
+          shift_status = r.lunch_start && !r.lunch_end ? 'lunch' : 'working';
+        } else {
+          shift_status = 'finished';
+        }
+      }
+      return {
+        id: r.id,
+        branch_id: r.branch_id,
+        branch_name: r.branch_name || 'Sede Principal',
+        name: r.name,
+        last_name: r.last_name || '',
+        role: r.role || 'Colaborador',
+        phone: r.phone || '',
+        shift_status,
+        clock_in: r.clock_in || null,
+        lunch_start: r.lunch_start || null,
+        clock_out: r.clock_out || null,
+        work_modality: r.work_modality || 'presencial',
+        elapsed_seconds: Number(r.elapsed_seconds || 0),
+      };
+    });
+
+    res.json({
+      success: true,
+      branches: branches.map((b: any) => ({
+        id: b.id,
+        label: b.branch_name || b.name || 'Sede Principal',
+        is_main_branch: Boolean(b.is_main_branch),
+      })),
+      employees,
+    });
+  } catch (err: any) {
+    console.error('[Multi-Branch Attendance] Error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Endpoint: Obtener Domiciliarios Activos de TODAS las sedes de la empresa (Flota Multi-Sede)
 app.get('/api/clients/:clientId/delivery-couriers', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {

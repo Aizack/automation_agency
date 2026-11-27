@@ -207,6 +207,16 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
     // Logística
     const [deliveryMethod, setDeliveryMethod] = useState<'local' | 'domicilio'>('local');
     const [deliveryFee, setDeliveryFee] = useState('0');
+    const [deliveryDate, setDeliveryDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+    const [deliveryDateTouched, setDeliveryDateTouched] = useState<boolean>(false);
+
+    // Por defecto la fecha de entrega sigue la fecha de cobro, pero si el usuario la cambia queda independiente
+    useEffect(() => {
+        if (!deliveryDateTouched) {
+            const defaultBillingDate = paymentMethod === 'credito' ? (firstDueDate || issueDate) : issueDate;
+            if (defaultBillingDate) setDeliveryDate(defaultBillingDate);
+        }
+    }, [issueDate, firstDueDate, paymentMethod, deliveryDateTouched]);
 
     // Items
     const [selectedItems, setSelectedItems] = useState<InvoiceItemInput[]>([{
@@ -679,7 +689,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             deliveryMethod,
             deliveryFee: cleanFee,
             deliveryAddress: customerAddress,
-            deliveryDate: null,
+            deliveryDate: deliveryMethod === 'domicilio' ? (deliveryDate || issueDate || null) : null,
             items: itemsPayload
         };
 
@@ -842,6 +852,8 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         setDueDate(getDefaultFirstDueDate('mensual'));
         setDeliveryMethod('local');
         setDeliveryFee('0');
+        setDeliveryDate(new Date().toISOString().split('T')[0]);
+        setDeliveryDateTouched(false);
         setNotes('');
         setFormStep(1);
     };
@@ -1545,6 +1557,11 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 setDeliveryMethod={setDeliveryMethod}
                 deliveryFee={deliveryFee}
                 setDeliveryFee={setDeliveryFee}
+                deliveryDate={deliveryDate}
+                setDeliveryDate={(d) => {
+                    setDeliveryDateTouched(true);
+                    setDeliveryDate(d);
+                }}
                 notes={notes}
                 setNotes={setNotes}
                 subtotalItems={totals.subtotalItems}

@@ -103,6 +103,8 @@ export interface CreateInvoiceModalProps {
     setDeliveryMethod: (dm: 'local' | 'domicilio') => void;
     deliveryFee: string;
     setDeliveryFee: (fee: string) => void;
+    deliveryDate: string;
+    setDeliveryDate: (d: string) => void;
     notes: string;
     setNotes: (notes: string) => void;
 
@@ -190,6 +192,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
     setDeliveryMethod,
     deliveryFee,
     setDeliveryFee,
+    deliveryDate,
+    setDeliveryDate,
     notes,
     setNotes,
     subtotalItems,
@@ -952,15 +956,29 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                         </div>
 
                                         {deliveryMethod === 'domicilio' && (
-                                            <div className="flex flex-col gap-1.5">
-                                                <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Costo de Domicilio ($)</label>
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    className="bg-white border border-[#E2DFD7] p-3 text-xs text-[#161616] font-mono font-bold outline-none rounded-none"
-                                                    value={deliveryFee}
-                                                    onChange={(e) => setDeliveryFee(e.target.value)}
-                                                />
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div className="flex flex-col gap-1.5">
+                                                    <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Costo de Domicilio ($)</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        className="bg-white border border-[#E2DFD7] p-3 text-xs text-[#161616] font-mono font-bold outline-none rounded-none"
+                                                        value={deliveryFee}
+                                                        onChange={(e) => setDeliveryFee(e.target.value)}
+                                                    />
+                                                </div>
+                                                <div className="flex flex-col gap-1.5">
+                                                    <label className="text-[11px] uppercase tracking-wider text-[#D9381E] font-semibold">Fecha Entrega Domicilio</label>
+                                                    <input
+                                                        type="date"
+                                                        className="bg-white border border-[#E2DFD7] focus:border-[#161616] p-3 text-xs text-[#161616] font-mono font-bold outline-none rounded-none"
+                                                        value={deliveryDate}
+                                                        onChange={(e) => setDeliveryDate(e.target.value)}
+                                                    />
+                                                    <span className="text-[10px] text-[#76746E] leading-tight">
+                                                        Independiente de la fecha de cobro.
+                                                    </span>
+                                                </div>
                                             </div>
                                         )}
 
