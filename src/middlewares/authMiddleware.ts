@@ -5,6 +5,37 @@ import { pool } from '../database/postgres';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_fallback_key_123';
 
+export interface EmployeePresenceRecord {
+  loginAt: string;
+  lastSeenAt: string;
+  device: 'Móvil' | 'PC';
+}
+
+/** Registro en memoria de presencia y hora de login en plataforma por empleado (sin alterar BD) */
+export const employeePresenceMap = new Map<string, EmployeePresenceRecord>();
+
+export function recordEmployeePresence(
+  employeeId: string | undefined,
+  opts?: { isLogin?: boolean; userAgent?: string }
+): void {
+  if (!employeeId) return;
+  const nowIso = new Date().toISOString();
+  const ua = String(opts?.userAgent || '').toLowerCase();
+  const device: 'Móvil' | 'PC' = /android|iphone|ipad|mobile/.test(ua) ? 'Móvil' : 'PC';
+  const existing = employeePresenceMap.get(employeeId);
+
+  // Si el login anterior fue de otro día, reiniciar loginAt con hoy
+  const isSameDay = existing
+    ? existing.loginAt.slice(0, 10) === nowIso.slice(0, 10)
+    : false;
+
+  employeePresenceMap.set(employeeId, {
+    loginAt: opts?.isLogin || !existing || !isSameDay ? nowIso : existing.loginAt,
+    lastSeenAt: nowIso,
+    device,
+  });
+}
+
 // Extender la interfaz Request de Express para incluir los datos del usuario autenticado
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -65,6 +96,13 @@ export const authenticateToken = async (
       } catch (dbErr) {
         console.warn("[Auth Security] Advertencia comprobando active_user_sessions:", dbErr);
       }
+    }
+
+    // Registrar presencia activa del empleado en plataforma
+    if (decoded?.role === 'employee' || decoded?.employeeId) {
+      recordEmployeePresence(decoded.employeeId || decoded.id, {
+        userAgent: String(req.headers['user-agent'] || ''),
+      });
     }
 
     next();

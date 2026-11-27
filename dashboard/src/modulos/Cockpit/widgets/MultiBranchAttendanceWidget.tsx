@@ -21,6 +21,10 @@ interface AttendanceEmployee {
   clock_out: string | null;
   work_modality: string;
   elapsed_seconds: number;
+  is_online?: boolean;
+  login_at?: string | null;
+  last_seen_at?: string | null;
+  device?: 'Móvil' | 'PC' | null;
 }
 
 export interface MultiBranchAttendanceWidgetProps {
@@ -73,6 +77,7 @@ export const MultiBranchAttendanceWidget: React.FC<MultiBranchAttendanceWidgetPr
   const visibleEmployees =
     activeTab === 'all' ? employees : employees.filter((e) => e.branch_id === activeTab);
 
+  const countOnline = visibleEmployees.filter((e) => e.is_online).length;
   const countWorking = visibleEmployees.filter((e) => e.shift_status === 'working').length;
   const countLunch = visibleEmployees.filter((e) => e.shift_status === 'lunch').length;
   const countNoStarted = visibleEmployees.filter((e) => e.shift_status === 'no_started').length;
@@ -84,14 +89,17 @@ export const MultiBranchAttendanceWidget: React.FC<MultiBranchAttendanceWidgetPr
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DFD7] pb-2.5">
         <div>
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#D9381E] block">
-            MONITOR GERENCIAL MULTI-SEDE • ASISTENCIA EN VIVO
+            MONITOR GERENCIAL MULTI-SEDE • ASISTENCIA & CONEXIÓN EN VIVO
           </span>
           <h4 className="font-serif text-base font-bold text-[#161616]">
-            Control de Turnos del Equipo ({branches.length} {branches.length === 1 ? 'sede' : 'sedes'})
+            Control de Turnos y Sesiones ({branches.length} {branches.length === 1 ? 'sede' : 'sedes'})
           </h4>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span className="px-2 py-0.5 bg-[#EFF6FF] border border-[#2563EB]/30 text-[#1D4ED8] font-mono text-[10px] font-bold">
+            ● {countOnline} En Línea
+          </span>
           <span className="px-2 py-0.5 bg-[#ECFDF5] border border-[#137333]/30 text-[#137333] font-mono text-[10px] font-bold">
             ● {countWorking} En Turno
           </span>
@@ -200,10 +208,23 @@ export const MultiBranchAttendanceWidget: React.FC<MultiBranchAttendanceWidgetPr
                       </p>
                       {emp.clock_in && (
                         <p className="text-[10px] font-mono text-[#161616] mt-0.5">
-                          Ent: <strong>{formatTimeShort(emp.clock_in)}</strong>
-                          {emp.clock_out ? ` • Sal: ${formatTimeShort(emp.clock_out)}` : ` • ${formatDurationShort(emp.elapsed_seconds)}`}
+                          Turno: <strong>{formatTimeShort(emp.clock_in)}</strong>
+                          {emp.clock_out ? ` → ${formatTimeShort(emp.clock_out)}` : ` • ${formatDurationShort(emp.elapsed_seconds)}`}
                         </p>
                       )}
+                      <p className="text-[10px] font-mono mt-0.5">
+                        {emp.is_online ? (
+                          <span className="text-[#1D4ED8] font-bold">
+                            ● En línea ({emp.device || 'Web'}) • Login {formatTimeShort(emp.login_at || null)}
+                          </span>
+                        ) : emp.login_at ? (
+                          <span className="text-[#76746E]">
+                            Login: {formatTimeShort(emp.login_at)} • Últ. act: {formatTimeShort(emp.last_seen_at || null)}
+                          </span>
+                        ) : (
+                          <span className="text-[#9A9891]">Sin sesión en plataforma hoy</span>
+                        )}
+                      </p>
                     </div>
                     <span className={`px-2 py-0.5 border font-mono text-[9px] font-bold uppercase shrink-0 ${statusBadge.cls}`}>
                       {statusBadge.label}

@@ -68,7 +68,7 @@ import { activeWaSessions } from './services/whatsapp';
 import { logger } from './services/logger';
 import { registerSseClient } from './services/sse';
 import { startEscalationService } from './services/escalation';
-import { authenticateToken, requireRole, authorizeClientAccess, AuthenticatedRequest } from './middlewares/authMiddleware';
+import { authenticateToken, requireRole, authorizeClientAccess, AuthenticatedRequest, employeePresenceMap, recordEmployeePresence } from './middlewares/authMiddleware';
 import { registerShutdownHandlers, restoreSystemState } from './services/shutdownManager';
 import { startScheduler } from './services/scheduler';
 import { logReqAudit, logAudit } from './services/auditService';
@@ -6824,6 +6824,14 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
           shift_status = 'finished';
         }
       }
+      const presence = employeePresenceMap.get(String(r.id));
+      const nowMs = Date.now();
+      const todayPrefix = new Date().toISOString().slice(0, 10);
+      const seenToday = presence && presence.lastSeenAt.slice(0, 10) === todayPrefix;
+      const isOnline = Boolean(
+        presence && nowMs - new Date(presence.lastSeenAt).getTime() <= 10 * 60 * 1000
+      );
+
       return {
         id: r.id,
         branch_id: r.branch_id,
@@ -6838,6 +6846,10 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
         clock_out: r.clock_out || null,
         work_modality: r.work_modality || 'presencial',
         elapsed_seconds: Number(r.elapsed_seconds || 0),
+        is_online: isOnline,
+        login_at: seenToday ? presence!.loginAt : null,
+        last_seen_at: seenToday ? presence!.lastSeenAt : null,
+        device: seenToday ? presence!.device : null,
       };
     });
 
@@ -9447,6 +9459,12 @@ app.post('/api/auth/employee-login', async (req: Request, res: Response) => {
       JWT_SECRET,
       { expiresIn: '24h' }
     );
+
+    // Registrar hora exacta de inicio de sesión del empleado en plataforma
+    recordEmployeePresence(String(emp.id), {
+      isLogin: true,
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
 
     res.json({
       success: true,
