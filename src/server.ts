@@ -6789,7 +6789,6 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
          s.lunch_start,
          s.lunch_end,
          s.clock_out,
-         s.work_modality,
          CASE
            WHEN s.id IS NOT NULL AND s.clock_out IS NULL
              THEN GREATEST(0, EXTRACT(EPOCH FROM (NOW() - s.clock_in)))::INT
@@ -6800,7 +6799,7 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
        FROM employees e
        LEFT JOIN clients c ON c.id = e.client_id
        LEFT JOIN LATERAL (
-         SELECT sl.id, sl.clock_in, sl.lunch_start, sl.lunch_end, sl.clock_out, sl.work_modality
+         SELECT sl.id, sl.clock_in, sl.lunch_start, sl.lunch_end, sl.clock_out
          FROM shift_logs sl
          WHERE sl.employee_id = e.id
            AND (sl.clock_in >= CURRENT_DATE OR sl.clock_out IS NULL)
