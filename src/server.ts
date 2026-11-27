@@ -6752,7 +6752,55 @@ app.get('/api/clients/:clientId/deliveries', authenticateToken as any, authorize
   }
 });
 
-// Endpoint: Obtener Entregas del Día para un Domiciliario Específico (Mis Entregas)
+// Endpoint: Obtener Domiciliarios Activos de TODAS las sedes de la empresa (Flota Multi-Sede)
+app.get('/api/clients/:clientId/delivery-couriers', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const { clientId } = req.params;
+
+    // 1. Resolver el grupo completo de sedes (matriz + sucursales hermanas)
+    const clientRow = await pool.query(
+      `SELECT id, COALESCE(parent_client_id, id) AS root_id FROM clients WHERE id = $1 LIMIT 1`,
+      [clientId]
+    );
+    const rootId = clientRow.rows[0]?.root_id || clientId;
+    const branchesRes = await pool.query(
+      `SELECT id FROM clients WHERE id = $1 OR parent_client_id = $1`,
+      [rootId]
+    );
+    const branchIds = branchesRes.rows.map((r: any) => r.id);
+    if (branchIds.length === 0) branchIds.push(clientId);
+
+    // 2. Traer SOLO empleados ACTIVOS con rol de domiciliario/repartidor en cualquier sede del grupo
+    const result = await pool.query(
+      `SELECT e.id, e.name, e.last_name, e.phone, e.role, e.client_id,
+              COALESCE(c.branch_name, c.name) AS branch_name
+       FROM employees e
+       LEFT JOIN clients c ON c.id = e.client_id
+       WHERE e.client_id = ANY($1::text[])
+         AND COALESCE(e.is_active, TRUE) = TRUE
+         AND LOWER(COALESCE(e.employment_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido')
+         AND LOWER(COALESCE(e.activity_status, 'active')) NOT IN ('inactive', 'inactivo', 'retirado', 'despedido', 'terminated')
+         AND (
+           LOWER(COALESCE(e.role, '')) LIKE '%domicil%'
+           OR LOWER(COALESCE(e.role, '')) LIKE '%repart%'
+           OR LOWER(COALESCE(e.role, '')) LIKE '%mensaj%'
+           OR LOWER(COALESCE(e.role, '')) LIKE '%delivery%'
+           OR LOWER(COALESCE(e.role, '')) LIKE '%driver%'
+           OR LOWER(COALESCE(e.role, '')) LIKE '%motoriz%'
+           OR LOWER(COALESCE(e.role, '')) LIKE '%conduct%'
+         )
+       ORDER BY e.name ASC, e.last_name ASC`,
+      [branchIds]
+    );
+
+    res.json({ success: true, couriers: result.rows });
+  } catch (err: any) {
+    console.error('[Delivery Couriers Multi-Branch] Error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Endpoint: Obtener Entregas del Día para un Domiciliario Específico (Mis Entregas Multi-Sede)
 app.get('/api/clients/:clientId/employees/:employeeId/deliveries', async (req: Request, res: Response) => {
   try {
     const { clientId, employeeId } = req.params;
@@ -6762,9 +6810,24 @@ app.get('/api/clients/:clientId/employees/:employeeId/deliveries', async (req: R
       return res.json({ success: true, deliveries: [] });
     }
 
+    // Resolver todas las sedes de la empresa para que el repartidor vea sus domicilios asignados en cualquier sede
+    const clientRow = await pool.query(
+      `SELECT id, COALESCE(parent_client_id, id) AS root_id FROM clients WHERE id = $1 LIMIT 1`,
+      [clientId]
+    );
+    const rootId = clientRow.rows[0]?.root_id || clientId;
+    const branchesRes = await pool.query(
+      `SELECT id FROM clients WHERE id = $1 OR parent_client_id = $1`,
+      [rootId]
+    );
+    const branchIds = branchesRes.rows.map((r: any) => r.id);
+    if (branchIds.length === 0) branchIds.push(clientId);
+
     const result = await pool.query(
       `SELECT
          i.id as invoice_id,
+         i.client_id as branch_client_id,
+         COALESCE(c.branch_name, c.name) as branch_name,
          i.invoice_number,
          i.customer_name,
          i.customer_phone,
@@ -6779,13 +6842,14 @@ app.get('/api/clients/:clientId/employees/:employeeId/deliveries', async (req: R
          i.created_at
        FROM invoices i
        LEFT JOIN deliveries d ON d.client_id = i.client_id AND d.invoice_id = i.id
-       WHERE i.client_id = $1 
+       LEFT JOIN clients c ON c.id = i.client_id
+       WHERE i.client_id = ANY($1::text[])
          AND i.delivery_method = 'domicilio'
-         AND (d.delivery_guy_id = $2 OR d.delivery_guy_id IS NULL)
+         AND (d.delivery_guy_id = $2 OR (i.client_id = $3 AND d.delivery_guy_id IS NULL))
        ORDER BY
          COALESCE(d.route_order, 999) ASC,
          i.created_at DESC`,
-      [clientId, employeeId]
+      [branchIds, employeeId, clientId]
     );
 
     res.json({

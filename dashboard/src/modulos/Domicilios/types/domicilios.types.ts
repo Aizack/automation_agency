@@ -26,6 +26,7 @@ export interface DeliveryEmployee {
   name: string;
   last_name?: string;
   role?: string;
+  branch_name?: string;
 }
 
 export type DeliverySortBy = 'distance' | 'date';

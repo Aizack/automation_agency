@@ -22,10 +22,39 @@ export async function fetchDeliveriesApi(clientId: string): Promise<DeliveryInvo
 }
 
 export async function fetchDeliveryEmployeesApi(clientId: string): Promise<DeliveryEmployee[]> {
+  try {
+    const res = await fetch(`/api/clients/${clientId}/delivery-couriers`);
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.couriers)) {
+        return json.couriers;
+      }
+    }
+  } catch {
+    // Fallback seguro si el endpoint aún no responde
+  }
+
   const res = await fetch(`/api/clients/${clientId}/employees`);
   const json = await res.json();
   if (json.success) {
-    return json.employees || json.data || [];
+    const raw: any[] = json.employees || json.data || [];
+    return raw.filter((e) => {
+      if (e.is_active === false) return false;
+      const empStatus = String(e.employment_status || 'active').toLowerCase();
+      if (['inactive', 'inactivo', 'retirado', 'despedido', 'terminated', 'suspended', 'suspendido'].includes(empStatus)) {
+        return false;
+      }
+      const role = String(e.role || '').toLowerCase();
+      return (
+        role.includes('domicil') ||
+        role.includes('repart') ||
+        role.includes('mensaj') ||
+        role.includes('delivery') ||
+        role.includes('driver') ||
+        role.includes('motoriz') ||
+        role.includes('conduct')
+      );
+    });
   }
   return [];
 }
