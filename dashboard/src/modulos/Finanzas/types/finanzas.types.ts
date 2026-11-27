@@ -55,6 +55,10 @@ export interface AccountingInvoiceItem {
 
 export interface ExpensesModuleProps {
   clientId: string;
+  modalOnlyMode?: {
+    onClose: () => void;
+    onCreated?: () => void;
+  };
 }
 
 export interface QuoteItem {

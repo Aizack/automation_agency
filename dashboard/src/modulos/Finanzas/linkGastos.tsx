@@ -2,7 +2,7 @@
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
 import type { ExpensesModuleProps, FixedExpense } from './types/finanzas.types';
-export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
+export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyMode }) => {
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -89,7 +89,12 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
         setExpensePaymentMethod('transferencia');
         setSuccessMessage('¡Gasto registrado exitosamente!');
         setTimeout(() => setSuccessMessage(null), 4000);
-        fetchExpenses();
+        if (modalOnlyMode) {
+          modalOnlyMode.onCreated?.();
+          modalOnlyMode.onClose();
+        } else {
+          fetchExpenses();
+        }
       } else {
         alert(json.error || 'Error al guardar gasto.');
       }
@@ -193,8 +198,9 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
   const totalFilteredSum = filteredExpenses.reduce((acc, curr) => acc + parseFloat(curr.amount || '0'), 0);
 
   return (
-    <div className="space-y-6 text-[#161616] font-sans antialiased">
+    <div className={modalOnlyMode ? '' : 'space-y-6 text-[#161616] font-sans antialiased'}>
       {/* Header Wabi-Sabi */}
+      {!modalOnlyMode && (
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#E2DFD7] pb-5">
         <div>
           <span className="text-[11px] font-bold text-[#D9381E] uppercase tracking-widest font-mono block mb-1">
@@ -220,6 +226,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
           </button>
         </div>
       </div>
+      )}
 
       {/* Alerta de éxito al guardar o actualizar */}
       {successMessage && (
@@ -235,16 +242,27 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
       )}
 
       {/* Layout de 2 columnas: Formulario Inline & Historial de Gastos */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className={modalOnlyMode ? 'fixed inset-0 bg-black/60 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 animate-fade-in' : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'}>
         
-        {/* Columna Izquierda: Formulario de Registro de Nuevo Gasto (Inline) */}
-        <div className="lg:col-span-5 bg-white border border-[#E2DFD7] p-6 shadow-xs space-y-5">
-          <div className="border-b border-[#E2DFD7] pb-3">
-            <span className="text-[10px] font-mono tracking-widest text-[#D9381E] uppercase block font-bold">NUEVO REGISTRO DE EGRESO</span>
-            <h3 className="font-serif text-xl font-bold text-[#161616] flex items-center gap-2 mt-0.5">
-              <span className="material-symbols-outlined text-[#D9381E] text-[22px]">add_circle</span>
-              Formulario de Registro
-            </h3>
+        {/* Columna Izquierda: Formulario de Registro de Nuevo Gasto (Inline o Modal) */}
+        <div className={modalOnlyMode ? 'bg-[#F6F4EE] border border-[#161616] p-6 w-full max-w-lg shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto custom-scrollbar' : 'lg:col-span-5 bg-white border border-[#E2DFD7] p-6 shadow-xs space-y-5'}>
+          <div className="border-b border-[#E2DFD7] pb-3 flex items-start justify-between gap-3">
+            <div>
+              <span className="text-[10px] font-mono tracking-widest text-[#D9381E] uppercase block font-bold">NUEVO REGISTRO DE EGRESO</span>
+              <h3 className="font-serif text-xl font-bold text-[#161616] flex items-center gap-2 mt-0.5">
+                <span className="material-symbols-outlined text-[#D9381E] text-[22px]">add_circle</span>
+                Formulario de Registro
+              </h3>
+            </div>
+            {modalOnlyMode && (
+              <button
+                type="button"
+                onClick={modalOnlyMode.onClose}
+                className="text-[#76746E] hover:text-[#161616] bg-transparent border-0 cursor-pointer p-1"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            )}
           </div>
 
           <form onSubmit={handleAddFixedExpense} className="space-y-4 text-xs">
@@ -420,6 +438,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
         </div>
 
         {/* Columna Derecha: Historial de Gastos Registrados */}
+        {!modalOnlyMode && (
         <div className="lg:col-span-7 bg-white border border-[#E2DFD7] p-6 shadow-xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DFD7] pb-3">
             <div>
@@ -561,6 +580,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId }) => {
             </div>
           )}
         </div>
+        )}
 
       </div>
 

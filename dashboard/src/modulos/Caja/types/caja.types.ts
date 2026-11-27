@@ -1,5 +1,10 @@
 export interface CashShiftsModuleProps {
   clientId: string;
+  modalOnlyMode?: {
+    mode: 'open' | 'close';
+    onClose: () => void;
+    onCompleted?: () => void;
+  };
 }
 
 export interface CashShift {

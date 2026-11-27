@@ -8,7 +8,7 @@ import type {
   AuditShiftData,
   CashEmployee,
 } from './types/caja.types';
-export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientId }) => {
+export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientId, modalOnlyMode }) => {
   const clientId = (rawClientId && rawClientId !== 'undefined' && rawClientId !== 'admin')
     ? rawClientId
     : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
@@ -197,7 +197,12 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
         alert("✅ Caja del día iniciada con éxito.");
         setIsOpenModalOpen(false);
         setOpenNotes('');
-        fetchData();
+        if (modalOnlyMode) {
+          modalOnlyMode.onCompleted?.();
+          modalOnlyMode.onClose();
+        } else {
+          fetchData();
+        }
       } else {
         alert(`Error: ${data.error}`);
       }
@@ -238,7 +243,12 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
         setIsCloseModalOpen(false);
         setCloseReportedCash('');
         setCloseNotes('');
-        fetchData();
+        if (modalOnlyMode) {
+          modalOnlyMode.onCompleted?.();
+          modalOnlyMode.onClose();
+        } else {
+          fetchData();
+        }
       } else {
         alert(`Error: ${data.error}`);
       }
@@ -320,8 +330,22 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
 
   const pendingShifts = shifts.filter(s => s.status === 'pending_confirmation');
 
+  useEffect(() => {
+    if (!modalOnlyMode) return;
+    if (modalOnlyMode.mode === 'open') {
+      const prevCash = lastClosedShift ? Number(lastClosedShift.reported_cash_in_drawer ?? lastClosedShift.expected_cash ?? 50000) : 50000;
+      setOpenInitialBase(String(prevCash > 0 ? prevCash : 50000));
+      setIsOpenModalOpen(true);
+    } else {
+      setCloseReportedCash(currentShift?.live_expected_cash ? String(currentShift.live_expected_cash) : '');
+      setIsCloseModalOpen(true);
+    }
+  }, [modalOnlyMode, currentShift?.id]);
+
   return (
-    <div className="space-y-6 text-[#161616] font-sans antialiased">
+    <div className={modalOnlyMode ? '' : 'space-y-6 text-[#161616] font-sans antialiased'}>
+      {!modalOnlyMode && (
+        <>
       {/* Header Editorial Wabi-Sabi */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2DFD7] pb-5">
         <div>
@@ -635,6 +659,8 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal 1: Iniciar Caja del Día (Apertura) */}
       {isOpenModalOpen && (
@@ -648,7 +674,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                   Inicio de Caja del Día
                 </h3>
               </div>
-              <button onClick={() => setIsOpenModalOpen(false)} className="text-[#76746E] hover:text-[#161616] bg-transparent border-0 cursor-pointer p-1">
+              <button onClick={() => { setIsOpenModalOpen(false); modalOnlyMode?.onClose(); }} className="text-[#76746E] hover:text-[#161616] bg-transparent border-0 cursor-pointer p-1">
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
@@ -733,7 +759,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2DFD7]">
                 <button
                   type="button"
-                  onClick={() => setIsOpenModalOpen(false)}
+                  onClick={() => { setIsOpenModalOpen(false); modalOnlyMode?.onClose(); }}
                   className="px-4 py-2 border border-[#E2DFD7] bg-white text-[#161616] font-mono font-bold text-xs rounded-none hover:bg-[#FAF8F5] cursor-pointer uppercase tracking-wider"
                 >
                   Cancelar
@@ -763,7 +789,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                   Cierre de Caja del Día
                 </h3>
               </div>
-              <button onClick={() => setIsCloseModalOpen(false)} className="text-[#76746E] hover:text-[#161616] bg-transparent border-0 cursor-pointer p-1">
+              <button onClick={() => { setIsCloseModalOpen(false); modalOnlyMode?.onClose(); }} className="text-[#76746E] hover:text-[#161616] bg-transparent border-0 cursor-pointer p-1">
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
@@ -887,7 +913,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2DFD7]">
                 <button
                   type="button"
-                  onClick={() => setIsCloseModalOpen(false)}
+                  onClick={() => { setIsCloseModalOpen(false); modalOnlyMode?.onClose(); }}
                   className="px-4 py-2 border border-[#E2DFD7] bg-white text-[#161616] font-mono font-bold text-xs rounded-none hover:bg-[#FAF8F5] cursor-pointer uppercase tracking-wider"
                 >
                   Cancelar

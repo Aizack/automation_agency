@@ -4,7 +4,7 @@ import { authFetch as fetch } from '../../utils/api';
 import { AuditLogModal } from '../../components/AuditLogModal';
 import { exportDataToCSV, exportDataToExcel, getAvailableMonths, extractYearMonth, formatCurrencyNumber } from '../../utils/exportUtils';
 import type { CRMCustomer as Customer, CRMInvoice as Invoice, CRMModuleProps } from './types/crm.types';
-export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, category = 'optica' }) => {
+export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, category = 'optica', modalOnlyMode }) => {
     const clientId = (rawClientId && rawClientId !== 'undefined')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
@@ -387,7 +387,12 @@ export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, categ
             const json = await res.json();
             if (json.success) {
                 setIsCreateOpen(false);
-                fetchData();
+                if (modalOnlyMode) {
+                    modalOnlyMode.onCreated?.(json.customer || json.data);
+                    modalOnlyMode.onClose();
+                } else {
+                    fetchData();
+                }
             } else {
                 setErrorMsg(json.error || 'Error al guardar cliente.');
             }
@@ -622,8 +627,25 @@ export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, categ
     const totalCompaniesCount = customers.filter(c => c.customer_type === 'empresa').length;
     const followUpCount = customers.filter(c => isNeedsFollowUp(c)).length;
 
+    useEffect(() => {
+        if (!modalOnlyMode) return;
+        setSelectedCust(null);
+        setCustType('persona');
+        setCustName(modalOnlyMode.initialName || '');
+        setCustLastName('');
+        setCustDocType('CC');
+        setCustDocNum('');
+        setCustPhone('');
+        setCustEmail('');
+        setCustAddress('');
+        setErrorMsg('');
+        setIsCreateOpen(true);
+    }, [modalOnlyMode]);
+
     return (
-        <div className="space-y-6 text-[#161616] font-sans antialiased">
+        <div className={modalOnlyMode ? '' : 'space-y-6 text-[#161616] font-sans antialiased'}>
+            {!modalOnlyMode && (
+                <>
             {/* Header Principal Wabi-Sabi */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#E2DFD7]">
                 <div>
@@ -843,6 +865,8 @@ export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, categ
                     })}
                 </div>
             )}
+                </>
+            )}
 
             {/* CREATE / EDIT CLIENT FORM MODAL */}
             {isCreateOpen && createPortal(
@@ -861,7 +885,10 @@ export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, categ
                             </div>
                             <button 
                                 type="button"
-                                onClick={() => setIsCreateOpen(false)}
+                                onClick={() => {
+                                    setIsCreateOpen(false);
+                                    modalOnlyMode?.onClose();
+                                }}
                                 className="w-8 h-8 flex items-center justify-center hover:bg-[#E2DFD7] transition border-0 cursor-pointer text-[#161616]"
                             >
                                 <span className="material-symbols-outlined text-[20px]">close</span>
@@ -1095,7 +1122,10 @@ export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, categ
                             <div className="flex gap-3 justify-end pt-4 border-t border-[#E2DFD7]">
                                 <button 
                                     type="button" 
-                                    onClick={() => setIsCreateOpen(false)}
+                                    onClick={() => {
+                                    setIsCreateOpen(false);
+                                    modalOnlyMode?.onClose();
+                                }}
                                     className="px-4 py-2 border border-[#E2DFD7] hover:border-[#161616] text-[#161616] bg-white font-mono font-bold text-xs uppercase tracking-wider cursor-pointer transition shadow-xs"
                                 >
                                     Cancelar

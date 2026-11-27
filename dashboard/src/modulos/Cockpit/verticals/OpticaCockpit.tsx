@@ -3,6 +3,10 @@ import { authFetch as fetch, getStoredToken } from '../../../utils/api';
 import { TodayDeliveriesWidget } from '../../Domicilios/widgets/TodayDeliveriesWidget';
 import { QuickCarteraWidget } from '../widgets/QuickCarteraWidget';
 import { ProcessInstallmentPaymentModal } from '../../../components/ProcessInstallmentPaymentModal';
+import { LinkFacturacion } from '../../Facturacion/linkFacturacion';
+import { LinkCRM } from '../../CRM/linkCRM';
+import { LinkCaja } from '../../Caja/linkCaja';
+import { LinkGastos } from '../../Finanzas/linkGastos';
 import { matchesFuzzyTokens } from '../utils/textSearch';
 
 interface OpticaCustomer {
@@ -64,11 +68,13 @@ interface CashShiftLive {
   id?: string;
   opened_by_name?: string;
   initial_cash?: number | string;
-  cash_sales_total?: number | string;
-  cash_incomes?: number | string;
+  live_cash_sales?: number | string;
+  live_cash_expenses?: number | string;
+  live_expected_cash?: number | string;
+  total_cash_sales?: number | string;
   cash_expenses?: number | string;
   expected_cash?: number | string;
-  opened_at?: string;
+  start_time?: string;
 }
 
 export interface OpticaCockpitProps {
@@ -200,18 +206,18 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
   const [patientLabJobs, setPatientLabJobs] = useState<any[]>([]);
   const [loadingPatientDetails, setLoadingPatientDetails] = useState(false);
 
-  // --- Modales rápidos ---
+  // --- Popups reales invocados desde los módulos existentes (CERO duplicación) ---
   const [paymentModalInvoice, setPaymentModalInvoice] = useState<any | null>(null);
-  const [isNewPatientModalOpen, setIsNewPatientModalOpen] = useState(false);
-  const [newPatientForm, setNewPatientForm] = useState({
-    name: '',
-    last_name: '',
-    document_type: 'CC',
-    document_number: '',
-    phone: '',
-    email: '',
+  const [invoiceModalState, setInvoiceModalState] = useState<{ open: boolean; customer: OpticaCustomer | null }>({
+    open: false,
+    customer: null,
   });
-  const [savingNewPatient, setSavingNewPatient] = useState(false);
+  const [crmCreateModalState, setCrmCreateModalState] = useState<{ open: boolean; initialName: string }>({
+    open: false,
+    initialName: '',
+  });
+  const [cashModalMode, setCashModalMode] = useState<'open' | 'close' | null>(null);
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
 
   // Modal Cargar Nueva Fórmula (Append-only, soporta fórmula externa + fecha opcional)
   const [isNewFormulaModalOpen, setIsNewFormulaModalOpen] = useState(false);
@@ -235,12 +241,6 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
   // --- 5. Arqueo de Caja en vivo ---
   const [isCashOpen, setIsCashOpen] = useState(false);
   const [currentCashShift, setCurrentCashShift] = useState<CashShiftLive | null>(null);
-  const [isOpenCashModal, setIsOpenCashModal] = useState(false);
-  const [openCashBase, setOpenCashBase] = useState('50000');
-  const [isCloseCashModal, setIsCloseCashModal] = useState(false);
-  const [closeCashReported, setCloseCashReported] = useState('');
-  const [closeCashNotes, setCloseCashNotes] = useState('');
-  const [cashActionLoading, setCashActionLoading] = useState(false);
 
   // --- Cargar turno activo del empleado ---
   const loadShiftStatus = useCallback(async () => {
@@ -788,39 +788,6 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
     printWin.document.close();
   };
 
-  // --- Crear paciente rápido ---
-  const handleCreatePatient = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPatientForm.name.trim()) return;
-    setSavingNewPatient(true);
-    try {
-      const res = await fetch(`/api/clients/${clientId}/crm-customers`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          ...newPatientForm,
-          customer_type: 'persona',
-        }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        const created: OpticaCustomer = json.customer || json.data;
-        setIsNewPatientModalOpen(false);
-        setNewPatientForm({ name: '', last_name: '', document_type: 'CC', document_number: '', phone: '', email: '' });
-        await loadCockpitData();
-        if (created?.id) {
-          handleSelectPatient(created);
-        }
-      } else {
-        alert(json.error || 'No se pudo crear el paciente.');
-      }
-    } catch {
-      alert('Error de conexión al crear el paciente.');
-    } finally {
-      setSavingNewPatient(false);
-    }
-  };
-
   // --- Guardar nueva fórmula (append-only, soporta externa + fecha opcional) ---
   const handleSaveNewFormula = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -913,72 +880,14 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
     }
   };
 
-  // --- Apertura / Cierre rápido de Caja ---
-  const handleQuickOpenCash = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCashActionLoading(true);
-    try {
-      const res = await fetch(`/api/clients/${clientId}/cash-shifts/open`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          openedByName: activeUserName,
-          initialCash: parseFloat(openCashBase) || 0,
-          notes: 'Apertura desde Cockpit Óptica 360°',
-          pcTimestamp: new Date().toISOString(),
-        }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        setIsOpenCashModal(false);
-        setRefreshTick((t) => t + 1);
-      } else {
-        alert(json.error || 'Error al abrir caja.');
-      }
-    } catch {
-      alert('Error de conexión al abrir caja.');
-    } finally {
-      setCashActionLoading(false);
-    }
-  };
-
-  const handleQuickCloseCash = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (closeCashReported === '') return;
-    setCashActionLoading(true);
-    try {
-      const res = await fetch(`/api/clients/${clientId}/cash-shifts/close`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          closedByName: activeUserName,
-          reportedCashInDrawer: parseFloat(closeCashReported) || 0,
-          notes: closeCashNotes || 'Cierre desde Cockpit Óptica 360°',
-          pcTimestamp: new Date().toISOString(),
-        }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        setIsCloseCashModal(false);
-        setCloseCashReported('');
-        setCloseCashNotes('');
-        setRefreshTick((t) => t + 1);
-      } else {
-        alert(json.error || 'Error al cerrar caja.');
-      }
-    } catch {
-      alert('Error de conexión al cerrar caja.');
-    } finally {
-      setCashActionLoading(false);
-    }
-  };
-
-  // Cálculos de Arqueo en vivo
+  // Cálculos de Arqueo en vivo (usando los campos exactos de CurrentShiftData)
   const cashBase = Number(currentCashShift?.initial_cash || 0);
-  const cashIncomes = Number(currentCashShift?.cash_sales_total ?? currentCashShift?.cash_incomes ?? 0);
-  const cashExpenses = Number(currentCashShift?.cash_expenses || 0);
+  const cashIncomes = Number(currentCashShift?.live_cash_sales ?? currentCashShift?.total_cash_sales ?? 0);
+  const cashExpenses = Number(currentCashShift?.live_cash_expenses ?? currentCashShift?.cash_expenses ?? 0);
   const cashExpected =
-    currentCashShift?.expected_cash != null
+    currentCashShift?.live_expected_cash != null
+      ? Number(currentCashShift.live_expected_cash)
+      : currentCashShift?.expected_cash != null
       ? Number(currentCashShift.expected_cash)
       : cashBase + cashIncomes - cashExpenses;
 
@@ -1053,15 +962,13 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
               </button>
             </>
           )}
-          {onNavigateTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('facturacion')}
-              className="px-3.5 py-1.5 bg-[#D9381E] hover:bg-[#B82D16] text-white font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer"
-            >
-              + Nueva Factura
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setInvoiceModalState({ open: true, customer: null })}
+            className="px-3.5 py-1.5 bg-[#D9381E] hover:bg-[#B82D16] text-white font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+          >
+            + Nueva Factura
+          </button>
           <button
             type="button"
             onClick={() => setRefreshTick((t) => t + 1)}
@@ -1151,7 +1058,7 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setIsNewPatientModalOpen(true)}
+              onClick={() => setCrmCreateModalState({ open: true, initialName: '' })}
               className="px-2.5 py-1 bg-[#161616] hover:bg-[#333] text-[#F6F4EE] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
             >
               + Nuevo
@@ -1207,10 +1114,7 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setNewPatientForm((f) => ({ ...f, name: patientQuery.trim() }));
-                  setIsNewPatientModalOpen(true);
-                }}
+                onClick={() => setCrmCreateModalState({ open: true, initialName: patientQuery.trim() })}
                 className="mt-2 px-2.5 py-1 bg-[#161616] text-white text-[10px] font-mono font-bold uppercase cursor-pointer"
               >
                 + Registrar como nuevo
@@ -1291,15 +1195,13 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
                         💵 Pagar / Abonar
                       </button>
                     )}
-                    {onNavigateTab && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigateTab('facturacion')}
-                        className="px-3 py-1.5 bg-[#161616] hover:bg-[#333] text-[#F6F4EE] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
-                      >
-                        + Facturar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceModalState({ open: true, customer: selectedPatient })}
+                      className="px-3 py-1.5 bg-[#161616] hover:bg-[#333] text-[#F6F4EE] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      + Facturar
+                    </button>
                     {selectedPatient.phone && (
                       <a
                         href={`https://wa.me/${cleanWaPhone(selectedPatient.phone)}`}
@@ -1630,18 +1532,16 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                  {onNavigateTab && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTab('registro_gastos')}
-                      className="px-3 py-1.5 bg-white hover:bg-[#FAF8F5] border border-[#E2DFD7] text-[#161616] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
-                    >
-                      − Registrar Gasto Rápido
-                    </button>
-                  )}
                   <button
                     type="button"
-                    onClick={() => setIsCloseCashModal(true)}
+                    onClick={() => setExpenseModalOpen(true)}
+                    className="px-3 py-1.5 bg-white hover:bg-[#FAF8F5] border border-[#E2DFD7] text-[#161616] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
+                  >
+                    − Registrar Gasto Rápido
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCashModalMode('close')}
                     className="px-3.5 py-1.5 bg-[#161616] hover:bg-[#333] text-[#F6F4EE] text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer"
                   >
                     🔒 Arquear / Cerrar Caja
@@ -1655,7 +1555,7 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setIsOpenCashModal(true)}
+                  onClick={() => setCashModalMode('open')}
                   className="px-3.5 py-2 bg-[#161616] hover:bg-[#333] text-[#F6F4EE] text-[11px] font-mono font-bold uppercase tracking-wider cursor-pointer"
                 >
                   ▶ Abrir Caja del Día
@@ -1699,85 +1599,61 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
         />
       )}
 
-      {/* MODAL: CREAR PACIENTE RÁPIDO */}
-      {isNewPatientModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreatePatient}
-            className="bg-white border border-[#161616] w-full max-w-md p-5 space-y-3 shadow-xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-2">
-              <h4 className="font-serif text-lg font-bold">Nuevo Paciente</h4>
-              <button
-                type="button"
-                onClick={() => setIsNewPatientModalOpen(false)}
-                className="text-xs font-mono text-[#76746E] hover:text-[#161616] cursor-pointer bg-transparent border-0"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Nombre *</label>
-                <input
-                  required
-                  value={newPatientForm.name}
-                  onChange={(e) => setNewPatientForm({ ...newPatientForm, name: e.target.value })}
-                  className="w-full border border-[#E2DFD7] px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Apellidos</label>
-                <input
-                  value={newPatientForm.last_name}
-                  onChange={(e) => setNewPatientForm({ ...newPatientForm, last_name: e.target.value })}
-                  className="w-full border border-[#E2DFD7] px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Cédula / Doc</label>
-                <input
-                  value={newPatientForm.document_number}
-                  onChange={(e) => setNewPatientForm({ ...newPatientForm, document_number: e.target.value })}
-                  className="w-full border border-[#E2DFD7] px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">WhatsApp / Tel</label>
-                <input
-                  value={newPatientForm.phone}
-                  onChange={(e) => setNewPatientForm({ ...newPatientForm, phone: e.target.value })}
-                  className="w-full border border-[#E2DFD7] px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Correo electrónico</label>
-              <input
-                type="email"
-                value={newPatientForm.email}
-                onChange={(e) => setNewPatientForm({ ...newPatientForm, email: e.target.value })}
-                className="w-full border border-[#E2DFD7] px-2.5 py-1.5 text-xs"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsNewPatientModalOpen(false)}
-                className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E2DFD7] text-xs font-mono uppercase cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={savingNewPatient}
-                className="px-4 py-1.5 bg-[#161616] text-white text-xs font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
-              >
-                {savingNewPatient ? 'Guardando...' : 'Guardar Paciente'}
-              </button>
-            </div>
-          </form>
-        </div>
+      {/* POPUP REAL: FACTURACIÓN POS / DIAN (Reutiliza LinkFacturacion -> CreateInvoiceModal sin salir del Cockpit) */}
+      {invoiceModalState.open && (
+        <LinkFacturacion
+          clientId={clientId}
+          modalOnlyMode={{
+            initialCustomer: invoiceModalState.customer,
+            onClose: () => setInvoiceModalState({ open: false, customer: null }),
+            onCreated: () => {
+              setRefreshTick((t) => t + 1);
+              if (selectedPatient) loadPatientDetails(selectedPatient);
+            },
+          }}
+        />
+      )}
+
+      {/* POPUP REAL: REGISTRAR NUEVO CLIENTE (Reutiliza el modal oficial de LinkCRM con fórmula óptica) */}
+      {crmCreateModalState.open && (
+        <LinkCRM
+          clientId={clientId}
+          category={clientProfile?.category || 'optica'}
+          modalOnlyMode={{
+            initialName: crmCreateModalState.initialName,
+            onClose: () => setCrmCreateModalState({ open: false, initialName: '' }),
+            onCreated: (createdCustomer) => {
+              setRefreshTick((t) => t + 1);
+              if (createdCustomer?.id) {
+                setPatientQuery(`${createdCustomer.name || ''} ${createdCustomer.last_name || ''}`.trim());
+                handleSelectPatient(createdCustomer);
+              }
+            },
+          }}
+        />
+      )}
+
+      {/* POPUP REAL: APERTURA / ARQUEO & CIERRE DE CAJA (Reutiliza los modales oficiales de LinkCaja) */}
+      {cashModalMode && (
+        <LinkCaja
+          clientId={clientId}
+          modalOnlyMode={{
+            mode: cashModalMode,
+            onClose: () => setCashModalMode(null),
+            onCompleted: () => setRefreshTick((t) => t + 1),
+          }}
+        />
+      )}
+
+      {/* POPUP REAL: REGISTRAR GASTO RÁPIDO (Reutiliza el formulario oficial de LinkGastos) */}
+      {expenseModalOpen && (
+        <LinkGastos
+          clientId={clientId}
+          modalOnlyMode={{
+            onClose: () => setExpenseModalOpen(false),
+            onCreated: () => setRefreshTick((t) => t + 1),
+          }}
+        />
       )}
 
       {/* MODAL: CARGAR NUEVA FÓRMULA (Append-only + Soporte Fórmula Externa y Fecha Opcional) */}
@@ -1948,100 +1824,6 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
         </div>
       )}
 
-      {/* MODAL: ABRIR CAJA RÁPIDO */}
-      {isOpenCashModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleQuickOpenCash}
-            className="bg-white border border-[#161616] w-full max-w-sm p-5 space-y-3 shadow-xl"
-          >
-            <h4 className="font-serif text-lg font-bold border-b border-[#E2DFD7] pb-2">Abrir Caja del Turno</h4>
-            <div>
-              <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">
-                Base Inicial en Efectivo (COP)
-              </label>
-              <input
-                type="number"
-                required
-                value={openCashBase}
-                onChange={(e) => setOpenCashBase(e.target.value)}
-                className="w-full border border-[#E2DFD7] px-3 py-2 text-sm font-mono font-bold"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsOpenCashModal(false)}
-                className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E2DFD7] text-xs font-mono uppercase cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={cashActionLoading}
-                className="px-4 py-1.5 bg-[#161616] text-white text-xs font-mono font-bold uppercase cursor-pointer"
-              >
-                {cashActionLoading ? 'Abriendo...' : 'Confirmar Apertura'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL: CERRAR / ARQUEAR CAJA RÁPIDO */}
-      {isCloseCashModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleQuickCloseCash}
-            className="bg-white border border-[#161616] w-full max-w-sm p-5 space-y-3 shadow-xl"
-          >
-            <h4 className="font-serif text-lg font-bold border-b border-[#E2DFD7] pb-2">
-              Arquear y Cerrar Caja
-            </h4>
-            <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-2.5 text-xs font-mono flex justify-between">
-              <span>Esperado en cajón:</span>
-              <strong>{fmtCOP(cashExpected)}</strong>
-            </div>
-            <div>
-              <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">
-                Efectivo físico contado (COP) *
-              </label>
-              <input
-                type="number"
-                required
-                value={closeCashReported}
-                onChange={(e) => setCloseCashReported(e.target.value)}
-                className="w-full border border-[#E2DFD7] px-3 py-2 text-sm font-mono font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Observaciones</label>
-              <input
-                value={closeCashNotes}
-                onChange={(e) => setCloseCashNotes(e.target.value)}
-                placeholder="Novedades del turno..."
-                className="w-full border border-[#E2DFD7] px-3 py-1.5 text-xs"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsCloseCashModal(false)}
-                className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E2DFD7] text-xs font-mono uppercase cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={cashActionLoading}
-                className="px-4 py-1.5 bg-[#D9381E] text-white text-xs font-mono font-bold uppercase cursor-pointer"
-              >
-                {cashActionLoading ? 'Cerrando...' : 'Cerrar Caja'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

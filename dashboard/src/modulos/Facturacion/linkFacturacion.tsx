@@ -43,7 +43,7 @@ import { SaaSErpInvoicePrintModal } from '../../components/SaaSErpInvoicePrintMo
 import { ProcessInstallmentPaymentModal } from '../../components/ProcessInstallmentPaymentModal';
 import { formatLocalDate, formatLocalTime } from '../../utils/dateTime';
 
-export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: rawClientId }) => {
+export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: rawClientId, modalOnlyMode }) => {
     const clientId = (rawClientId && rawClientId !== 'undefined')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
@@ -689,6 +689,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 loadBillingData();
                 setIsFormOpen(false);
                 setFormStep(1);
+                if (modalOnlyMode) {
+                    modalOnlyMode.onCreated?.();
+                    modalOnlyMode.onClose();
+                }
             } else {
                 alert(`Error: ${data.error}`);
             }
@@ -912,8 +916,26 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         return new Date(b.created_at || b.due_date).getTime() - new Date(a.created_at || a.due_date).getTime();
     });
 
+    useEffect(() => {
+        if (!modalOnlyMode) return;
+        setIsFormOpen(true);
+        setFormStep(1);
+        const c = modalOnlyMode.initialCustomer;
+        if (c) {
+            const fullName = `${c.name || ''} ${c.last_name || ''}`.trim();
+            setCustomerName(fullName);
+            setCustomerDocumentType(c.document_type || 'CC');
+            setCustomerDocumentNumber(c.document_number || '');
+            setCustomerPhone(c.phone || '');
+            setCustomerEmail(c.email || '');
+            setCustomerAddress(c.address || '');
+        }
+    }, [modalOnlyMode]);
+
     return (
-        <div className="space-y-6 text-[#161616] font-sans">
+        <div className={modalOnlyMode ? '' : 'space-y-6 text-[#161616] font-sans'}>
+            {!modalOnlyMode && (
+                <>
             {fetchError && (
                 <div className="p-3 bg-[#FFF5F5] border-l-4 border-[#D9381E] text-xs text-[#D9381E] font-mono">
                     {fetchError}
@@ -1440,11 +1462,16 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                     </table>
                 </div>
             )}
+                </>
+            )}
 
             {/* Modales montados mediante linkFacturacion */}
             <CreateInvoiceModal
                 isOpen={isFormOpen}
-                onClose={() => setIsFormOpen(false)}
+                onClose={() => {
+                    setIsFormOpen(false);
+                    modalOnlyMode?.onClose();
+                }}
                 onSubmit={handleCreateInvoiceSubmit}
                 onRefresh={() => fetchInvoices(clientId)}
                 formStep={formStep}

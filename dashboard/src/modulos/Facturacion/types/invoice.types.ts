@@ -75,6 +75,19 @@ export interface InvoiceItemInput {
 
 export interface FacturacionModuleProps {
     clientId: string;
+    modalOnlyMode?: {
+        initialCustomer?: {
+            name?: string;
+            last_name?: string;
+            document_type?: string;
+            document_number?: string;
+            phone?: string;
+            email?: string | null;
+            address?: string | null;
+        } | null;
+        onClose: () => void;
+        onCreated?: () => void;
+    };
 }
 
 export type StoreVertical = 'restaurante' | 'optica' | 'retail';

@@ -1,6 +1,11 @@
 export interface CRMModuleProps {
   clientId: string;
   category?: string;
+  modalOnlyMode?: {
+    initialName?: string;
+    onClose: () => void;
+    onCreated?: (customer?: any) => void;
+  };
 }
 
 export interface CRMCustomer {
