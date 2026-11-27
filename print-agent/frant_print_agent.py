@@ -12,6 +12,20 @@ mediante la API nativa winspool.drv en modo RAW.
 
 import sys
 import os
+
+# Protección para aplicaciones de ventana en Windows (PyInstaller --noconsole / --windowed)
+# En este modo, sys.stdout y sys.stderr son None por defecto en Windows.
+# Si BaseHTTPRequestHandler u otra librería escribe en ellos, lanza un AttributeError
+# que corta abruptamente la conexión con el navegador sin enviar respuesta.
+class DummyStream:
+    def write(self, *args, **kwargs): pass
+    def flush(self, *args, **kwargs): pass
+
+if sys.stdout is None:
+    sys.stdout = DummyStream()
+if sys.stderr is None:
+    sys.stderr = DummyStream()
+
 import json
 import logging
 import ctypes
@@ -29,18 +43,22 @@ from pystray import MenuItem as item
 PORT = 19890
 VERSION = "1.0.0"
 
-# Configurar logging seguro
+# Configurar logging seguro hacia archivo sin depender de streams de consola
 log_dir = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local")), "FrantPrintAgent")
 os.makedirs(log_dir, exist_ok=True)
 log_file = os.path.join(log_dir, "agent.log")
 
+handlers = [logging.FileHandler(log_file, encoding='utf-8')]
+try:
+    if hasattr(sys, '__stdout__') and sys.__stdout__ is not None:
+        handlers.append(logging.StreamHandler(sys.__stdout__))
+except Exception:
+    pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.FileHandler(log_file, encoding='utf-8'),
-        logging.StreamHandler(sys.stdout)
-    ]
+    handlers=handlers
 )
 logger = logging.getLogger("FrantPrintAgent")
 
@@ -175,6 +193,46 @@ def get_installed_printers():
         })
     return result
 
+def resolve_target_printer(requested_name: str = None) -> str:
+    """
+    Resuelve inteligentemente la impresora instalada en Windows en este equipo:
+    1. Si el nombre coincide exactamente con alguna impresora instalada.
+    2. Si coincide el driver (ej: driver '4BARCODE 3B-365B' aunque el usuario la nombró 'Print Etiquetas y recibos').
+    3. Si contiene palabras clave de impresoras térmicas (etiqueta, barcode, 3b-365, 4barcode, tsc, zebra, xprinter, gprinter).
+    4. Fallback a la primera impresora física no virtual de Windows.
+    """
+    printers = get_installed_printers()
+    if not printers:
+        return ""
+
+    if requested_name:
+        req = requested_name.strip().lower()
+        # 1. Coincidencia exacta de nombre
+        for p in printers:
+            if p["name"].strip().lower() == req:
+                return p["name"]
+
+        # 2. Coincidencia por driver
+        for p in printers:
+            drv = p["driver"].strip().lower()
+            if req in drv or drv in req:
+                logger.info(f"Impresora resuelta por coincidencia de driver '{p['driver']}': '{p['name']}'")
+                return p["name"]
+
+    # 3. Auto-detección de impresora térmica en Windows
+    for p in printers:
+        combined = (p["name"] + " " + p["driver"]).lower()
+        if any(k in combined for k in ["etiqueta", "barcode", "3b-365", "4barcode", "tsc", "zebra", "xprinter", "gprinter"]):
+            logger.info(f"Impresora térmica auto-detectada en Windows: '{p['name']}' (driver: {p['driver']})")
+            return p["name"]
+
+    # 4. Fallback a la primera física
+    physical = [p for p in printers if not any(v in p["name"].lower() for v in ["pdf", "onenote", "fax", "xps"])]
+    if physical:
+        return physical[0]["name"]
+
+    return printers[0]["name"]
+
 def send_raw_bytes_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Frant Print Job"):
     """Envía bytes crudos (RAW) directamente al spooler de la impresora en Windows"""
     hPrinter = wintypes.HANDLE()
@@ -230,7 +288,7 @@ def sanitize_text(text: str) -> str:
 
 def format_cop_currency(amount) -> str:
     try:
-        val = int(amount)
+        val = int(round(float(amount)))
         return f"$ {val:,}".replace(",", ".")
     except Exception:
         return f"$ {amount}"
@@ -238,9 +296,14 @@ def format_cop_currency(amount) -> str:
 def generate_tspl_labels_two_column(items: list, density: int = 8, speed: int = 3) -> bytes:
     """
     Genera comandos TSPL2 de ultra-precisión para el rollo térmico dual de Frant:
-    Ancho total: 65.5 mm (524 dots a 203 DPI)
-    Alto sticker: 15.0 mm (120 dots a 203 DPI)
-    Separación (GAP): 2 mm (16 dots)
+    Ancho total liner: 70.5 mm (564 dots a 203 DPI)
+    Margen izquierdo (liner expuesto): 3.0 mm (24 dots)
+    Ancho útil de etiqueta 1: 31.5 mm (252 dots)
+    Gap central entre etiquetas: 2.5 mm (20 dots)
+    Ancho útil de etiqueta 2: 31.5 mm (252 dots)
+    Margen derecho (liner expuesto): 1.0 mm (8 dots)
+    Alto de etiqueta: 15.0 mm (120 dots a 203 DPI)
+    Salto vertical entre filas (GAP sensor): 2.5 mm (20 dots)
     """
     labels = []
     for it in items:
@@ -253,11 +316,11 @@ def generate_tspl_labels_two_column(items: list, density: int = 8, speed: int = 
             })
 
     commands = [
-        "SIZE 65.5 mm, 15 mm",
-        "GAP 2 mm, 0",
+        "SIZE 70.5 mm, 15 mm",
+        "GAP 2.5 mm, 0 mm",
         f"DENSITY {density}",
         f"SPEED {speed}",
-        "DIRECTION 1",
+        "DIRECTION 0",
         "REFERENCE 0,0",
         "OFFSET 0 mm"
     ]
@@ -269,18 +332,21 @@ def generate_tspl_labels_two_column(items: list, density: int = 8, speed: int = 
 
         commands.append("CLS")
 
-        # COLUMNA IZQUIERDA (X: 10 a 240 dots)
-        name_l = left_label["name"][:22]
-        commands.append(f'TEXT 16,10,"1",0,1,1,"{name_l}"')
-        commands.append(f'BARCODE 16,36,"128",48,1,0,2,2,"{left_label["sku"]}"')
-        commands.append(f'TEXT 16,94,"1",0,1,1,"{left_label["price"]}"')
+        # COLUMNA IZQUIERDA:
+        # Margen izq liner = 3.0 mm (24 dots) + padding 12 dots = 36 dots
+        # Margen superior: 18 dots (~2.25 mm) para centrado vertical óptimo
+        name_l = left_label["name"][:20]
+        commands.append(f'TEXT 36,18,"1",0,1,1,"{name_l}"')
+        commands.append(f'BARCODE 36,36,"128",44,0,0,2,2,"{left_label["sku"]}"')
+        commands.append(f'TEXT 36,88,"1",0,1,1,"{left_label["sku"]}  {left_label["price"]}"')
 
-        # COLUMNA DERECHA (X: 280 a 510 dots)
+        # COLUMNA DERECHA:
+        # Margen izq (24) + Sticker 1 (252) + Gap (20) = 296 dots + padding 12 dots = 308 dots
         if right_label:
-            name_r = right_label["name"][:22]
-            commands.append(f'TEXT 286,10,"1",0,1,1,"{name_r}"')
-            commands.append(f'BARCODE 286,36,"128",48,1,0,2,2,"{right_label["sku"]}"')
-            commands.append(f'TEXT 286,94,"1",0,1,1,"{right_label["price"]}"')
+            name_r = right_label["name"][:20]
+            commands.append(f'TEXT 308,18,"1",0,1,1,"{name_r}"')
+            commands.append(f'BARCODE 308,36,"128",44,0,0,2,2,"{right_label["sku"]}"')
+            commands.append(f'TEXT 308,88,"1",0,1,1,"{right_label["sku"]}  {right_label["price"]}"')
 
         commands.append("PRINT 1,1")
 
@@ -367,6 +433,17 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
 class PrintRequestHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Redirigir logs al archivo de log en vez de escribir en sys.stderr (que es None en --noconsole)
+        try:
+            logger.info("%s - - [%s] %s" % (
+                self.address_string(),
+                self.log_date_time_string(),
+                format % args
+            ))
+        except Exception:
+            pass
+
     def _get_validated_origin(self) -> str:
         origin = self.headers.get("Origin", "")
         if not origin:
@@ -432,13 +509,7 @@ class PrintRequestHandler(BaseHTTPRequestHandler):
             self._respond_json(400, {"success": False, "error": f"JSON inválido: {str(e)}"})
             return
 
-        printer_name = body.get("printer")
-        if not printer_name:
-            printers = get_installed_printers()
-            target = next((p["name"] for p in printers if "etiqueta" in p["name"].lower() or "barcode" in p["name"].lower() or "3b-365" in p["name"].lower()), None)
-            if not target and printers:
-                target = printers[0]["name"]
-            printer_name = target
+        printer_name = resolve_target_printer(body.get("printer"))
 
         if not printer_name:
             self._respond_json(400, {"success": False, "error": "No hay impresoras térmicas disponibles en Windows."})
@@ -510,10 +581,7 @@ def run_system_tray(httpd: HTTPServer):
         webbrowser.open("https://frant.app")
 
     def on_test_print(icon, item_):
-        printers = get_installed_printers()
-        target = next((p["name"] for p in printers if "etiqueta" in p["name"].lower() or "barcode" in p["name"].lower() or "3b-365" in p["name"].lower()), None)
-        if not target and printers:
-            target = printers[0]["name"]
+        target = resolve_target_printer()
         if target:
             test_item = [{"name": "TEST BANDEJA", "sku": "10000429", "price": 90000, "quantity": 2}]
             try:
@@ -552,12 +620,8 @@ def handle_protocol_invocation(url: str):
         action = parsed.netloc or parsed.path.lstrip("/")
         query = urllib.parse.parse_qs(parsed.query)
 
-        printers = get_installed_printers()
-        target_printer = query.get("printer", [None])[0]
-        if not target_printer:
-            target_printer = next((p["name"] for p in printers if "etiqueta" in p["name"].lower() or "barcode" in p["name"].lower() or "3b-365" in p["name"].lower()), None)
-        if not target_printer and printers:
-            target_printer = printers[0]["name"]
+        requested_printer = query.get("printer", [None])[0]
+        target_printer = resolve_target_printer(requested_printer)
 
         if not target_printer:
             logger.error("No se detectó impresora para el protocolo.")

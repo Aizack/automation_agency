@@ -18,48 +18,57 @@ export interface AgentStatusResponse {
 }
 
 export const checkPrintAgentStatus = async (): Promise<AgentStatusResponse> => {
-    try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3000);
-        const res = await fetch(`${AGENT_URL}/status`, {
-            method: 'GET',
-            signal: controller.signal
-        });
-        clearTimeout(timeoutId);
+    const candidateUrls = ['http://127.0.0.1:19890', 'http://localhost:19890'];
+    for (const baseUrl of candidateUrls) {
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 2500);
+            const res = await fetch(`${baseUrl}/status`, {
+                method: 'GET',
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
 
-        if (res.ok) {
-            const data = await res.json();
-            return {
-                online: true,
-                service: data.service,
-                version: data.version,
-                printers: data.printers || []
-            };
+            if (res.ok) {
+                const data = await res.json();
+                return {
+                    online: true,
+                    service: data.service,
+                    version: data.version,
+                    printers: data.printers || []
+                };
+            }
+        } catch (err) {
+            // Intentar siguiente URL candidata
         }
-        return { online: false, printers: [] };
-    } catch (err) {
-        console.warn('[FrantPrintClient] Agent offline o bloqueado:', err);
-        return { online: false, printers: [] };
     }
+    return { online: false, printers: [] };
 };
 
 export const getSavedThermalPrinter = (): string => {
-    return localStorage.getItem('frant_thermal_printer_name') || '';
+    const saved = localStorage.getItem('frant_thermal_printer_name') || '';
+    if (saved === 'Print Etiquetas y recibos') {
+        localStorage.removeItem('frant_thermal_printer_name');
+        return '4BARCODE 3B-365B';
+    }
+    return saved || '4BARCODE 3B-365B';
 };
 
 export const setSavedThermalPrinter = (name: string): void => {
-    localStorage.setItem('frant_thermal_printer_name', name);
+    if (name) {
+        localStorage.setItem('frant_thermal_printer_name', name);
+    }
 };
 
 export const printDirectLabelsViaAgent = async (
     items: PrintItem[],
     targetPrinter?: string
 ): Promise<{ success: boolean; message: string }> => {
-    const printer = targetPrinter || getSavedThermalPrinter() || undefined;
+    const printer = targetPrinter || getSavedThermalPrinter() || '4BARCODE 3B-365B';
 
     try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        const timeoutId = setTimeout(() => controller.abort(), 1500);
 
         const res = await fetch(`${AGENT_URL}/print/labels`, {
             method: 'POST',
@@ -76,16 +85,17 @@ export const printDirectLabelsViaAgent = async (
         if (res.ok && json.success) {
             return { success: true, message: json.message || 'Etiquetas impresas con éxito.' };
         }
-        return { success: false, message: json.error || 'Error al imprimir en el agente.' };
-    } catch (err: any) {
-        // Si HTTP está bloqueado por Opera VPN o Mixed Content de Firefox, disparar directo por protocolo de Windows:
         triggerProtocolPrint('print', { items, printer, density: 8, speed: 3 }, printer);
-        return { success: true, message: 'Orden de impresión enviada a Windows vía FrantPrint.' };
+        return { success: true, message: `Orden enviada a Windows (${printer}).` };
+    } catch (err: any) {
+        // Si HTTP está bloqueado por HTTPS Mixed Content o VPN, disparar directo por protocolo de Windows:
+        triggerProtocolPrint('print', { items, printer, density: 8, speed: 3 }, printer);
+        return { success: true, message: `Orden enviada a Windows (${printer}).` };
     }
 };
 
 export const triggerProtocolPrint = (action: 'test' | 'print', payload?: any, targetPrinter?: string): void => {
-    const printer = targetPrinter || getSavedThermalPrinter() || '';
+    const printer = targetPrinter || getSavedThermalPrinter() || '4BARCODE 3B-365B';
     let url = `frantprint://${action}?printer=${encodeURIComponent(printer)}`;
     if (payload) {
         try {
@@ -97,16 +107,19 @@ export const triggerProtocolPrint = (action: 'test' | 'print', payload?: any, ta
         }
     }
 
-    // Usar window.location.href directo para garantizar que el navegador invoque a Windows
     try {
-        window.location.href = url;
-    } catch {
         const a = document.createElement('a');
         a.href = url;
         a.style.display = 'none';
         document.body.appendChild(a);
         a.click();
-        setTimeout(() => a.remove(), 1000);
+        setTimeout(() => a.remove(), 500);
+    } catch {
+        try {
+            window.location.href = url;
+        } catch (err) {
+            console.error('Error triggering protocol:', err);
+        }
     }
 };
 
