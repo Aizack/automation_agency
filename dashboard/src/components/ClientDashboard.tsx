@@ -146,7 +146,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
     return employeePermissions.includes(moduleKey);
   };
 
-  // Calcular la pestaña por defecto si es colaborador
+  // Calcular la pestaña por defecto al iniciar sesión
   const getDefaultTab = () => {
     const rawRoleLower = (localStorage.getItem('session_role') || localStorage.getItem('emp_role') || localStorage.getItem('employee_role') || '').toLowerCase().trim();
     if (isEmployeeSession) {
@@ -156,25 +156,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
       if (['mesero', 'waiter', 'capitan_meseros'].includes(rawRoleLower)) {
         return 'restaurante_mesas';
       }
-      return 'employee_profile';
+      return 'cockpit';
     }
-    if (!isEmployeeSession) return 'configuracion';
-    if (employeePermissions.includes('settings')) return 'configuracion';
-    if (employeePermissions.includes('billing')) return 'facturacion';
-    if (employeePermissions.includes('contabilidad')) return 'contabilidad';
-    if (employeePermissions.includes('registro_gastos')) return 'registro_gastos';
-    if (employeePermissions.includes('cartera')) return 'cartera';
-    if (employeePermissions.includes('inventory')) return 'inventario';
-    if (employeePermissions.includes('crm')) return 'clientes';
-    if (employeePermissions.includes('appointments')) return 'agenda';
-    if (employeePermissions.includes('formulas')) return 'formulas';
-    if (employeePermissions.includes('lab')) return 'lab_jobs';
-    if (employeePermissions.includes('domicilios')) return 'domicilios';
-    if (employeePermissions.includes('employees')) return 'empleados';
-    return 'configuracion';
+    return 'cockpit';
   };
 
-  const [activeTab, setActiveTab] = useState<'employee_profile' | 'resumen' | 'inventario' | 'facturacion' | 'dian_habilitacion' | 'nueva_sede' | 'cotizaciones' | 'facturacion2' | 'contabilidad' | 'registro_gastos' | 'cartera' | 'documentos_soporte' | 'arqueo_caja' | 'domicilios' | 'formulas' | 'lab_jobs' | 'agenda' | 'empleados' | 'usuarios' | 'clientes' | 'campanias' | 'marketing' | 'metas_ventas' | 'logs' | 'configuracion' | 'trazabilidad' | 'restaurante_mesas' | 'restaurante_kds' | 'restaurante_menu' | 'planeacion_empresarial' | 'inventario_insumos'>(() => {
+  const [activeTab, setActiveTab] = useState<'cockpit' | 'employee_profile' | 'resumen' | 'inventario' | 'facturacion' | 'dian_habilitacion' | 'nueva_sede' | 'cotizaciones' | 'facturacion2' | 'contabilidad' | 'registro_gastos' | 'cartera' | 'documentos_soporte' | 'arqueo_caja' | 'domicilios' | 'formulas' | 'lab_jobs' | 'agenda' | 'empleados' | 'usuarios' | 'clientes' | 'campanias' | 'marketing' | 'metas_ventas' | 'logs' | 'configuracion' | 'trazabilidad' | 'restaurante_mesas' | 'restaurante_kds' | 'restaurante_menu' | 'planeacion_empresarial' | 'inventario_insumos'>(() => {
     const saved = localStorage.getItem('client_active_tab');
     if (saved) return saved as any;
     return getDefaultTab();
@@ -1148,6 +1135,21 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         {/* Navigation Menu List (Orden del Sistema ERP Wabi-Sabi) */}
         <div className="nav-menu-list flex-grow overflow-y-auto custom-scrollbar">
           
+          {/* #1 PRINCIPAL: Mostrador 360° (Todo-en-Uno) siempre por encima de todo */}
+          <div className="nav-item">
+            <button 
+              className={`nav-item-btn ${activeTab === 'cockpit' ? 'active' : ''}`}
+              onClick={() => setActiveTab('cockpit')}
+            >
+              <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+              </svg>
+              <span className="nav-text">
+                <span className="font-bold text-[#D9381E]">Mostrador 360°</span>
+              </span>
+            </button>
+          </div>
+
           {/* 0. Mi Perfil & Jornada (Solo para Colaboradores / Empleados) */}
           {isEmployeeSession && (
             <div className="nav-item">
@@ -1395,24 +1397,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </button>
               <ul className={`sub-menu ${openSubMenus.facturacion ? 'open' : ''}`}>
                 {hasPermission('billing') && clientData?.enabledModules?.billing !== false && (
-                  <>
-                    <li>
-                      <button 
-                        onClick={() => setActiveTab('cockpit' as any)} 
-                        className={`flex items-center gap-1.5 font-bold ${activeTab === ('cockpit' as any) ? 'active-link text-[#D9381E]' : 'text-[#D9381E]'}`}
-                      >
-                        <span>⚡ Mostrador 360° (Todo-en-Uno)</span>
-                      </button>
-                    </li>
-                    <li>
-                      <button 
-                        onClick={() => setActiveTab('facturacion')} 
-                        className={activeTab === 'facturacion' ? 'active-link' : ''}
-                      >
-                        Facturación POS & DIAN
-                      </button>
-                    </li>
-                  </>
+                  <li>
+                    <button 
+                      onClick={() => setActiveTab('facturacion')} 
+                      className={activeTab === 'facturacion' ? 'active-link' : ''}
+                    >
+                      Facturación POS & DIAN
+                    </button>
+                  </li>
                 )}
                 {isSuperAdminUser && (
                   <li>

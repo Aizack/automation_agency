@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { authFetch as fetch } from '../../../utils/api';
 import { ProcessInstallmentPaymentModal } from '../../../components/ProcessInstallmentPaymentModal';
+import { matchesFuzzyTokens } from '../utils/textSearch';
 
 interface PendingCreditInvoice {
   id: string;
@@ -59,12 +60,8 @@ export const QuickCarteraWidget: React.FC<QuickCarteraWidgetProps> = ({
   }, [clientId]);
 
   const filtered = invoices.filter((inv) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (inv.customer_name || '').toLowerCase().includes(q) ||
-      String(inv.invoice_number || '').toLowerCase().includes(q)
-    );
+    if (!query.trim()) return true;
+    return matchesFuzzyTokens(query, [inv.customer_name, inv.invoice_number, inv.customer_phone]);
   });
 
   const totalPending = invoices.reduce(

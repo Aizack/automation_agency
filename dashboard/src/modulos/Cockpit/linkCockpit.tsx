@@ -5,6 +5,7 @@ import { TodayDeliveriesWidget } from '../Domicilios/widgets/TodayDeliveriesWidg
 import { QuickCarteraWidget } from './widgets/QuickCarteraWidget';
 import { QuickPosCheckoutWidget } from './widgets/QuickPosCheckoutWidget';
 import type { CockpitCartItem } from './widgets/QuickPosCheckoutWidget';
+import { OpticaCockpit } from './verticals/OpticaCockpit';
 
 export interface CockpitModuleProps {
   clientId: string;
@@ -12,14 +13,25 @@ export interface CockpitModuleProps {
   onNavigateTab?: (tab: string) => void;
 }
 
+const isRestaurantOrRetail = (category?: string) => {
+  if (!category) return false;
+  const c = category.toLowerCase().trim();
+  return (
+    c.includes('restauran') ||
+    c.includes('gastro') ||
+    c.includes('bar') ||
+    c.includes('cafeteria') ||
+    c.includes('comercio') ||
+    c.includes('retail')
+  );
+};
+
 /**
  * * linkCockpit — Módulo Todo-en-Uno ("Cockpit Mostrador 360°")
  * -------------------------------------------------------------
- * Ensambla sin duplicar lógica los 4 módulos core ya modularizados:
- *  1. Inventario (Buscador rápido con clic-para-vender)
- *  2. Facturación (Caja Express + Impresión inmediata Media Carta / POS 80mm)
- *  3. Cartera (Abono en 1 clic con ProcessInstallmentPaymentModal)
- *  4. Domicilios (Entregas pendientes con Google Maps y cierre en 1 clic)
+ * Enruta por vertical (Aislamiento estricto):
+ *  - Óptica (default): OpticaCockpit (Turno + KPIs + Buscador Pacientes + Ficha/Rx/HC Imprimible + Arqueo Caja + Cartera + Domicilios)
+ *  - Restaurante / Retail: POS Express + Buscador Stock + Cartera + Domicilios
  */
 export const LinkCockpit: React.FC<CockpitModuleProps> = ({
   clientId,
@@ -28,6 +40,17 @@ export const LinkCockpit: React.FC<CockpitModuleProps> = ({
 }) => {
   const [cart, setCart] = useState<CockpitCartItem[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  // Aislamiento por vertical: Óptica usa su Cockpit dedicado
+  if (!isRestaurantOrRetail(clientProfile?.category)) {
+    return (
+      <OpticaCockpit
+        clientId={clientId}
+        clientProfile={clientProfile}
+        onNavigateTab={onNavigateTab}
+      />
+    );
+  }
 
   const handleAddProductToCart = useCallback((product: Product) => {
     const unitPrice = parseFloat(String(product.price || '0')) || 0;

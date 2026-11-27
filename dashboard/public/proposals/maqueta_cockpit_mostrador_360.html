@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maqueta Interactiva — Módulo Todo-en-Uno (Mostrador 360°) | Frant ERP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #F6F4EE;
+      --paper-soft: #FAF8F5;
+      --card: #FFFFFF;
+      --ink: #161616;
+      --muted: #76746E;
+      --line: #E2DFD7;
+      --accent: #D9381E;
+      --accent-dark: #B82E18;
+      --green: #1E4620;
+      --green-soft: #E6F4EA;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    .serif { font-family: 'Newsreader', Georgia, serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .mat { font-family: 'Material Symbols Outlined'; font-size: 17px; line-height: 1; vertical-align: middle; }
+
+    /* Top Preview Bar */
+    .preview-banner {
+      background: #161616;
+      color: #F6F4EE;
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .preview-banner .title {
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .preview-banner .pill {
+      background: var(--accent);
+      color: #fff;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      padding: 2px 7px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .layout-tabs {
+      display: flex;
+      gap: 4px;
+      background: rgba(255,255,255,0.08);
+      padding: 3px;
+    }
+    .layout-btn {
+      border: 0;
+      background: transparent;
+      color: #ccc;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 6px 11px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all 0.15s;
+    }
+    .layout-btn.active { background: #F6F4EE; color: #161616; }
+
+    /* App Shell */
+    .shell {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 22px 24px 48px;
+    }
+    .cockpit-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 16px;
+      margin-bottom: 18px;
+    }
+    .eyebrow {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      display: block;
+      margin-bottom: 4px;
+    }
+    .cockpit-header h1 {
+      font-family: 'Newsreader', serif;
+      font-size: 32px;
+      font-weight: 400;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+    }
+    .cockpit-header p { font-size: 12.5px; color: var(--muted); margin-top: 5px; }
+
+    /* KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .kpi-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+    .kpi-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .kpi-sub { font-size: 10.5px; color: var(--muted); }
+
+    /* Grid Layouts */
+    .grid-7-5 {
+      display: grid;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .grid-3-col {
+      display: grid;
+      grid-template-columns: minmax(0, 4.5fr) minmax(0, 4fr) minmax(0, 3.5fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1024px) {
+      .grid-7-5, .grid-3-col { grid-template-columns: 1fr; }
+    }
+    .col-stack { display: flex; flex-direction: column; gap: 18px; }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .card-strong { border: 1.5px solid var(--ink); }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .card-head h3 { font-family: 'Newsreader', serif; font-size: 18px; font-weight: 700; }
+    .card-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      display: block;
+    }
+
+    /* Inputs & Buttons */
+    .input, .select {
+      width: 100%;
+      background: var(--paper-soft);
+      border: 1px solid var(--line);
+      padding: 8px 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--ink);
+      outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--ink); background: #fff; }
+    .btn {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      background: var(--paper-soft);
+      color: var(--ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.14s;
+    }
+    .btn:hover { border-color: var(--ink); }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+    .btn-dark { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .btn-dark:hover { background: #2d2d2d; }
+    .btn-green { background: var(--green); color: #fff; border-color: var(--green); }
+    .btn-sm { padding: 5px 8px; font-size: 10px; }
+
+    /* Lists */
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 6px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+    }
+    .list-row:last-child { border-bottom: 0; }
+    .list-row.clickable { cursor: pointer; }
+    .list-row.clickable:hover { background: var(--paper-soft); }
+
+    .badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border: 1px solid transparent;
+    }
+    .badge-ok { background: var(--green-soft); color: var(--green); border-color: #c6e6cf; }
+    .badge-warn { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
+    .badge-low { background: #FCE8E6; color: #C5221F; border-color: #FAD2CF; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(22,22,22,0.6);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--paper);
+      border: 1.5px solid var(--ink);
+      width: 100%; max-width: 440px; padding: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: #161616; color: #F6F4EE;
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px; font-size: 12px; font-family: 'JetBrains Mono', monospace;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.3);
+      display: none; z-index: 120;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="preview-banner">
+    <div class="title">
+      <span class="pill">Maqueta Interactiva</span>
+      <span>Módulo Todo-en-Uno: Mostrador 360° — Prueba hacer clic en productos, abonar o despachar</span>
+    </div>
+    <div class="layout-tabs">
+      <button class="layout-btn active" onclick="setLayout('7-5', this)">Vista 360° (2 Cols 7/5)</button>
+      <button class="layout-btn" onclick="setLayout('3-col', this)">Vista Panorámica (3 Cols)</button>
+    </div>
+  </div>
+
+  <div class="shell">
+    <!-- Header -->
+    <div class="cockpit-header">
+      <div>
+        <span class="eyebrow">MÓDULO TODO-EN-UNO • MOSTRADOR 360°</span>
+        <h1>Centro Operativo Unificado</h1>
+        <p>Vende, busca stock, cobra abonos de cartera y despacha domicilios desde una sola pantalla sin cambiar de pestaña.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn" onclick="showToast('🔄 Datos sincronizados en vivo')"><span class="mat" style="color:var(--accent);">refresh</span> Sincronizar Todo</button>
+      </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Ventas Hoy</div>
+          <div class="kpi-val" id="kpiSales">$2.480.000</div>
+          <div class="kpi-sub" id="kpiSalesCount">14 facturas emitidas</div>
+        </div>
+        <span class="mat" style="font-size:26px;color:var(--green);">trending_up</span>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Caja Activa</div>
+          <div class="kpi-val" style="color:var(--green);">$890.000</div>
+          <div class="kpi-sub">Turno abierto • Sin desfase</div>
+        </div>
+        <span class="mat" style="font-size:26px;color:var(--ink);">point_of_sale</span>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Cartera Pendiente</div>
+          <div class="kpi-val" style="color:var(--accent);" id="kpiCartera">$1.120.000</div>
+          <div class="kpi-sub" id="kpiCarteraCount">4 cuentas por cobrar</div>
+        </div>
+        <span class="mat" style="font-size:26px;color:var(--accent);">account_balance_wallet</span>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Domicilios Hoy</div>
+          <div class="kpi-val" id="kpiDeliveries">3 pendientes</div>
+          <div class="kpi-sub">Ruta Google Maps lista</div>
+        </div>
+        <span class="mat" style="font-size:26px;color:var(--green);">two_wheeler</span>
+      </div>
+    </div>
+
+    <!-- Main Cockpit Workspace -->
+    <div id="workspace" class="grid-7-5">
+      <!-- Column 1: Venta Express + Stock -->
+      <div class="col-stack" id="colLeft">
+        <!-- CAJA EXPRESS -->
+        <div class="card card-strong" id="widgetPos">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">CAJA MOSTRADOR RÁPIDA</span>
+              <h3>Venta Express (<span id="cartCount">2</span> ítems)</h3>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-sm" onclick="clearCart()">Limpiar</button>
+              <button class="btn btn-sm" onclick="showToast('Abriendo módulo completo de Facturación POS & DIAN...')">Facturación Completa →</button>
+            </div>
+          </div>
+
+          <div id="cartList" style="border:1px solid var(--line);background:#FAF8F5;padding:0 10px;margin-bottom:12px;max-height:210px;overflow-y:auto;"></div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px;">
+            <input class="input" id="custName" value="Consumidor Final" placeholder="Nombre cliente" />
+            <input class="input" id="custDoc" value="222222222222" placeholder="Cédula / NIT" />
+            <input class="input" id="custPhone" placeholder="WhatsApp (opcional)" />
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+            <select class="select" id="payMethod">
+              <option value="efectivo">💵 Efectivo</option>
+              <option value="transferencia">📲 Transferencia / Nequi</option>
+              <option value="tarjeta_debito">💳 Tarjeta Débito</option>
+              <option value="tarjeta_credito">💳 Tarjeta Crédito</option>
+            </select>
+            <select class="select" id="delMethod" onchange="toggleDeliveryFields()">
+              <option value="local">🏪 Entrega en Local</option>
+              <option value="domicilio">🛵 Despacho a Domicilio</option>
+            </select>
+          </div>
+
+          <div id="deliveryFields" style="display:none;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:10px;">
+            <input class="input" id="delAddr" placeholder="Dirección completa de entrega *" />
+            <input class="input" id="delFee" type="number" value="8000" oninput="renderCart()" placeholder="Envío $" />
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;">
+            <div>
+              <span class="kpi-label" style="display:block;">Total a Cobrar</span>
+              <strong class="mono" style="font-size:24px;font-weight:800;" id="cartTotal">$445.000</strong>
+              <span class="mono" style="font-size:11px;color:var(--muted);">COP</span>
+            </div>
+            <button class="btn btn-primary" style="padding:12px 20px;font-size:12px;" onclick="emitQuickSale()">
+              ⚡ Cobrar y Emitir
+            </button>
+          </div>
+        </div>
+
+        <!-- BUSCADOR UNIVERSAL DE STOCK -->
+        <div class="card" id="widgetStock">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">CATÁLOGO & STOCK (CLIC PARA AGREGAR AL CARRITO)</span>
+              <h3>Buscador Rápido de Inventario</h3>
+            </div>
+            <button class="btn btn-sm" onclick="showToast('Abriendo módulo completo de Inventario...')">Ir a Inventario →</button>
+          </div>
+          <input class="input" id="stockSearch" oninput="renderStock()" placeholder="🔍 Buscar por nombre, SKU de 8 dígitos, marca o escanear código..." style="margin-bottom:10px;" />
+          <div id="stockList" style="max-height:250px;overflow-y:auto;"></div>
+        </div>
+      </div>
+
+      <!-- Column 2: Cartera Rápida + Domicilios -->
+      <div class="col-stack" id="colRight">
+        <!-- CARTERA RÁPIDA -->
+        <div class="card" id="widgetCartera">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">COBRANZA RÁPIDA</span>
+              <h3>Cartera Pendiente (<span id="carteraCount">4</span>)</h3>
+            </div>
+            <button class="btn btn-sm" onclick="showToast('Abriendo módulo completo de Cartera...')">Ver Todo →</button>
+          </div>
+          <input class="input" id="carteraSearch" oninput="renderCartera()" placeholder="Buscar cliente o # factura para abonar..." style="margin-bottom:10px;" />
+          <div id="carteraList"></div>
+        </div>
+
+        <!-- DOMICILIOS DEL DÍA -->
+        <div class="card" id="widgetDomicilios">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">DESPACHOS ACTIVOS</span>
+              <h3>Domicilios Pendientes (<span id="delCount">3</span>)</h3>
+            </div>
+            <button class="btn btn-sm" onclick="showToast('Abriendo módulo completo de Domicilios...')">Ver Todos →</button>
+          </div>
+          <div id="domiciliosList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Abono Rápido -->
+  <div class="modal-backdrop" id="abonoModal">
+    <div class="modal-box">
+      <div class="card-head" style="margin-bottom:10px;">
+        <div>
+          <span class="card-tag">COBRO DE CUOTA / ABONO</span>
+          <h3 id="abonoTitle">Factura #FACT-1042</h3>
+        </div>
+        <button class="btn btn-sm" onclick="closeAbono()">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:12px;" id="abonoSub"></p>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+        <div>
+          <label class="kpi-label" style="display:block;margin-bottom:4px;">Monto del Abono ($ COP)</label>
+          <input class="input" id="abonoAmount" type="number" style="font-size:16px;font-weight:700;" />
+        </div>
+        <div>
+          <label class="kpi-label" style="display:block;margin-bottom:4px;">Método de Pago</label>
+          <select class="select">
+            <option>💵 Efectivo</option>
+            <option>📲 Transferencia / Nequi</option>
+            <option>💳 Tarjeta</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" style="flex:1;" onclick="closeAbono()">Cancelar</button>
+        <button class="btn btn-primary" style="flex:1;" onclick="confirmAbono()">✓ Registrar Abono</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const PRODUCTS = [
+      { id: '1', name: 'Montura Ray-Ban Aviator Clásica', sku: '00001042', brand: 'Ray-Ban', price: 280000, stock: 8 },
+      { id: '2', name: 'Lente Antirreflejo Blue Block CR-39', sku: '00001099', brand: 'DiazLab', price: 165000, stock: 14 },
+      { id: '3', name: 'Montura Oakley Holbrook Negro Mate', sku: '00001120', brand: 'Oakley', price: 340000, stock: 3 },
+      { id: '4', name: 'Estuche Rígido Premium + Microfibra', sku: '00001188', brand: 'Frant', price: 25000, stock: 42 },
+      { id: '5', name: 'Líquido Limpiador Antiempañante 60ml', sku: '00001205', brand: 'Frant', price: 18000, stock: 1 },
+    ];
+
+    let cart = [
+      { product: PRODUCTS[0], qty: 1 },
+      { product: PRODUCTS[1], qty: 1 },
+    ];
+
+    let cartera = [
+      { id: 'c1', num: 'FACT-1042', client: 'María Fernanda López', balance: 320000 },
+      { id: 'c2', num: 'FACT-1039', client: 'Carlos Mendoza', balance: 185000 },
+      { id: 'c3', num: 'FACT-1031', client: 'Andrés Felipe Gómez', balance: 415000 },
+      { id: 'c4', num: 'FACT-1028', client: 'Sofía Castro', balance: 200000 },
+    ];
+
+    let deliveries = [
+      { id: 'd1', num: 'DOM-901', client: 'Andrés Restrepo', addr: 'Cra 53 #79-128, Edif. Prado Plaza', km: '1.2 km' },
+      { id: 'd2', num: 'DOM-904', client: 'Laura Martínez', addr: 'Calle 84 #52-10, Apto 402, Alto Prado', km: '2.4 km' },
+      { id: 'd3', num: 'DOM-907', client: 'Jorge Herrera', addr: 'Calle 72 #44-05, Local 12', km: '3.1 km' },
+    ];
+
+    let todaySales = 2480000;
+    let todayCount = 14;
+    let activeAbonoId = null;
+
+    const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    function renderCart() {
+      const el = document.getElementById('cartList');
+      const count = cart.reduce((s, i) => s + i.qty, 0);
+      document.getElementById('cartCount').textContent = count;
+
+      if (cart.length === 0) {
+        el.innerHTML = `<div style="padding:20px;text-align:center;font-size:12px;color:var(--muted);">Carrito vacío — haz clic en un producto abajo para agregarlo.</div>`;
+      } else {
+        el.innerHTML = cart.map((item) => `
+          <div class="list-row">
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:600;">${item.product.name}</div>
+              <div class="mono" style="font-size:10px;color:var(--muted);">${fmt(item.product.price)} c/u • SKU ${item.product.sku}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="btn btn-sm" onclick="updateQty('${item.product.id}', -1)">-</button>
+              <strong class="mono" style="width:18px;text-align:center;">${item.qty}</strong>
+              <button class="btn btn-sm" onclick="updateQty('${item.product.id}', 1)">+</button>
+              <strong class="mono" style="width:76px;text-align:right;">${fmt(item.product.price * item.qty)}</strong>
+              <button class="btn btn-sm" style="border:0;background:transparent;" onclick="removeItem('${item.product.id}')">✕</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      const subtotal = cart.reduce((s, i) => s + i.product.price * i.qty, 0);
+      const fee = document.getElementById('delMethod').value === 'domicilio' ? (Number(document.getElementById('delFee').value) || 0) : 0;
+      document.getElementById('cartTotal').textContent = fmt(subtotal + fee);
+    }
+
+    function addToCart(id) {
+      const prod = PRODUCTS.find(p => p.id === id);
+      const ex = cart.find(i => i.product.id === id);
+      if (ex) ex.qty++;
+      else cart.push({ product: prod, qty: 1 });
+      renderCart();
+      showToast(`+ Agregado: ${prod.name}`);
+    }
+
+    function updateQty(id, delta) {
+      cart = cart.map(i => i.product.id === id ? { ...i, qty: i.qty + delta } : i).filter(i => i.qty > 0);
+      renderCart();
+    }
+
+    function removeItem(id) {
+      cart = cart.filter(i => i.product.id !== id);
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = [];
+      renderCart();
+    }
+
+    function toggleDeliveryFields() {
+      const isDom = document.getElementById('delMethod').value === 'domicilio';
+      document.getElementById('deliveryFields').style.display = isDom ? 'grid' : 'none';
+      renderCart();
+    }
+
+    function emitQuickSale() {
+      if (cart.length === 0) return showToast('⚠️ Agrega al menos 1 producto primero');
+      const subtotal = cart.reduce((s, i) => s + i.product.price * i.qty, 0);
+      todaySales += subtotal;
+      todayCount += 1;
+      document.getElementById('kpiSales').textContent = fmt(todaySales);
+      document.getElementById('kpiSalesCount').textContent = `${todayCount} facturas emitidas`;
+      cart = [];
+      renderCart();
+      showToast('✅ Factura POS emitida! Abriendo vista previa de impresión (Media Carta / 80mm)...');
+    }
+
+    function renderStock() {
+      const q = (document.getElementById('stockSearch').value || '').toLowerCase().trim();
+      const filtered = PRODUCTS.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku.includes(q) || p.brand.toLowerCase().includes(q));
+      document.getElementById('stockList').innerHTML = filtered.map(p => `
+        <div class="list-row clickable" onclick="addToCart('${p.id}')">
+          <div>
+            <div style="font-weight:600;">${p.name}</div>
+            <div class="mono" style="font-size:10px;color:var(--muted);">SKU: ${p.sku} • ${p.brand}</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="mono" style="font-weight:700;">${fmt(p.price)}</div>
+            <span class="badge ${p.stock <= 2 ? 'badge-low' : 'badge-ok'}">Stock: ${p.stock}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderCartera() {
+      const q = (document.getElementById('carteraSearch').value || '').toLowerCase().trim();
+      const filtered = cartera.filter(c => !q || c.client.toLowerCase().includes(q) || c.num.toLowerCase().includes(q));
+      const total = cartera.reduce((s, c) => s + c.balance, 0);
+      document.getElementById('carteraCount').textContent = cartera.length;
+      document.getElementById('kpiCartera').textContent = fmt(total);
+      document.getElementById('kpiCarteraCount').textContent = `${cartera.length} cuentas por cobrar`;
+
+      document.getElementById('carteraList').innerHTML = filtered.map(c => `
+        <div class="list-row">
+          <div>
+            <div style="font-weight:600;">${c.client}</div>
+            <div class="mono" style="font-size:10px;color:var(--muted);">#${c.num} • Saldo: <strong style="color:var(--accent);">${fmt(c.balance)}</strong></div>
+          </div>
+          <button class="btn btn-dark btn-sm" onclick="openAbono('${c.id}')">💵 Abonar</button>
+        </div>
+      `).join('') || `<div style="padding:14px;text-align:center;font-size:12px;color:var(--muted);">Sin cuentas pendientes.</div>`;
+    }
+
+    function openAbono(id) {
+      const c = cartera.find(x => x.id === id);
+      activeAbonoId = id;
+      document.getElementById('abonoTitle').textContent = `Factura #${c.num}`;
+      document.getElementById('abonoSub').textContent = `Cliente: ${c.client} • Saldo actual: ${fmt(c.balance)}`;
+      document.getElementById('abonoAmount').value = c.balance;
+      document.getElementById('abonoModal').classList.add('open');
+    }
+
+    function closeAbono() {
+      document.getElementById('abonoModal').classList.remove('open');
+    }
+
+    function confirmAbono() {
+      const amt = Number(document.getElementById('abonoAmount').value) || 0;
+      cartera = cartera.map(c => c.id === activeAbonoId ? { ...c, balance: Math.max(0, c.balance - amt) } : c).filter(c => c.balance > 0);
+      closeAbono();
+      renderCartera();
+      showToast(`✅ Abono de ${fmt(amt)} registrado en Cartera y Caja`);
+    }
+
+    function renderDeliveries() {
+      document.getElementById('delCount').textContent = deliveries.length;
+      document.getElementById('kpiDeliveries').textContent = `${deliveries.length} pendientes`;
+      document.getElementById('domiciliosList').innerHTML = deliveries.map(d => `
+        <div class="list-row">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:600;"><span class="mono">#${d.num}</span> ${d.client}</div>
+            <div style="font-size:11px;color:var(--muted);">${d.addr} • ${d.km}</div>
+          </div>
+          <div style="display:flex;gap:5px;shrink:0;">
+            <button class="btn btn-green btn-sm" onclick="showToast('🗺️ Abriendo ubicación en Google Maps...')">Maps</button>
+            <button class="btn btn-primary btn-sm" onclick="markDelivered('${d.id}')">✓</button>
+          </div>
+        </div>
+      `).join('') || `<div style="padding:14px;text-align:center;font-size:12px;color:var(--muted);">¡Todos los domicilios entregados!</div>`;
+    }
+
+    function markDelivered(id) {
+      deliveries = deliveries.filter(d => d.id !== id);
+      renderDeliveries();
+      showToast('✅ Domicilio marcado como ENTREGADO');
+    }
+
+    function setLayout(mode, btn) {
+      document.querySelectorAll('.layout-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const ws = document.getElementById('workspace');
+      const pos = document.getElementById('widgetPos');
+      const stock = document.getElementById('widgetStock');
+      const cartW = document.getElementById('widgetCartera');
+      const domW = document.getElementById('widgetDomicilios');
+
+      if (mode === '3-col') {
+        ws.className = 'grid-3-col';
+        ws.innerHTML = '';
+        const c1 = document.createElement('div'); c1.className = 'col-stack'; c1.appendChild(stock);
+        const c2 = document.createElement('div'); c2.className = 'col-stack'; c2.appendChild(pos);
+        const c3 = document.createElement('div'); c3.className = 'col-stack'; c3.appendChild(cartW); c3.appendChild(domW);
+        ws.appendChild(c1); ws.appendChild(c2); ws.appendChild(c3);
+      } else {
+        ws.className = 'grid-7-5';
+        ws.innerHTML = '';
+        const c1 = document.createElement('div'); c1.className = 'col-stack'; c1.appendChild(pos); c1.appendChild(stock);
+        const c2 = document.createElement('div'); c2.className = 'col-stack'; c2.appendChild(cartW); c2.appendChild(domW);
+        ws.appendChild(c1); ws.appendChild(c2);
+      }
+    }
+
+    renderCart();
+    renderStock();
+    renderCartera();
+    renderDeliveries();
+  </script>
+</body>
+</html>

@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maqueta Interactiva — Cockpit Óptica 360° (Todo-en-Uno) | Frant ERP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #F6F4EE;
+      --paper-soft: #FAF8F5;
+      --card: #FFFFFF;
+      --ink: #161616;
+      --muted: #76746E;
+      --line: #E2DFD7;
+      --accent: #D9381E;
+      --accent-dark: #B82E18;
+      --green: #1E4620;
+      --green-soft: #E6F4EA;
+      --amber: #B45309;
+      --amber-soft: #FEF3C7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    .serif { font-family: 'Newsreader', Georgia, serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .mat { font-family: 'Material Symbols Outlined'; font-size: 16px; line-height: 1; vertical-align: middle; }
+
+    /* Top Preview Bar */
+    .preview-banner {
+      background: #161616;
+      color: #F6F4EE;
+      padding: 9px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .preview-banner .pill {
+      background: var(--accent);
+      color: #fff;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .shell {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 16px 20px 44px;
+    }
+
+    /* Cuadrito Contador de Turno (arriba de las tarjetas de resumen) */
+    .shift-bar {
+      background: var(--card);
+      border: 1.5px solid var(--ink);
+      padding: 10px 16px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .shift-dot {
+      width: 9px; height: 9px; border-radius: 50%; background: #15803D; display: inline-block;
+      box-shadow: 0 0 0 3px rgba(21,128,61,0.18);
+    }
+
+    /* KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .kpi-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+    .kpi-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 17px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .kpi-sub { font-size: 10.5px; color: var(--muted); }
+
+    /* Main 3-Zone Optica Layout: Left Patients (3.2fr) | Center Patient 360 + Caja (5.3fr) | Right Cartera + Domicilios (3.5fr) */
+    .optica-grid {
+      display: grid;
+      grid-template-columns: minmax(260px, 3.1fr) minmax(0, 5.4fr) minmax(270px, 3.5fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1150px) {
+      .optica-grid { grid-template-columns: 1fr; }
+    }
+    .col-stack { display: flex; flex-direction: column; gap: 16px; }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 15px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .card-strong { border: 1.5px solid var(--ink); }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 9px;
+      margin-bottom: 12px;
+    }
+    .card-head h3 { font-family: 'Newsreader', serif; font-size: 18px; font-weight: 700; }
+    .card-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      display: block;
+    }
+
+    /* Inputs & Buttons */
+    .input, .select {
+      width: 100%;
+      background: var(--paper-soft);
+      border: 1px solid var(--line);
+      padding: 8px 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      color: var(--ink);
+      outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--ink); background: #fff; }
+    .btn {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 7px 11px;
+      border: 1px solid var(--line);
+      background: var(--paper-soft);
+      color: var(--ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.14s;
+    }
+    .btn:hover { border-color: var(--ink); }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+    .btn-dark { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .btn-dark:hover { background: #2d2d2d; }
+    .btn-green { background: var(--green); color: #fff; border-color: var(--green); }
+    .btn-sm { padding: 5px 8px; font-size: 9.5px; }
+
+    /* Patient Sidebar List */
+    .patient-item {
+      padding: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-soft);
+      cursor: pointer;
+      transition: all 0.14s;
+      margin-bottom: 8px;
+    }
+    .patient-item:hover { border-color: var(--ink); background: #fff; }
+    .patient-item.active {
+      border: 1.5px solid var(--ink);
+      border-left: 4px solid var(--accent);
+      background: #fff;
+    }
+
+    /* Formula Table */
+    .rx-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      margin: 8px 0;
+    }
+    .rx-table th {
+      background: var(--paper-soft);
+      border: 1px solid var(--line);
+      padding: 6px;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .rx-table td {
+      border: 1px solid var(--line);
+      padding: 7px 6px;
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 4px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+    }
+    .list-row:last-child { border-bottom: 0; }
+
+    .badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border: 1px solid transparent;
+    }
+    .badge-ok { background: var(--green-soft); color: var(--green); border-color: #c6e6cf; }
+    .badge-warn { background: var(--amber-soft); color: var(--amber); border-color: #FDE68A; }
+    .badge-low { background: #FCE8E6; color: #C5221F; border-color: #FAD2CF; }
+
+    /* Tabs inside Patient 360 */
+    .sub-tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 12px;
+    }
+    .sub-tab {
+      border: 0;
+      background: transparent;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 7px 12px;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .sub-tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(22,22,22,0.62);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--paper);
+      border: 1.5px solid var(--ink);
+      width: 100%; max-width: 540px; padding: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+      max-height: 88vh; overflow-y: auto;
+    }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: #161616; color: #F6F4EE;
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px; font-size: 12px; font-family: 'JetBrains Mono', monospace;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.3);
+      display: none; z-index: 120;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="preview-banner">
+    <div style="display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;">
+      <span class="pill">Maqueta Óptica 360°</span>
+      <span>Panel Izquierdo Pacientes + Fórmula/Historia Clínica Imprimible + Arqueo de Caja + Turno</span>
+    </div>
+    <span class="mono" style="font-size:11px;opacity:0.8;">Haz clic en cualquier paciente a la izquierda para probar el flujo real</span>
+  </div>
+
+  <div class="shell">
+    <!-- 1. CUADRITO CONTADOR DE TURNO (ARRIBA DE LAS TARJETAS DE RESUMEN) -->
+    <div class="shift-bar">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:7px;">
+          <span class="shift-dot"></span>
+          <span class="mono" style="font-size:11px;font-weight:700;text-transform:uppercase;">Mi Turno Activo:</span>
+        </div>
+        <strong class="mono" style="font-size:18px;letter-spacing:-0.02em;" id="shiftClock">04:18:32</strong>
+        <span style="font-size:11px;color:var(--muted);">Asesora: <strong>Laura Gómez</strong> • Entrada 08:02 a.m.</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm" onclick="showToast('🥪 Pausa de almuerzo registrada')"><span class="mat">restaurant</span> Almuerzo</button>
+        <button class="btn btn-sm" onclick="showToast('⏹️ Finalizar turno laboral')"><span class="mat" style="color:var(--accent);">logout</span> Cerrar Turno</button>
+        <button class="btn btn-primary btn-sm" onclick="showToast('🧾 Abriendo Facturación POS con paciente precargado...')"><span class="mat">add_shopping_cart</span> Nueva Factura</button>
+      </div>
+    </div>
+
+    <!-- 2. TARJETAS DE RESUMEN (KPIs ACCIONABLES + STOCK TOTAL CON VALORIZACIÓN PROTEGIDA SOLO ADMIN) -->
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Ventas Hoy</div>
+          <div class="kpi-val">$2.480.000</div>
+          <div class="kpi-sub">11 facturas emitidas</div>
+        </div>
+        <span class="mat" style="font-size:24px;color:var(--green);">trending_up</span>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Stock Total Tienda</div>
+          <div class="kpi-val">819 uds <span style="font-size:11px;color:var(--muted);font-weight:500;">(377 ref)</span></div>
+          <div class="kpi-sub">
+            <span style="color:var(--accent);font-weight:700;">6 stock bajo</span> •
+            <span id="stockMoney" class="mono" style="cursor:pointer;text-decoration:underline;" onclick="toggleStockMoney()" title="Solo visible para Admin">👁️ Ver valor (Admin)</span>
+          </div>
+        </div>
+        <span class="mat" style="font-size:24px;color:var(--ink);">inventory_2</span>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Cartera Pendiente</div>
+          <div class="kpi-val" style="color:var(--accent);" id="kpiCartera">$1.120.000</div>
+          <div class="kpi-sub" id="kpiCarteraCount">4 cuentas activas</div>
+        </div>
+        <span class="mat" style="font-size:24px;color:var(--accent);">account_balance_wallet</span>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">Domicilios Hoy</div>
+          <div class="kpi-val" id="kpiDeliveries">3 pendientes</div>
+          <div class="kpi-sub">Ruta Google Maps lista</div>
+        </div>
+        <span class="mat" style="font-size:24px;color:var(--green);">two_wheeler</span>
+      </div>
+    </div>
+
+    <!-- 3. LAYOUT 3 ZONAS ÓPTICA 360° -->
+    <div class="optica-grid">
+      <!-- COLUMNA IZQUIERDA: BUSCADOR Y DIRECTORIO DE CLIENTES / PACIENTES -->
+      <div class="card card-strong">
+        <div class="card-head">
+          <div>
+            <span class="card-tag">DIRECTORIO PACIENTES</span>
+            <h3>Buscar Cliente</h3>
+          </div>
+          <button class="btn btn-dark btn-sm" onclick="showToast('➕ Abriendo creación rápida de paciente...')">+ Nuevo</button>
+        </div>
+
+        <input class="input" id="patientSearch" oninput="renderPatients()" placeholder="🔍 Nombre, cédula o WhatsApp..." style="margin-bottom:10px;" />
+
+        <div id="patientList" style="max-height:580px;overflow-y:auto;"></div>
+      </div>
+
+      <!-- COLUMNA CENTRAL: FICHA 360° DEL PACIENTE (FÓRMULA + HISTORIA CLÍNICA + PAGO) + ARQUEO DE CAJA -->
+      <div class="col-stack">
+        <!-- FICHA DEL PACIENTE SELECCIONADO -->
+        <div class="card card-strong" id="patientDetailCard"></div>
+
+        <!-- ARQUEO DE CAJA EN VIVO (REEMPLAZA AL BUSCADOR DE INVENTARIO) -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">CONTROL DE EFECTIVO EN TIEMPO REAL</span>
+              <h3>Arqueo de Caja del Turno</h3>
+            </div>
+            <span class="badge badge-ok">● Caja Abierta</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
+            <div style="background:var(--paper-soft);border:1px solid var(--line);padding:9px;">
+              <div class="kpi-label">Base Inicial</div>
+              <div class="mono" style="font-size:14px;font-weight:700;margin-top:2px;">$200.000</div>
+            </div>
+            <div style="background:var(--paper-soft);border:1px solid var(--line);padding:9px;">
+              <div class="kpi-label">Ingresos Efec.</div>
+              <div class="mono" style="font-size:14px;font-weight:700;color:var(--green);margin-top:2px;" id="cashIn">+$740.000</div>
+            </div>
+            <div style="background:var(--paper-soft);border:1px solid var(--line);padding:9px;">
+              <div class="kpi-label">Gastos Efec.</div>
+              <div class="mono" style="font-size:14px;font-weight:700;color:var(--accent);margin-top:2px;" id="cashOut">-$50.000</div>
+            </div>
+            <div style="background:#161616;color:#F6F4EE;padding:9px;">
+              <div class="kpi-label" style="color:#aaa;">Esperado Cajón</div>
+              <div class="mono" style="font-size:15px;font-weight:800;margin-top:2px;" id="cashExpected">$890.000</div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+            <button class="btn" onclick="addQuickExpense()"><span class="mat" style="color:var(--accent);">remove_circle</span> + Registrar Gasto Rápido</button>
+            <button class="btn btn-dark" onclick="showToast('🔒 Abriendo modal de Cierre y Conteo Físico de Caja...')"><span class="mat">lock</span> Arquear / Cerrar Caja</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- COLUMNA DERECHA: CARTERA PENDIENTE + DOMICILIOS PENDIENTES -->
+      <div class="col-stack">
+        <!-- CARTERA PENDIENTE -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">COBRANZA RÁPIDA</span>
+              <h3>Cartera Pendiente (<span id="carteraCount">4</span>)</h3>
+            </div>
+            <button class="btn btn-sm" onclick="showToast('Abriendo módulo completo de Cartera...')">Ver Todo →</button>
+          </div>
+          <input class="input" id="carteraSearch" oninput="renderCartera()" placeholder="Buscar cliente o # factura..." style="margin-bottom:8px;" />
+          <div id="carteraList"></div>
+        </div>
+
+        <!-- DOMICILIOS PENDIENTES -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="card-tag">DESPACHOS ACTIVOS</span>
+              <h3>Domicilios Pendientes (<span id="delCount">3</span>)</h3>
+            </div>
+            <button class="btn btn-sm" onclick="showToast('Abriendo módulo completo de Domicilios...')">Ver Todos →</button>
+          </div>
+          <div id="domiciliosList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Vista Previa Impresión Fórmula / Historia Clínica -->
+  <div class="modal-backdrop" id="printModal">
+    <div class="modal-box">
+      <div class="card-head">
+        <div>
+          <span class="card-tag">DOCUMENTO CLÍNICO OFICIAL</span>
+          <h3 id="printModalTitle">Fórmula Óptica — Lista para Imprimir</h3>
+        </div>
+        <button class="btn btn-sm" onclick="closePrintModal()">✕</button>
+      </div>
+      <div id="printModalBody" style="background:#fff;border:1px solid var(--line);padding:16px;font-size:12px;margin-bottom:14px;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn" onclick="closePrintModal()">Cerrar</button>
+        <button class="btn btn-primary" onclick="closePrintModal(); showToast('🖨️ Enviando documento clínico a la impresora...')"><span class="mat">print</span> Imprimir Ahora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Abono Rápido -->
+  <div class="modal-backdrop" id="abonoModal">
+    <div class="modal-box" style="max-width:420px;">
+      <div class="card-head">
+        <div>
+          <span class="card-tag">COBRO DE CUOTA / ABONO</span>
+          <h3 id="abonoTitle">Factura</h3>
+        </div>
+        <button class="btn btn-sm" onclick="closeAbono()">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:12px;" id="abonoSub"></p>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+        <div>
+          <label class="kpi-label" style="display:block;margin-bottom:4px;">Monto del Abono ($ COP)</label>
+          <input class="input" id="abonoAmount" type="number" style="font-size:16px;font-weight:700;" />
+        </div>
+        <div>
+          <label class="kpi-label" style="display:block;margin-bottom:4px;">Método de Pago</label>
+          <select class="select" id="abonoMethod">
+            <option value="efectivo">💵 Efectivo (suma al Arqueo de Caja)</option>
+            <option value="transferencia">📲 Transferencia / Nequi</option>
+            <option value="tarjeta">💳 Tarjeta</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" style="flex:1;" onclick="closeAbono()">Cancelar</button>
+        <button class="btn btn-primary" style="flex:1;" onclick="confirmAbono()">✓ Registrar Abono</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const PATIENTS = [
+      {
+        id: 'p1', name: 'María Fernanda López', doc: 'CC 1.140.822.310', phone: '302 555 0202', email: 'mflopez@correo.com',
+        balance: 320000, invoiceNum: 'FACT-1042', labStatus: 'En Tallado (Lab)',
+        rxDate: '12 Nov 2026', optometrist: 'Dra. Camila Ríos (TP 45821)',
+        rx: { od: { esf: '-1.75', cil: '-0.50', eje: '180°', add: '+1.50', dp: '31mm' }, oi: { esf: '-2.00', cil: '-0.75', eje: '175°', add: '+1.50', dp: '31mm' } },
+        lensRec: 'Progresivo Digital + Antirreflejo Blue Block + Fotocromático',
+        history: [
+          { date: '12 Nov 2026', reason: 'Control anual — fatiga visual en pantalla', dx: 'Miopía + Astigmatismo leve + Presbicia inicial' },
+          { date: '04 Oct 2025', reason: 'Cambio de montura y lentes', dx: 'Miopía estable OD -1.50 / OI -1.75' }
+        ]
+      },
+      {
+        id: 'p2', name: 'Carlos Mendoza', doc: 'CC 72.245.901', phone: '301 555 0101', email: 'cmendoza@correo.com',
+        balance: 185000, invoiceNum: 'FACT-1039', labStatus: 'Listo para Entrega',
+        rxDate: '20 Nov 2026', optometrist: 'Dr. Julián Ortega (TP 39104)',
+        rx: { od: { esf: '+0.75', cil: '-0.25', eje: '90°', add: '—', dp: '32mm' }, oi: { esf: '+1.00', cil: '0.00', eje: '—', add: '—', dp: '32mm' } },
+        lensRec: 'Monofocal Policarbonato + Antirreflejo Verde',
+        history: [
+          { date: '20 Nov 2026', reason: 'Cefalea frontal al leer', dx: 'Hipermetropía leve' }
+        ]
+      },
+      {
+        id: 'p3', name: 'Andrés Felipe Gómez', doc: 'CC 1.045.670.112', phone: '300 555 0303', email: 'afgomez@correo.com',
+        balance: 415000, invoiceNum: 'FACT-1031', labStatus: 'Entregado',
+        rxDate: '02 Nov 2026', optometrist: 'Dra. Camila Ríos (TP 45821)',
+        rx: { od: { esf: '-3.25', cil: '-1.00', eje: '10°', add: '—', dp: '33mm' }, oi: { esf: '-3.00', cil: '-1.25', eje: '170°', add: '—', dp: '33mm' } },
+        lensRec: 'Alto Índice 1.67 + Antirreflejo Hidrofóbico',
+        history: [
+          { date: '02 Nov 2026', reason: 'Renovación de gafas por aumento', dx: 'Miopía moderada con astigmatismo' }
+        ]
+      },
+      {
+        id: 'p4', name: 'Sofía Castro', doc: 'CC 1.042.441.889', phone: '315 555 0909', email: 'scastro@correo.com',
+        balance: 200000, invoiceNum: 'FACT-1028', labStatus: 'Sin orden activa',
+        rxDate: '18 Oct 2026', optometrist: 'Dr. Julián Ortega (TP 39104)',
+        rx: { od: { esf: '0.00', cil: '-0.75', eje: '85°', add: '—', dp: '30mm' }, oi: { esf: '0.00', cil: '-0.50', eje: '95°', add: '—', dp: '30mm' } },
+        lensRec: 'CR-39 Filtro Luz Azul (Oficina)',
+        history: [
+          { date: '18 Oct 2026', reason: 'Ardor ocular por computador', dx: 'Astigmatismo leve' }
+        ]
+      }
+    ];
+
+    let deliveries = [
+      { id: 'd1', num: 'DOM-901', client: 'Andrés Restrepo', addr: 'Cra 53 #79-128, Edif. Prado Plaza', km: '1.2 km' },
+      { id: 'd2', num: 'DOM-904', client: 'Laura Martínez', addr: 'Calle 84 #52-10, Apto 402, Alto Prado', km: '2.4 km' },
+      { id: 'd3', num: 'DOM-907', client: 'Jorge Herrera', addr: 'Calle 72 #44-05, Local 12', km: '3.1 km' },
+    ];
+
+    let selectedPatientId = 'p1';
+    let patientSubTab = 'formula';
+    let cashIn = 740000;
+    let cashOut = 50000;
+    let baseCash = 200000;
+    let activeAbonoPatientId = null;
+    let showStockVal = false;
+
+    const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    function toggleStockMoney() {
+      showStockVal = !showStockVal;
+      document.getElementById('stockMoney').textContent = showStockVal ? '$42.850.000 (ocultar)' : '👁️ Ver valor (Admin)';
+    }
+
+    function updateCashUI() {
+      document.getElementById('cashIn').textContent = '+' + fmt(cashIn);
+      document.getElementById('cashOut').textContent = '-' + fmt(cashOut);
+      document.getElementById('cashExpected').textContent = fmt(baseCash + cashIn - cashOut);
+    }
+
+    function addQuickExpense() {
+      cashOut += 15000;
+      updateCashUI();
+      showToast('💸 Gasto en efectivo de $15.000 registrado en Arqueo de Caja');
+    }
+
+    function renderPatients() {
+      const q = (document.getElementById('patientSearch').value || '').toLowerCase().trim();
+      const list = PATIENTS.filter(p => !q || p.name.toLowerCase().includes(q) || p.doc.toLowerCase().includes(q) || p.phone.includes(q));
+      document.getElementById('patientList').innerHTML = list.map(p => `
+        <div class="patient-item ${p.id === selectedPatientId ? 'active' : ''}" onclick="selectPatient('${p.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:start;gap:6px;">
+            <strong style="font-size:12.5px;">${p.name}</strong>
+            ${p.balance > 0 ? `<span class="badge badge-warn">${fmt(p.balance)}</span>` : `<span class="badge badge-ok">Al día</span>`}
+          </div>
+          <div class="mono" style="font-size:10px;color:var(--muted);margin-top:2px;">${p.doc} • 📞 ${p.phone}</div>
+          <div style="font-size:10px;color:var(--muted);margin-top:3px;">🔬 ${p.labStatus} • Rx: ${p.rxDate}</div>
+        </div>
+      `).join('') || `<p style="font-size:12px;color:var(--muted);text-align:center;padding:16px;">Sin resultados.</p>`;
+    }
+
+    function selectPatient(id) {
+      selectedPatientId = id;
+      renderPatients();
+      renderPatientDetail();
+    }
+
+    function setSubTab(tab) {
+      patientSubTab = tab;
+      renderPatientDetail();
+    }
+
+    function renderPatientDetail() {
+      const p = PATIENTS.find(x => x.id === selectedPatientId);
+      if (!p) return;
+
+      let tabContent = '';
+      if (patientSubTab === 'formula') {
+        tabContent = `
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span style="font-size:11px;color:var(--muted);">Última Rx: <strong style="color:var(--ink);">${p.rxDate}</strong> • ${p.optometrist}</span>
+              <span class="badge badge-ok">Vigente</span>
+            </div>
+            <table class="rx-table">
+              <thead>
+                <tr><th>Ojo</th><th>Esfera</th><th>Cilindro</th><th>Eje</th><th>ADD</th><th>DP</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>OD (Der)</td><td>${p.rx.od.esf}</td><td>${p.rx.od.cil}</td><td>${p.rx.od.eje}</td><td>${p.rx.od.add}</td><td>${p.rx.od.dp}</td></tr>
+                <tr><td>OI (Izq)</td><td>${p.rx.oi.esf}</td><td>${p.rx.oi.cil}</td><td>${p.rx.oi.eje}</td><td>${p.rx.oi.add}</td><td>${p.rx.oi.dp}</td></tr>
+              </tbody>
+            </table>
+            <div style="background:var(--paper-soft);border:1px solid var(--line);padding:8px 10px;font-size:11.5px;margin-bottom:12px;">
+              <strong>Recomendación de Lente:</strong> ${p.lensRec}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="openPrintFormula()"><span class="mat">print</span> Imprimir Fórmula Óptica</button>
+              <button class="btn btn-dark" onclick="openPrintHistory()"><span class="mat">clinical_notes</span> Imprimir Historia Clínica</button>
+              <button class="btn" onclick="showToast('➕ Abriendo formulario para cargar nueva fórmula a ${p.name}...')"><span class="mat">add</span> Cargar Nueva Fórmula</button>
+            </div>
+          </div>
+        `;
+      } else if (patientSubTab === 'historia') {
+        tabContent = `
+          <div style="space-y:8px;">
+            ${p.history.map(h => `
+              <div style="background:var(--paper-soft);border:1px solid var(--line);padding:10px;margin-bottom:8px;">
+                <div class="mono" style="font-size:10px;font-weight:700;color:var(--accent);">${h.date}</div>
+                <div style="font-size:12px;font-weight:700;margin-top:2px;">${h.dx}</div>
+                <div style="font-size:11px;color:var(--muted);margin-top:2px;">Motivo: ${h.reason}</div>
+              </div>
+            `).join('')}
+            <button class="btn btn-dark" onclick="openPrintHistory()"><span class="mat">print</span> Imprimir Historia Clínica Completa</button>
+          </div>
+        `;
+      } else {
+        tabContent = `
+          <div style="background:var(--paper-soft);border:1px solid var(--line);padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div class="mono" style="font-size:10px;color:var(--muted);">FACTURA #${p.invoiceNum}</div>
+              <div style="font-size:14px;font-weight:700;margin-top:2px;">Saldo Pendiente: <span class="mono" style="color:${p.balance > 0 ? 'var(--accent)' : 'var(--green)'};">${fmt(p.balance)}</span></div>
+              <div style="font-size:11px;color:var(--muted);">Laboratorio: ${p.labStatus}</div>
+            </div>
+            ${p.balance > 0
+              ? `<button class="btn btn-primary" onclick="openAbono('${p.id}')"><span class="mat">payments</span> Pagar / Abonar Aquí</button>`
+              : `<span class="badge badge-ok">✓ Cuenta Saldada</span>`}
+          </div>
+        `;
+      }
+
+      document.getElementById('patientDetailCard').innerHTML = `
+        <div class="card-head">
+          <div>
+            <span class="card-tag">FICHA OPERATIVA DEL PACIENTE</span>
+            <h3>${p.name}</h3>
+            <div class="mono" style="font-size:11px;color:var(--muted);margin-top:2px;">${p.doc} • 📞 ${p.phone} • ${p.email}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${p.balance > 0 ? `<button class="btn btn-primary btn-sm" onclick="openAbono('${p.id}')">💵 Pagar / Abonar</button>` : ''}
+            <button class="btn btn-dark btn-sm" onclick="showToast('🧾 Nueva factura con ${p.name} precargada')">+ Facturar</button>
+            <button class="btn btn-green btn-sm" onclick="showToast('💬 Abriendo WhatsApp con ${p.name}...')">WhatsApp</button>
+          </div>
+        </div>
+
+        <div class="sub-tabs">
+          <button class="sub-tab ${patientSubTab === 'formula' ? 'active' : ''}" onclick="setSubTab('formula')">👁️ Fórmula Óptica</button>
+          <button class="sub-tab ${patientSubTab === 'historia' ? 'active' : ''}" onclick="setSubTab('historia')">📋 Historia Clínica (${p.history.length})</button>
+          <button class="sub-tab ${patientSubTab === 'pagos' ? 'active' : ''}" onclick="setSubTab('pagos')">💳 Pagos & Lab</button>
+        </div>
+
+        ${tabContent}
+      `;
+    }
+
+    function openPrintFormula() {
+      const p = PATIENTS.find(x => x.id === selectedPatientId);
+      document.getElementById('printModalTitle').textContent = `Fórmula Óptica — ${p.name}`;
+      document.getElementById('printModalBody').innerHTML = `
+        <div style="text-align:center;border-bottom:1px dashed #161616;padding-bottom:8px;margin-bottom:10px;">
+          <strong class="serif" style="font-size:18px;">ÓPTICA DÍAZ LAB</strong><br/>
+          <span class="mono" style="font-size:10px;">PRESCRIPCIÓN ÓPTICA OFICIAL • ${p.rxDate}</span>
+        </div>
+        <p><strong>Paciente:</strong> ${p.name} (${p.doc})</p>
+        <p style="margin-bottom:8px;"><strong>Profesional:</strong> ${p.optometrist}</p>
+        <table class="rx-table">
+          <thead><tr><th>Ojo</th><th>ESF</th><th>CIL</th><th>EJE</th><th>ADD</th><th>DP</th></tr></thead>
+          <tbody>
+            <tr><td>OD</td><td>${p.rx.od.esf}</td><td>${p.rx.od.cil}</td><td>${p.rx.od.eje}</td><td>${p.rx.od.add}</td><td>${p.rx.od.dp}</td></tr>
+            <tr><td>OI</td><td>${p.rx.oi.esf}</td><td>${p.rx.oi.cil}</td><td>${p.rx.oi.eje}</td><td>${p.rx.oi.add}</td><td>${p.rx.oi.dp}</td></tr>
+          </tbody>
+        </table>
+        <p style="margin-top:8px;"><strong>Uso / Recomendación:</strong> ${p.lensRec}</p>
+      `;
+      document.getElementById('printModal').classList.add('open');
+    }
+
+    function openPrintHistory() {
+      const p = PATIENTS.find(x => x.id === selectedPatientId);
+      document.getElementById('printModalTitle').textContent = `Historia Clínica — ${p.name}`;
+      document.getElementById('printModalBody').innerHTML = `
+        <div style="text-align:center;border-bottom:1px dashed #161616;padding-bottom:8px;margin-bottom:10px;">
+          <strong class="serif" style="font-size:18px;">HISTORIA CLÍNICA OPTOMÉTRICA</strong><br/>
+          <span class="mono" style="font-size:10px;">${p.name} • ${p.doc}</span>
+        </div>
+        ${p.history.map(h => `
+          <div style="margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #eee;">
+            <strong class="mono" style="font-size:11px;">${h.date}</strong> — <strong>${h.dx}</strong><br/>
+            <span>Motivo de consulta: ${h.reason}</span>
+          </div>
+        `).join('')}
+        <p><strong>Fórmula Vigente:</strong> OD ${p.rx.od.esf} / ${p.rx.od.cil} x ${p.rx.od.eje} | OI ${p.rx.oi.esf} / ${p.rx.oi.cil} x ${p.rx.oi.eje}</p>
+      `;
+      document.getElementById('printModal').classList.add('open');
+    }
+
+    function closePrintModal() {
+      document.getElementById('printModal').classList.remove('open');
+    }
+
+    function renderCartera() {
+      const q = (document.getElementById('carteraSearch').value || '').toLowerCase().trim();
+      const pending = PATIENTS.filter(p => p.balance > 0);
+      const filtered = pending.filter(p => !q || p.name.toLowerCase().includes(q) || p.invoiceNum.toLowerCase().includes(q));
+      const total = pending.reduce((s, p) => s + p.balance, 0);
+
+      document.getElementById('carteraCount').textContent = pending.length;
+      document.getElementById('kpiCartera').textContent = fmt(total);
+      document.getElementById('kpiCarteraCount').textContent = `${pending.length} cuentas activas`;
+
+      document.getElementById('carteraList').innerHTML = filtered.map(p => `
+        <div class="list-row">
+          <div style="min-width:0;flex:1;cursor:pointer;" onclick="selectPatient('${p.id}')">
+            <div style="font-weight:600;">${p.name}</div>
+            <div class="mono" style="font-size:10px;color:var(--muted);">#${p.invoiceNum} • <strong style="color:var(--accent);">${fmt(p.balance)}</strong></div>
+          </div>
+          <button class="btn btn-dark btn-sm" onclick="openAbono('${p.id}')">💵 Abonar</button>
+        </div>
+      `).join('') || `<p style="font-size:12px;color:var(--muted);text-align:center;padding:12px;">Sin cuentas pendientes.</p>`;
+    }
+
+    function openAbono(patientId) {
+      const p = PATIENTS.find(x => x.id === patientId);
+      activeAbonoPatientId = patientId;
+      document.getElementById('abonoTitle').textContent = `Abono #${p.invoiceNum}`;
+      document.getElementById('abonoSub').textContent = `Paciente: ${p.name} • Saldo: ${fmt(p.balance)}`;
+      document.getElementById('abonoAmount').value = p.balance;
+      document.getElementById('abonoModal').classList.add('open');
+    }
+
+    function closeAbono() {
+      document.getElementById('abonoModal').classList.remove('open');
+    }
+
+    function confirmAbono() {
+      const amt = Number(document.getElementById('abonoAmount').value) || 0;
+      const method = document.getElementById('abonoMethod').value;
+      const p = PATIENTS.find(x => x.id === activeAbonoPatientId);
+      if (p) p.balance = Math.max(0, p.balance - amt);
+      if (method === 'efectivo') {
+        cashIn += amt;
+        updateCashUI();
+      }
+      closeAbono();
+      renderPatients();
+      renderPatientDetail();
+      renderCartera();
+      showToast(`✅ Abono de ${fmt(amt)} registrado${method === 'efectivo' ? ' y sumado al Arqueo de Caja' : ''}`);
+    }
+
+    function renderDeliveries() {
+      document.getElementById('delCount').textContent = deliveries.length;
+      document.getElementById('kpiDeliveries').textContent = `${deliveries.length} pendientes`;
+      document.getElementById('domiciliosList').innerHTML = deliveries.map(d => `
+        <div class="list-row">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:600;"><span class="mono">#${d.num}</span> ${d.client}</div>
+            <div style="font-size:11px;color:var(--muted);">${d.addr} • ${d.km}</div>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-green btn-sm" onclick="showToast('🗺️ Abriendo ubicación en Google Maps...')">Maps</button>
+            <button class="btn btn-primary btn-sm" onclick="markDelivered('${d.id}')">✓</button>
+          </div>
+        </div>
+      `).join('') || `<p style="font-size:12px;color:var(--muted);text-align:center;padding:12px;">¡Todos entregados!</p>`;
+    }
+
+    function markDelivered(id) {
+      deliveries = deliveries.filter(d => d.id !== id);
+      renderDeliveries();
+      showToast('✅ Domicilio marcado como ENTREGADO');
+    }
+
+    // Reloj en vivo del turno
+    let secs = 4 * 3600 + 18 * 60 + 32;
+    setInterval(() => {
+      secs++;
+      const h = String(Math.floor(secs / 3600)).padStart(2, '0');
+      const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+      const s = String(secs % 60).padStart(2, '0');
+      document.getElementById('shiftClock').textContent = `${h}:${m}:${s}`;
+    }, 1000);
+
+    renderPatients();
+    renderPatientDetail();
+    renderCartera();
+    renderDeliveries();
+    updateCashUI();
+  </script>
+</body>
+</html>
