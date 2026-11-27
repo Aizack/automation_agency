@@ -4,6 +4,7 @@ import { translateErrorMessage } from '../../utils/errorHandler';
 import { authFetch as fetch } from '../../utils/api';
 import type { Employee, Department, Shift, EmployeesModuleProps } from './types/empleados.types';
 import { CustomDatePicker, MODULES } from './components/CustomDatePicker';
+import { MultiBranchAttendanceWidget } from '../Cockpit/widgets/MultiBranchAttendanceWidget';
 export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawClientId, category, viewMode }) => {
     const clientId = (rawClientId && rawClientId !== 'undefined')
         ? rawClientId
@@ -1075,6 +1076,9 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                 {/* ASISTENCIA DE HOY TAB */}
                 {shiftsTab === 'hoy' && (
                     <div className="space-y-6">
+                        {/* Panel Gerencial Multi-Sede en Vivo (Reutilizado sin duplicación) */}
+                        <MultiBranchAttendanceWidget clientId={clientId} />
+
                         {/* Summary indicators Wabi-Sabi */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                             <div className="bg-white border border-[#E2DFD7] p-4 shadow-xs flex justify-between items-center">
