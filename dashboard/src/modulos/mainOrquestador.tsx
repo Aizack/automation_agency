@@ -9,8 +9,10 @@ import { OrquestadorEmpleados } from './orquestadorEmpleados';
 import { OrquestadorContabilidad, OrquestadorGastos, OrquestadorCotizaciones } from './orquestadorFinanzas';
 import { OrquestadorCitas, OrquestadorFormulas, OrquestadorLaboratorio } from './orquestadorClinicaOptica';
 import { OrquestadorOrdenesCompra, OrquestadorProveedores } from './orquestadorOperaciones';
+import { OrquestadorCockpit } from './orquestadorCockpit';
 
 export type ModuloId =
+  | 'cockpit'
   | 'facturacion'
   | 'cartera'
   | 'domicilios'
@@ -39,6 +41,9 @@ export interface MainOrquestadorProps {
  */
 export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, clientId }) => {
     switch (moduloActivo) {
+        case 'cockpit':
+            return <OrquestadorCockpit clientId={clientId} />;
+
         case 'facturacion':
             return <OrquestadorFacturacion clientId={clientId} />;
 

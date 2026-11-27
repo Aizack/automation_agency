@@ -36,6 +36,7 @@ import { SaaSErpAiAgentModule } from './SaaSErpAiAgentModule';
 import { SaaSErpEmployeeProfile } from './SaaSErpEmployeeProfile';
 import { NotificationBell } from './NotificationBell';
 import { MobileRoleRouter } from '../mobile/router/MobileRoleRouter';
+import { OrquestadorCockpit } from '../modulos/orquestadorCockpit';
 import { SaaSErpECommerceWizard } from './SaaSErpECommerceWizard';
 
 interface Client {
@@ -1394,14 +1395,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </button>
               <ul className={`sub-menu ${openSubMenus.facturacion ? 'open' : ''}`}>
                 {hasPermission('billing') && clientData?.enabledModules?.billing !== false && (
-                  <li>
-                    <button 
-                      onClick={() => setActiveTab('facturacion')} 
-                      className={activeTab === 'facturacion' ? 'active-link' : ''}
-                    >
-                      Facturación POS & DIAN
-                    </button>
-                  </li>
+                  <>
+                    <li>
+                      <button 
+                        onClick={() => setActiveTab('cockpit' as any)} 
+                        className={`flex items-center gap-1.5 font-bold ${activeTab === ('cockpit' as any) ? 'active-link text-[#D9381E]' : 'text-[#D9381E]'}`}
+                      >
+                        <span>⚡ Mostrador 360° (Todo-en-Uno)</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button 
+                        onClick={() => setActiveTab('facturacion')} 
+                        className={activeTab === 'facturacion' ? 'active-link' : ''}
+                      >
+                        Facturación POS & DIAN
+                      </button>
+                    </li>
+                  </>
                 )}
                 {isSuperAdminUser && (
                   <li>
@@ -2309,6 +2320,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {activeTab === ('cockpit' as any) && (
+          <div className="animate-fade-in">
+            <OrquestadorCockpit
+              clientId={clientId}
+              clientProfile={clientData}
+              onNavigateTab={(t) => setActiveTab(t as any)}
+            />
           </div>
         )}
 

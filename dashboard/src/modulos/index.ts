@@ -73,3 +73,9 @@ export {
   OrquestadorAgenteIA,
   OrquestadorConfiguracionTienda,
 } from './orquestadorConfiguracion';
+
+// Módulo 11 (Todo-en-Uno): Cockpit Mostrador 360°
+export { OrquestadorCockpit } from './orquestadorCockpit';
+export { LinkCockpit } from './Cockpit/linkCockpit';
+export { QuickCarteraWidget } from './Cockpit/widgets/QuickCarteraWidget';
+export { QuickPosCheckoutWidget } from './Cockpit/widgets/QuickPosCheckoutWidget';
