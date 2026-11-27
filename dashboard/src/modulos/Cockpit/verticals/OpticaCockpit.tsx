@@ -407,7 +407,10 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
       if (delivRes.status === 'fulfilled' && delivRes.value?.success) {
         const deliveries: any[] = delivRes.value.deliveries || delivRes.value.data || [];
         const active = deliveries.filter(
-          (d) => !['delivered', 'entregado', 'cancelled', 'cancelado'].includes(String(d.status || '').toLowerCase())
+          (d) =>
+            !['delivered', 'entregado', 'cancelled', 'cancelado'].includes(
+              String(d.delivery_status ?? d.status ?? '').toLowerCase()
+            )
         );
         setPendingDeliveriesCount(active.length);
       }
