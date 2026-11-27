@@ -6784,11 +6784,17 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
          e.last_name,
          e.role,
          e.phone,
+         e.work_schedule,
+         COALESCE(c.timezone, 'America/Bogota') AS branch_timezone,
          s.id AS shift_id,
          s.clock_in,
          s.lunch_start,
          s.lunch_end,
          s.clock_out,
+         COALESCE(s.is_overtime, FALSE) AS is_overtime,
+         s.overtime_reason,
+         COALESCE(s.overtime_status, 'approved') AS overtime_status,
+         COALESCE(s.auto_closed, FALSE) AS auto_closed,
          CASE
            WHEN s.id IS NOT NULL AND s.clock_out IS NULL
              THEN GREATEST(0, EXTRACT(EPOCH FROM (NOW() - s.clock_in)))::INT
@@ -6799,7 +6805,8 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
        FROM employees e
        LEFT JOIN clients c ON c.id = e.client_id
        LEFT JOIN LATERAL (
-         SELECT sl.id, sl.clock_in, sl.lunch_start, sl.lunch_end, sl.clock_out
+         SELECT sl.id, sl.clock_in, sl.lunch_start, sl.lunch_end, sl.clock_out,
+                sl.is_overtime, sl.overtime_reason, sl.overtime_status, sl.auto_closed
          FROM shift_logs sl
          WHERE sl.employee_id = e.id
            AND sl.clock_in >= CURRENT_DATE
@@ -6815,14 +6822,37 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
     );
 
     const employees = empRes.rows.map((r: any) => {
-      let shift_status: 'working' | 'lunch' | 'finished' | 'no_started' = 'no_started';
+      const tz = r.branch_timezone || 'America/Bogota';
+      const todayLocal = getLocalDateParts(new Date(), tz);
+      const schedule = r.work_schedule && typeof r.work_schedule === 'object' ? r.work_schedule : null;
+      const todayCfg = schedule?.days?.[todayLocal.dayKey] || null;
+      const isDayOff = Boolean(todayCfg?.off);
+      const scheduledStart: string | null = !isDayOff && todayCfg?.start ? String(todayCfg.start) : null;
+      const scheduledEnd: string | null = !isDayOff && todayCfg?.end ? String(todayCfg.end) : null;
+
+      let shift_status: 'working' | 'lunch' | 'overtime' | 'finished' | 'day_off' | 'no_started' = isDayOff ? 'day_off' : 'no_started';
       if (r.shift_id) {
         if (!r.clock_out) {
-          shift_status = r.lunch_start && !r.lunch_end ? 'lunch' : 'working';
+          if (r.is_overtime) {
+            shift_status = 'overtime';
+          } else {
+            shift_status = r.lunch_start && !r.lunch_end ? 'lunch' : 'working';
+          }
         } else {
           shift_status = 'finished';
         }
       }
+
+      // Detectar retardo (> 10 min después de hora programada de entrada)
+      let isLate = false;
+      if (r.clock_in && scheduledStart && !r.is_overtime) {
+        const schedStartMin = parseHmToMinutes(scheduledStart);
+        const inLocal = getLocalDateParts(new Date(r.clock_in), tz);
+        if (schedStartMin != null && inLocal.minutesOfDay > schedStartMin + 10) {
+          isLate = true;
+        }
+      }
+
       const presence = employeePresenceMap.get(String(r.id));
       const nowMs = Date.now();
       const todayPrefix = new Date().toISOString().slice(0, 10);
@@ -6839,12 +6869,20 @@ app.get('/api/clients/:clientId/multi-branch-attendance', authenticateToken as a
         last_name: r.last_name || '',
         role: r.role || 'Colaborador',
         phone: r.phone || '',
+        shift_id: r.shift_id || null,
         shift_status,
         clock_in: r.clock_in || null,
         lunch_start: r.lunch_start || null,
         clock_out: r.clock_out || null,
-        work_modality: r.work_modality || 'presencial',
         elapsed_seconds: Number(r.elapsed_seconds || 0),
+        is_day_off: isDayOff,
+        scheduled_start: scheduledStart,
+        scheduled_end: scheduledEnd,
+        is_late: isLate,
+        auto_closed: Boolean(r.auto_closed),
+        is_overtime: Boolean(r.is_overtime),
+        overtime_reason: r.overtime_reason || null,
+        overtime_status: r.overtime_status || 'approved',
         is_online: isOnline,
         login_at: seenToday ? presence!.loginAt : null,
         last_seen_at: seenToday ? presence!.lastSeenAt : null,
@@ -8563,7 +8601,8 @@ app.get('/api/clients/:clientId/employees', authenticateToken as any, authorizeC
       `SELECT e.id, e.name, e.last_name, e.phone, e.role, e.department_id, d.name as department_name, '' AS pin, e.employee_code,
               COALESCE(e.allowed_modules, '[]'::jsonb) AS allowed_modules, COALESCE(e.allowed_branches, '[]'::jsonb) AS allowed_branches, e.is_active, e.created_at,
               e.hire_date, e.basic_salary, e.payment_type, e.pay_period, e.cutoff_day_1, e.cutoff_day_2, e.pay_day_1, e.pay_day_2,
-              e.hourly_rate, e.transport_allowance, e.employment_status, e.activity_status, e.payment_method, e.bank_name, e.bank_account_number, e.contract_type
+              e.hourly_rate, e.transport_allowance, e.employment_status, e.activity_status, e.payment_method, e.bank_name, e.bank_account_number, e.contract_type,
+              e.work_schedule
        FROM employees e 
        LEFT JOIN business_departments d ON e.department_id = d.id 
        WHERE e.client_id = $1 
@@ -8877,12 +8916,149 @@ app.get('/api/clients/:clientId/employees/:employeeId/shifts', authenticateToken
   }
 });
 
+// Endpoint: Guardar Horario Semanal de un Empleado (Lun-Dom + Día Libre + Ventana de Gracia)
+app.put('/api/clients/:clientId/employees/:employeeId/schedule', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const { employeeId } = req.params;
+    const { work_schedule } = req.body;
+    const result = await pool.query(
+      `UPDATE employees SET work_schedule = $1::jsonb WHERE id = $2 RETURNING id, name, work_schedule`,
+      [work_schedule ? JSON.stringify(work_schedule) : null, employeeId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Empleado no encontrado.' });
+    }
+    res.json({ success: true, employee: result.rows[0] });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Endpoint: Cierre Manual de Turno por Admin/Gerente
+app.post('/api/clients/:clientId/shifts/:shiftId/force-close', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const { shiftId } = req.params;
+    const result = await pool.query(
+      `UPDATE shift_logs SET clock_out = NOW(), auto_closed = FALSE WHERE id = $1 AND clock_out IS NULL RETURNING *`,
+      [shiftId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Turno no encontrado o ya cerrado.' });
+    }
+    res.json({ success: true, shift: result.rows[0] });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Endpoint: Aprobar o Rechazar Horas Extras por Admin/Gerente
+app.patch('/api/clients/:clientId/shifts/:shiftId/overtime-status', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const { shiftId } = req.params;
+    const { status } = req.body;
+    if (!['approved', 'rejected', 'pending'].includes(status)) {
+      return res.status(400).json({ success: false, error: 'Estado inválido.' });
+    }
+    const result = await pool.query(
+      `UPDATE shift_logs SET overtime_status = $1 WHERE id = $2 RETURNING *`,
+      [status, shiftId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Turno de horas extras no encontrado.' });
+    }
+    res.json({ success: true, shift: result.rows[0] });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Scheduler Automático cada 5 min: Cierra turnos olvidados que superaron su hora de salida + ventana de gracia
+const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+function getLocalDateParts(date: Date, timeZone = 'America/Bogota') {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    weekday: 'short',
+    hour12: false,
+  });
+  const parts: Record<string, string> = {};
+  for (const p of fmt.formatToParts(date)) parts[p.type] = p.value;
+  const dayMap: Record<string, (typeof WEEKDAY_KEYS)[number]> = {
+    Sun: 'sun', Mon: 'mon', Tue: 'tue', Wed: 'wed', Thu: 'thu', Fri: 'fri', Sat: 'sat',
+  };
+  return {
+    ymd: `${parts.year}-${parts.month}-${parts.day}`,
+    minutesOfDay: parseInt(parts.hour || '0', 10) * 60 + parseInt(parts.minute || '0', 10),
+    dayKey: dayMap[parts.weekday] || 'mon',
+  };
+}
+
+function parseHmToMinutes(hm?: string | null): number | null {
+  if (!hm || typeof hm !== 'string') return null;
+  const m = hm.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+}
+
+async function runAutoCloseExpiredShifts() {
+  try {
+    const openShifts = await pool.query(`
+      SELECT s.id, s.clock_in, s.is_overtime, e.work_schedule, COALESCE(c.timezone, 'America/Bogota') AS timezone
+      FROM shift_logs s
+      JOIN employees e ON e.id = s.employee_id
+      LEFT JOIN clients c ON c.id = e.client_id
+      WHERE s.clock_out IS NULL
+    `);
+
+    const now = new Date();
+    for (const row of openShifts.rows) {
+      const tz = row.timezone || 'America/Bogota';
+      const nowLocal = getLocalDateParts(now, tz);
+      const inLocal = getLocalDateParts(new Date(row.clock_in), tz);
+      const schedule = row.work_schedule && typeof row.work_schedule === 'object' ? row.work_schedule : null;
+      const graceMin = Number(schedule?.grace_minutes ?? 20);
+      const dayCfg = schedule?.days?.[inLocal.dayKey];
+      const schedEndMin = parseHmToMinutes(dayCfg?.end);
+
+      // Caso 1: Turno abierto de un día anterior -> cerrar automáticamente
+      if (inLocal.ymd < nowLocal.ymd) {
+        const closeExpr = schedEndMin != null
+          ? `DATE_TRUNC('day', clock_in) + INTERVAL '${schedEndMin} minutes'`
+          : `LEAST(NOW(), clock_in + INTERVAL '8 hours')`;
+        await pool.query(
+          `UPDATE shift_logs SET clock_out = ${closeExpr}, auto_closed = TRUE WHERE id = $1 AND clock_out IS NULL`,
+          [row.id]
+        );
+        continue;
+      }
+
+      // Caso 2: Turno regular de hoy que ya superó hora de salida + ventana de gracia
+      if (!row.is_overtime && schedEndMin != null && nowLocal.minutesOfDay >= schedEndMin + graceMin) {
+        await pool.query(
+          `UPDATE shift_logs SET clock_out = NOW(), auto_closed = TRUE WHERE id = $1 AND clock_out IS NULL`,
+          [row.id]
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[AutoCloseShifts] Advertencia:', err);
+  }
+}
+setTimeout(() => runAutoCloseExpiredShifts(), 15000);
+setInterval(() => runAutoCloseExpiredShifts(), 5 * 60 * 1000);
+
 app.post([
   '/api/clients/:clientId/employees/:employeeId/clock-in',
   '/api/clients/:clientId/employees/:employeeId/shifts/clock-in'
 ], authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { employeeId } = req.params;
+    const isOvertime = Boolean(req.body?.is_overtime);
+    const overtimeReason = req.body?.overtime_reason ? String(req.body.overtime_reason).trim() : null;
 
     // Verificar si ya tiene un turno abierto
     const activeRes = await pool.query(
@@ -8895,8 +9071,9 @@ app.post([
     }
 
     const result = await pool.query(
-      `INSERT INTO shift_logs (employee_id, clock_in) VALUES ($1, NOW()) RETURNING *`,
-      [employeeId]
+      `INSERT INTO shift_logs (employee_id, clock_in, is_overtime, overtime_reason, overtime_status)
+       VALUES ($1, NOW(), $2, $3, $4) RETURNING *`,
+      [employeeId, isOvertime, overtimeReason, isOvertime ? 'pending' : 'approved']
     );
 
     res.json({ success: true, shift: result.rows[0] });

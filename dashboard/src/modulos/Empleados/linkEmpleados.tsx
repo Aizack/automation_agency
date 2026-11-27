@@ -5,12 +5,14 @@ import { authFetch as fetch } from '../../utils/api';
 import type { Employee, Department, Shift, EmployeesModuleProps } from './types/empleados.types';
 import { CustomDatePicker, MODULES } from './components/CustomDatePicker';
 import { MultiBranchAttendanceWidget } from '../Cockpit/widgets/MultiBranchAttendanceWidget';
+import { EmployeeScheduleModal } from './modals/EmployeeScheduleModal';
 export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawClientId, category, viewMode }) => {
     const clientId = (rawClientId && rawClientId !== 'undefined')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
 
     const [clientCategory, setClientCategory] = useState<string>(category || '');
+    const [scheduleEmp, setScheduleEmp] = useState<any | null>(null);
     const activeCategory = clientCategory || category || '';
     const isRestaurant = activeCategory.toLowerCase().includes('restauran') || activeCategory.toLowerCase().includes('gastro') || activeCategory.toLowerCase().includes('food');
     const restaurantRolesList = ['mesero', 'cocinero', 'bartender', 'capitan_meseros'];
@@ -2232,6 +2234,13 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                                             >
                                                                 Nómina
                                                             </button>
+                                                            <button
+                                                                onClick={() => setScheduleEmp(emp)}
+                                                                title="Configurar Horario Semanal y Días Libres"
+                                                                className="p-1.5 text-[#7C3AED] hover:bg-[#F5F3FF] rounded-none border-0 cursor-pointer transition-all inline-flex"
+                                                            >
+                                                                <span className="material-symbols-outlined text-[16px]">calendar_clock</span>
+                                                            </button>
                                                             <button 
                                                                 onClick={() => openEditEmpModal(emp)}
                                                                 className="p-1.5 text-[#161616] hover:bg-[#FAF8F5] rounded-none border-0 cursor-pointer transition-all inline-flex"
@@ -3955,6 +3964,14 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                 </div>,
                 document.body
             )}
+
+            <EmployeeScheduleModal
+                isOpen={Boolean(scheduleEmp)}
+                clientId={clientId}
+                employee={scheduleEmp}
+                onClose={() => setScheduleEmp(null)}
+                onSaved={() => fetchData()}
+            />
         </div>
     );
 };

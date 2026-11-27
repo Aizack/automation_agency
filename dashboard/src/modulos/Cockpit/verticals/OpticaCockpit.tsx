@@ -304,24 +304,30 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
     return () => clearInterval(id);
   }, [shiftStatus, shiftStartTs]);
 
-  const handleShiftAction = async (action: 'clock-in' | 'lunch-start' | 'lunch-end' | 'clock-out') => {
+  const handleShiftAction = async (
+    action: 'clock-in' | 'lunch-start' | 'lunch-end' | 'clock-out',
+    extraBody?: Record<string, any>
+  ) => {
     if (!employeeId) return;
     if (action === 'clock-out' && !confirm('¿Seguro que deseas finalizar tu turno de trabajo por hoy?')) {
       return;
     }
     setShiftBusy(true);
     try {
-      const body = action === 'clock-in' ? JSON.stringify({ work_modality: 'presencial' }) : undefined;
+      const payload =
+        action === 'clock-in'
+          ? JSON.stringify({ work_modality: 'presencial', ...(extraBody || {}) })
+          : undefined;
       let res = await fetch(`/api/clients/${clientId}/employees/${employeeId}/${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body,
+        body: payload,
       });
       if (res.status === 404) {
         res = await fetch(`/api/clients/${clientId}/employees/${employeeId}/shifts/${action}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body,
+          body: payload,
         });
       }
       const json = await res.json();
@@ -335,6 +341,12 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
     } finally {
       setShiftBusy(false);
     }
+  };
+
+  const handleStartOvertime = () => {
+    const reason = prompt('Motivo de las horas extras (quedará pendiente de aprobación por Gerencia):');
+    if (!reason || !reason.trim()) return;
+    handleShiftAction('clock-in', { is_overtime: true, overtime_reason: reason.trim() });
   };
 
   // --- Carga global de KPIs, Clientes, Facturas y Caja ---
@@ -946,6 +958,16 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
               className="px-3 py-1.5 bg-[#137333] hover:bg-[#0f5c28] text-white font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
             >
               ▶ Iniciar Turno
+            </button>
+          )}
+          {employeeId && shiftStatus === 'finished' && (
+            <button
+              type="button"
+              disabled={shiftBusy}
+              onClick={handleStartOvertime}
+              className="px-3 py-1.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+            >
+              + Horas Extras
             </button>
           )}
           {employeeId && (shiftStatus === 'working' || shiftStatus === 'lunch') && (

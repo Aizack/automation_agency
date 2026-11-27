@@ -495,10 +495,15 @@ export const initDatabase = async () => {
             ALTER TABLE employees ADD COLUMN IF NOT EXISTS last_name VARCHAR(100) DEFAULT '';
         `);
 
-        // 3. Alterar tabla shift_logs (lunch)
+        // 3. Alterar tabla shift_logs (lunch + horas extras + cierre automático) y horario semanal en employees
         await pool.query(`
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_schedule JSONB DEFAULT NULL;
             ALTER TABLE shift_logs ADD COLUMN IF NOT EXISTS lunch_start TIMESTAMP;
             ALTER TABLE shift_logs ADD COLUMN IF NOT EXISTS lunch_end TIMESTAMP;
+            ALTER TABLE shift_logs ADD COLUMN IF NOT EXISTS is_overtime BOOLEAN DEFAULT FALSE;
+            ALTER TABLE shift_logs ADD COLUMN IF NOT EXISTS overtime_reason TEXT;
+            ALTER TABLE shift_logs ADD COLUMN IF NOT EXISTS overtime_status VARCHAR(30) DEFAULT 'approved';
+            ALTER TABLE shift_logs ADD COLUMN IF NOT EXISTS auto_closed BOOLEAN DEFAULT FALSE;
         `);
 
         // 4. Crear tabla de Campañas / Visitas de Calle & Sitio (field_visits)
