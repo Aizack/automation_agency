@@ -1162,14 +1162,29 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
             <input
               type="text"
               value={patientQuery}
-              onChange={(e) => setPatientQuery(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPatientQuery(val);
+                if (!val.trim()) {
+                  setSelectedPatient(null);
+                  setPatientFormulas([]);
+                  setPatientClinicalRecords([]);
+                  setPatientLabJobs([]);
+                }
+              }}
               placeholder="Nombre, cédula o WhatsApp..."
               className="w-full bg-[#FAF8F5] border border-[#E2DFD7] focus:border-[#161616] px-3 py-2 text-xs font-mono text-[#161616] outline-none"
             />
             {patientQuery && (
               <button
                 type="button"
-                onClick={() => setPatientQuery('')}
+                onClick={() => {
+                  setPatientQuery('');
+                  setSelectedPatient(null);
+                  setPatientFormulas([]);
+                  setPatientClinicalRecords([]);
+                  setPatientLabJobs([]);
+                }}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#76746E] hover:text-[#161616] text-xs font-mono cursor-pointer bg-transparent border-0"
               >
                 ✕
@@ -1297,7 +1312,13 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => setSelectedPatient(null)}
+                      onClick={() => {
+                        setSelectedPatient(null);
+                        setPatientQuery('');
+                        setPatientFormulas([]);
+                        setPatientClinicalRecords([]);
+                        setPatientLabJobs([]);
+                      }}
                       title="Cerrar ficha"
                       className="px-2 py-1.5 bg-[#FAF8F5] hover:bg-[#EFECE4] border border-[#E2DFD7] text-[#76746E] hover:text-[#161616] text-[10px] font-mono font-bold cursor-pointer"
                     >
