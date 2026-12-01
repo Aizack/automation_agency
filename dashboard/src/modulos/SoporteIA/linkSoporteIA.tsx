@@ -97,6 +97,7 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
         }
         await loadAll();
       } else {
+        await loadAll();
         setMessages((prev) => [
           ...prev,
           {
@@ -108,6 +109,7 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
         ]);
       }
     } catch {
+      await loadAll().catch(() => {});
       setMessages((prev) => [
         ...prev,
         {

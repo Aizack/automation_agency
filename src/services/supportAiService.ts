@@ -203,6 +203,19 @@ export class SupportAiService {
       riskFlags: string[];
     }
   ) {
+    const proposedJson = JSON.stringify(params.proposedChanges);
+    const existing = await pool.query(
+      `SELECT * FROM ai_change_requests
+       WHERE client_id = $1 AND entity_id = $2 AND action_type = $3
+         AND status = 'pending' AND proposed_changes = $4::jsonb
+         AND created_at >= NOW() - INTERVAL '15 minutes'
+       ORDER BY created_at DESC LIMIT 1`,
+      [ctx.clientId, params.entityId, params.actionType, proposedJson]
+    );
+    if (existing.rows.length > 0) {
+      return existing.rows[0];
+    }
+
     const ins = await pool.query(
       `INSERT INTO ai_change_requests (
          client_id, requested_by_id, requested_by_name, requested_by_role,
@@ -223,7 +236,7 @@ export class SupportAiService {
         params.summary,
         params.reason,
         JSON.stringify(params.beforeSnapshot),
-        JSON.stringify(params.proposedChanges),
+        proposedJson,
         JSON.stringify(params.riskFlags),
       ]
     );
@@ -762,20 +775,24 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
 
     const createdRequests: any[] = [];
     const ai = this.getAIClient();
-    const candidateModels = [process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-2.5-flash'];
+    const candidateModels = [process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-3.8-flash'];
     let replyText = '';
 
     for (const modelName of candidateModels) {
       try {
         const localContents = JSON.parse(JSON.stringify(contents));
+        const genConfig: any = {
+          systemInstruction,
+          tools: [{ functionDeclarations: declarations }],
+        };
+        if (modelName.startsWith('gemini-2.5')) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
         for (let turn = 0; turn < 6; turn++) {
           const result: any = await ai.models.generateContent({
             model: modelName,
             contents: localContents,
-            config: {
-              systemInstruction,
-              tools: [{ functionDeclarations: declarations }],
-            },
+            config: genConfig,
           });
 
           const candidate = result.candidates?.[0];

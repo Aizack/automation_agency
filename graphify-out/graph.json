@@ -6355,7 +6355,7 @@
       "file_type": "code",
       "norm_label": "fetchchangerequestsapi()",
       "source_file": "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts",
-      "source_location": "L33"
+      "source_location": "L48"
     },
     {
       "id": "dashboard_src_modulos_soporteia_functions_soporteiaapi_fetchsupportmessagesapi",
@@ -6379,7 +6379,7 @@
       "file_type": "code",
       "norm_label": "reviewchangerequestapi()",
       "source_file": "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts",
-      "source_location": "L45"
+      "source_location": "L60"
     },
     {
       "id": "dashboard_src_modulos_soporteia_functions_soporteiaapi_sendsupportchatapi",
@@ -7651,7 +7651,7 @@
       "file_type": "code",
       "norm_label": ".applyapprovedchangerequest()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L862"
+      "source_location": "L879"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_getaiclient",
@@ -7675,7 +7675,7 @@
       "file_type": "code",
       "norm_label": ".handlechat()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L579"
+      "source_location": "L592"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_insertchangerequest",
@@ -7723,7 +7723,7 @@
       "file_type": "code",
       "norm_label": ".toolproposeamountfix()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L233"
+      "source_location": "L246"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_toolproposeannulment",
@@ -7735,7 +7735,7 @@
       "file_type": "code",
       "norm_label": ".toolproposeannulment()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L348"
+      "source_location": "L361"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_toolproposedatefix",
@@ -7747,7 +7747,7 @@
       "file_type": "code",
       "norm_label": ".toolproposedatefix()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L294"
+      "source_location": "L307"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_toolproposepaymentmethodfix",
@@ -7759,7 +7759,7 @@
       "file_type": "code",
       "norm_label": ".toolproposepaymentmethodfix()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L458"
+      "source_location": "L471"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_toolproposesplitinvoice",
@@ -7771,7 +7771,7 @@
       "file_type": "code",
       "norm_label": ".toolproposesplitinvoice()",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L394"
+      "source_location": "L407"
     },
     {
       "id": "src_services_supportaiservice_supportaiservice_toolsearchinvoicesbycustomer",
@@ -39592,7 +39592,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/SoporteIA/linkSoporteIA.tsx",
-      "source_location": "L148",
+      "source_location": "L150",
       "weight": 1.0
     },
     {
@@ -39604,7 +39604,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/SoporteIA/linkSoporteIA.tsx",
-      "source_location": "L224",
+      "source_location": "L226",
       "weight": 1.0
     },
     {
@@ -41608,7 +41608,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L1171",
+      "source_location": "L1188",
       "weight": 1.0
     },
     {
@@ -41620,7 +41620,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L950",
+      "source_location": "L967",
       "weight": 1.0
     },
     {
@@ -41632,7 +41632,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L969",
+      "source_location": "L986",
       "weight": 1.0
     },
     {
@@ -41644,7 +41644,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L590",
+      "source_location": "L603",
       "weight": 1.0
     },
     {
@@ -41656,7 +41656,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L764",
+      "source_location": "L777",
       "weight": 1.0
     },
     {
@@ -41668,7 +41668,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L799",
+      "source_location": "L816",
       "weight": 1.0
     },
     {
@@ -41680,7 +41680,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L801",
+      "source_location": "L818",
       "weight": 1.0
     },
     {
@@ -41692,7 +41692,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L803",
+      "source_location": "L820",
       "weight": 1.0
     },
     {
@@ -41704,7 +41704,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L805",
+      "source_location": "L822",
       "weight": 1.0
     },
     {
@@ -41716,7 +41716,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L808",
+      "source_location": "L825",
       "weight": 1.0
     },
     {
@@ -41728,7 +41728,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L811",
+      "source_location": "L828",
       "weight": 1.0
     },
     {
@@ -41740,7 +41740,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L814",
+      "source_location": "L831",
       "weight": 1.0
     },
     {
@@ -41752,7 +41752,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L817",
+      "source_location": "L834",
       "weight": 1.0
     },
     {
@@ -41764,7 +41764,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L846",
+      "source_location": "L863",
       "weight": 1.0
     },
     {
@@ -41800,7 +41800,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L237",
+      "source_location": "L250",
       "weight": 1.0
     },
     {
@@ -41812,7 +41812,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L264",
+      "source_location": "L277",
       "weight": 1.0
     },
     {
@@ -41824,7 +41824,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L268",
+      "source_location": "L281",
       "weight": 1.0
     },
     {
@@ -41836,7 +41836,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L352",
+      "source_location": "L365",
       "weight": 1.0
     },
     {
@@ -41848,7 +41848,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L370",
+      "source_location": "L383",
       "weight": 1.0
     },
     {
@@ -41860,7 +41860,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L305",
+      "source_location": "L318",
       "weight": 1.0
     },
     {
@@ -41872,7 +41872,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L320",
+      "source_location": "L333",
       "weight": 1.0
     },
     {
@@ -41884,7 +41884,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L324",
+      "source_location": "L337",
       "weight": 1.0
     },
     {
@@ -41896,7 +41896,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L476",
+      "source_location": "L489",
       "weight": 1.0
     },
     {
@@ -41908,7 +41908,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L513",
+      "source_location": "L526",
       "weight": 1.0
     },
     {
@@ -41920,7 +41920,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L414",
+      "source_location": "L427",
       "weight": 1.0
     },
     {
@@ -41932,7 +41932,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L429",
+      "source_location": "L442",
       "weight": 1.0
     },
     {
@@ -41944,7 +41944,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L433",
+      "source_location": "L446",
       "weight": 1.0
     },
     {
@@ -77126,17 +77126,6 @@
     },
     {
       "source": "dashboard_src_modulos_soporteia_functions_soporteiaapi",
-      "target": "dashboard_src_modulos_soporteia_functions_soporteiaapi_fetchchangerequestsapi",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts",
-      "source_location": "L33",
-      "weight": 1.0
-    },
-    {
-      "source": "dashboard_src_modulos_soporteia_functions_soporteiaapi",
       "target": "dashboard_src_modulos_soporteia_functions_soporteiaapi_fetchsupportmessagesapi",
       "relation": "contains",
       "_origin": "ast",
@@ -77148,13 +77137,24 @@
     },
     {
       "source": "dashboard_src_modulos_soporteia_functions_soporteiaapi",
+      "target": "dashboard_src_modulos_soporteia_functions_soporteiaapi_fetchchangerequestsapi",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts",
+      "source_location": "L48",
+      "weight": 1.0
+    },
+    {
+      "source": "dashboard_src_modulos_soporteia_functions_soporteiaapi",
       "target": "dashboard_src_modulos_soporteia_functions_soporteiaapi_reviewchangerequestapi",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts",
-      "source_location": "L45",
+      "source_location": "L60",
       "weight": 1.0
     },
     {
@@ -96145,7 +96145,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L233",
+      "source_location": "L246",
       "weight": 1.0
     },
     {
@@ -96156,7 +96156,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L294",
+      "source_location": "L307",
       "weight": 1.0
     },
     {
@@ -96167,7 +96167,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L348",
+      "source_location": "L361",
       "weight": 1.0
     },
     {
@@ -96178,7 +96178,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L394",
+      "source_location": "L407",
       "weight": 1.0
     },
     {
@@ -96189,7 +96189,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L458",
+      "source_location": "L471",
       "weight": 1.0
     },
     {
@@ -96200,7 +96200,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L579",
+      "source_location": "L592",
       "weight": 1.0
     },
     {
@@ -96233,7 +96233,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/services/supportAiService.ts",
-      "source_location": "L862",
+      "source_location": "L879",
       "weight": 1.0
     },
     {
@@ -98387,5 +98387,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "372345c4332cf490b99c23d38822e2e3ae4fcf21"
+  "built_at_commit": "61586ab5388289d4d4d6cf4d5e96b4e070712f60"
 }

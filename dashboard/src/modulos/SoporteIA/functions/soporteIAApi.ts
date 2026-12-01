@@ -27,7 +27,22 @@ export async function sendSupportChatApi(
       contextInvoiceNumber: contextInvoiceNumber || undefined,
     }),
   });
-  return res.json();
+  const raw = await res.text();
+  let parsed: any = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok || !parsed) {
+    return {
+      success: false,
+      reply: '',
+      createdRequests: [],
+      error: parsed?.error || 'Tiempo de espera agotado; verificando si la respuesta se guardó...',
+    };
+  }
+  return parsed;
 }
 
 export async function fetchChangeRequestsApi(
