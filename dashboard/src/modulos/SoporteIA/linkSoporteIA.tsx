@@ -45,6 +45,11 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
   const [sending, setSending] = useState(false);
   const [contextInvoice, setContextInvoice] = useState<string | null>(initialInvoiceNumber || null);
   const [isListening, setIsListening] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState<{
+    type: 'working' | 'success' | 'rejected' | 'error';
+    message: string;
+    summary?: string;
+  } | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadAll = useCallback(async () => {
@@ -147,11 +152,36 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
   };
 
   const handleReview = async (requestId: string, decision: 'approve' | 'reject', reviewNotes?: string) => {
-    const res = await reviewChangeRequestApi(clientId, requestId, decision, reviewNotes);
-    if (res.success) {
-      await loadAll();
-    } else {
-      alert(res.error || 'No se pudo aplicar la revisión.');
+    setReviewFeedback({
+      type: 'working',
+      message:
+        decision === 'approve'
+          ? 'Aplicando cambio atómico en base de datos y registrando auditoría...'
+          : 'Registrando rechazo de solicitud...',
+    });
+    try {
+      const res = await reviewChangeRequestApi(clientId, requestId, decision, reviewNotes);
+      if (res.success) {
+        setReviewFeedback({
+          type: decision === 'approve' ? 'success' : 'rejected',
+          message:
+            decision === 'approve'
+              ? '✅ Cambio aplicado en producción y notificado en el chat.'
+              : 'Solicitud rechazada y notificada en el chat.',
+          summary: res.request?.summary,
+        });
+        await loadAll();
+      } else {
+        setReviewFeedback({
+          type: 'error',
+          message: res.error || 'No se pudo aplicar la revisión.',
+        });
+      }
+    } catch {
+      setReviewFeedback({
+        type: 'error',
+        message: 'Error de conexión al procesar la revisión.',
+      });
     }
   };
 
@@ -203,6 +233,72 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Banner de progreso y confirmación en vivo */}
+      {reviewFeedback && (
+        <div
+          className={`border px-4 py-3 text-xs font-mono space-y-2 animate-fade-in ${
+            reviewFeedback.type === 'working'
+              ? 'bg-[#FEF3C7]/60 border-[#F59E0B]/40 text-[#92400E]'
+              : reviewFeedback.type === 'success'
+              ? 'bg-[#ECFDF5] border-[#137333]/40 text-[#137333]'
+              : reviewFeedback.type === 'rejected'
+              ? 'bg-[#FAF8F5] border-[#E2DFD7] text-[#161616]'
+              : 'bg-[#FEF2F0] border-[#D9381E]/40 text-[#D9381E]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <p className="font-bold">
+                {reviewFeedback.type === 'working' ? `⏳ ${reviewFeedback.message}` : reviewFeedback.message}
+              </p>
+              {reviewFeedback.summary && (
+                <p className="text-[11px] text-[#161616] font-sans">{reviewFeedback.summary}</p>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {(reviewFeedback.type === 'success' || reviewFeedback.type === 'rejected') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('chat')}
+                    className="px-2.5 py-1 bg-white border border-[#E2DFD7] hover:border-[#161616] text-[#161616] text-[10px] font-bold uppercase cursor-pointer"
+                  >
+                    💬 Ver confirmación en Chat
+                  </button>
+                  {reviewFeedback.type === 'success' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('approved');
+                        setActiveTab('approvals');
+                      }}
+                      className="px-2.5 py-1 bg-[#137333] text-white border-0 text-[10px] font-bold uppercase cursor-pointer"
+                    >
+                      ✓ Ver en Aprobadas
+                    </button>
+                  )}
+                </>
+              )}
+              {reviewFeedback.type !== 'working' && (
+                <button
+                  type="button"
+                  onClick={() => setReviewFeedback(null)}
+                  className="px-2 py-0.5 bg-transparent border-0 text-[#76746E] hover:text-[#161616] text-sm font-bold cursor-pointer"
+                  aria-label="Cerrar aviso"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+          {reviewFeedback.type === 'working' && (
+            <div className="w-full h-1.5 bg-[#FDE68A] overflow-hidden">
+              <div className="h-full w-2/3 bg-[#B45309] animate-pulse" />
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'chat' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -288,8 +384,13 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
                 ))
               )}
               {sending && (
-                <div className="text-xs font-mono text-[#76746E] animate-pulse">
-                  🤖 Verificando factura y validando reglas en esta sede...
+                <div className="bg-white border border-[#E2DFD7] px-3 py-2.5 max-w-[85%] space-y-1.5 animate-fade-in">
+                  <div className="text-xs font-mono text-[#161616] font-semibold">
+                    🤖 Consultando facturas de tu sede y preparando propuesta...
+                  </div>
+                  <div className="w-full h-1.5 bg-[#FAF8F5] overflow-hidden border border-[#E2DFD7]">
+                    <div className="h-full w-2/3 bg-[#D9381E] animate-pulse" />
+                  </div>
                 </div>
               )}
               <div ref={chatEndRef} />

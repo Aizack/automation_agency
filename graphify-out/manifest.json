@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796163146.619215,
-    "seen": 1796163283.634913,
-    "ast_hash": "8191a5e247b28dc2f30519492ceb70da",
+    "mtime": 1796163800.0859177,
+    "seen": 1796163910.4625738,
+    "ast_hash": "0c95cefd5eccfbbdf6d972e7767502cb",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -3738,9 +3738,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/components/ChangeRequestCard.tsx": {
-    "mtime": 1796161312.8606997,
-    "seen": 1796161417.4150093,
-    "ast_hash": "94f1e99687e81ef3ef8526e61ad9de6c",
+    "mtime": 1796163824.9782045,
+    "seen": 1796163910.4408479,
+    "ast_hash": "34b3faec7c7b155d038f0e7c36cb4c54",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts": {
@@ -3756,9 +3756,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/linkSoporteIA.tsx": {
-    "mtime": 1796163153.6193483,
-    "seen": 1796163283.6110227,
-    "ast_hash": "0e13b9209345f07a7b1b82112eeee545",
+    "mtime": 1796163831.7140906,
+    "seen": 1796163910.4411337,
+    "ast_hash": "cccd013a1505f8dac19b822d10ad1241",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/types/soporteIA.types.ts": {
@@ -3774,9 +3774,9 @@
     "semantic_hash": ""
   },
   "src/services/supportAiService.ts": {
-    "mtime": 1796163150.2330296,
-    "seen": 1796163283.6383355,
-    "ast_hash": "b6ac99bd0ee31057e9ecfd0972fa3560",
+    "mtime": 1796163798.4315808,
+    "seen": 1796163910.4665592,
+    "ast_hash": "365f40ac151968bda1c6381a45eafaa9",
     "semantic_hash": ""
   }
 }

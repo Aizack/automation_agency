@@ -1205,12 +1205,57 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
         },
       });
 
+      const approvalMsg =
+        `✅ Cambio aplicado en base de datos (aprobado por ${reviewer.userName}):\n` +
+        `• ${reqRow.summary}\n` +
+        `• Estado: Ejecutado atómicamente y registrado en bitácora de auditoría.` +
+        `${reviewNotes ? `\n• Nota: "${reviewNotes}"` : ''}\n\n` +
+        `Si tienes otra factura o novedad pendiente, dime y continuamos.`;
+
+      await SupportAiService.notifyChatThread(
+        clientId,
+        [reqRow.requested_by_id, reviewer.userId],
+        approvalMsg,
+        requestId
+      );
+
       return updReq.rows[0];
     } catch (err) {
       await dbClient.query('ROLLBACK');
       throw err;
     } finally {
       dbClient.release();
+    }
+  }
+
+  /**
+   * Publica una confirmación automática en el hilo de chat de Soporte IA para el solicitante y el aprobador.
+   */
+  static async notifyChatThread(
+    clientId: string,
+    targetUserIds: Array<string | null | undefined>,
+    content: string,
+    relatedRequestId?: string
+  ): Promise<void> {
+    try {
+      const uniqueIds = Array.from(
+        new Set(
+          targetUserIds
+            .map((id) => (id ? String(id).trim() : ''))
+            .filter((id) => id.length > 0)
+        )
+      );
+      if (uniqueIds.length === 0) return;
+
+      for (const uid of uniqueIds) {
+        await pool.query(
+          `INSERT INTO ai_support_messages (client_id, user_id, user_name, role, content, created_request_ids)
+           VALUES ($1, $2, 'Soporte IA', 'assistant', $3, $4::jsonb)`,
+          [clientId, uid, content, JSON.stringify(relatedRequestId ? [relatedRequestId] : [])]
+        );
+      }
+    } catch (err) {
+      console.warn('[SupportAI] No se pudo publicar notificación en hilo de chat:', err);
     }
   }
 }

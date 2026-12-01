@@ -15045,6 +15045,12 @@ Responde ÚNICAMENTE en formato JSON válido estricto sin bloques de markdown:
           description: `[Soporte IA Rechazado] ${row.summary} — Motivo rechazo: ${reviewNotes || 'N/A'}`,
           details: { request_id: requestId, reason: row.reason, review_notes: reviewNotes || null },
         });
+        await SupportAiService.notifyChatThread(
+          clientId,
+          [row.requested_by_id, actor.userId],
+          `❌ Solicitud rechazada por ${actor.userName}:\n• ${row.summary}${reviewNotes ? `\n• Motivo: "${reviewNotes}"` : ''}\n\nSi deseas ajustar los datos y volver a intentarlo, indícame aquí.`,
+          requestId
+        );
         return res.json({ success: true, request: row });
       }
 

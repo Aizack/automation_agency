@@ -211,16 +211,46 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
 
       {/* Resultado aplicado o decisión previa */}
       {request.status !== 'pending' && (
-        <div className="text-[11px] font-mono text-[#76746E] bg-[#FAF8F5] border border-[#E2DFD7] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            Revisado por <strong className="text-[#161616]">{request.reviewed_by_name || 'Admin'}</strong>
-            {request.review_notes ? ` — Nota: "${request.review_notes}"` : ''}
-          </span>
-          {request.applied_result?.created_invoice_number && (
-            <span className="text-[#137333] font-bold">
-              Creada #{request.applied_result.created_invoice_number}
+        request.status === 'approved' ? (
+          <div className="text-[11px] font-mono bg-[#ECFDF5] border border-[#137333]/40 text-[#137333] px-3 py-2.5 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold uppercase tracking-wider">✅ APLICADO EN PRODUCCIÓN</span>
+              {request.reviewed_at && (
+                <span className="text-[10px] text-[#047857]">
+                  {new Date(request.reviewed_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}
+                </span>
+              )}
+            </div>
+            <p className="text-[#161616]">
+              Aprobado por <strong>{request.reviewed_by_name || 'Admin'}</strong>
+              {request.applied_result?.new_payment_method ? ` • Nuevo método: ${String(request.applied_result.new_payment_method).toUpperCase()}` : ''}
+              {request.applied_result?.new_total != null ? ` • Nuevo total: ${fmtCOP(request.applied_result.new_total)}` : ''}
+              {request.applied_result?.new_issue_date ? ` • Nueva emisión: ${request.applied_result.new_issue_date}` : ''}
+              {request.applied_result?.annulled_invoice ? ` • Anulada #${request.applied_result.annulled_invoice}` : ''}
+              {request.applied_result?.created_invoice_number ? ` • Creada #${request.applied_result.created_invoice_number}` : ''}
+              {' • Registrado en auditoría'}
+              {request.review_notes ? ` — Nota: "${request.review_notes}"` : ''}
+            </p>
+          </div>
+        ) : (
+          <div className="text-[11px] font-mono text-[#76746E] bg-[#FAF8F5] border border-[#E2DFD7] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Revisado por <strong className="text-[#161616]">{request.reviewed_by_name || 'Admin'}</strong>
+              {request.review_notes ? ` — Nota: "${request.review_notes}"` : ''}
             </span>
-          )}
+          </div>
+        )
+      )}
+
+      {/* Barra de progreso en vivo al ejecutar aprobación/rechazo */}
+      {busy && (
+        <div className="bg-[#ECFDF5] border border-[#137333]/30 px-3 py-2 space-y-1.5 animate-fade-in">
+          <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#137333]">
+            <span>⏳ Aplicando cambios atómicos en base de datos y registrando auditoría...</span>
+          </div>
+          <div className="w-full h-1.5 bg-[#D1FAE5] overflow-hidden">
+            <div className="h-full w-2/3 bg-[#137333] animate-pulse" />
+          </div>
         </div>
       )}
 
@@ -231,9 +261,10 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
             <input
               type="text"
               value={notes}
+              disabled={busy}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Nota opcional de auditoría..."
-              className="flex-1 min-w-[180px] bg-[#FAF8F5] border border-[#E2DFD7] px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#161616]"
+              className="flex-1 min-w-[180px] bg-[#FAF8F5] border border-[#E2DFD7] px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#161616] disabled:opacity-50"
             />
             <div className="flex items-center gap-2">
               <button
@@ -250,7 +281,7 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
                 onClick={() => handleAction('approve')}
                 className="px-4 py-1.5 bg-[#137333] hover:bg-[#0f5c28] text-white text-[11px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50 border-0"
               >
-                {busy ? 'Aplicando...' : '✓ Aprobar y Aplicar'}
+                {busy ? '⏳ Aplicando en BD...' : '✓ Aprobar y Aplicar'}
               </button>
             </div>
           </div>
