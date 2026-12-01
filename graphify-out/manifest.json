@@ -2238,9 +2238,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/linkFacturacion.tsx": {
-    "mtime": 1795808799.635653,
-    "seen": 1795808924.313629,
-    "ast_hash": "b1ed92d21460bedc29fd8a0e05a4d326",
+    "mtime": 1796160956.5331142,
+    "seen": 1796161028.2669418,
+    "ast_hash": "ae68b8a7ff6926243107178f5123b38a",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/AnnulInvoiceModal.tsx": {
@@ -2250,9 +2250,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/CreateInvoiceModal.tsx": {
-    "mtime": 1795808792.0664728,
-    "seen": 1795808924.31378,
-    "ast_hash": "ee3d435bc1b40e4eb9de94b0766a5133",
+    "mtime": 1796160953.4100723,
+    "seen": 1796161028.2671542,
+    "ast_hash": "9d9013f46ffbfa09101ec3d8cf89829d",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/EmailPreviewModal.tsx": {
@@ -2394,15 +2394,15 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/modals/PaymentInstallmentModal.tsx": {
-    "mtime": 1794507534.318257,
-    "seen": 1794507719.2038925,
-    "ast_hash": "924b34e7e09fbe68f52d2822b81cecc2",
+    "mtime": 1796160934.4563231,
+    "seen": 1796161028.2613087,
+    "ast_hash": "d728f455f3077c1613d53665ddd5612f",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/types/cartera.types.ts": {
-    "mtime": 1794507498.2140393,
-    "seen": 1794507719.2038937,
-    "ast_hash": "92701ec4496f29114e4badc2a5592c90",
+    "mtime": 1796160933.0825772,
+    "seen": 1796161028.261311,
+    "ast_hash": "d2c75cb7a7c48467b99fa40b16b01d92",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/verticals/index.ts": {
@@ -2496,9 +2496,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/ProcessInstallmentPaymentModal.tsx": {
-    "mtime": 1794594940.1451132,
-    "seen": 1795715640.429188,
-    "ast_hash": "552506d3bec340f5d8a94b2768220758",
+    "mtime": 1796160958.2215276,
+    "seen": 1796161028.2528872,
+    "ast_hash": "9f9d7b63272a0f53d801e63b19860757",
     "semantic_hash": ""
   },
   "dashboard/src/components/SaaSErpInvoicePrintModal.tsx": {
@@ -3654,9 +3654,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cockpit/widgets/QuickPosCheckoutWidget.tsx": {
-    "mtime": 1795741089.8814633,
-    "seen": 1795741304.8887858,
-    "ast_hash": "6dc24351012e6c810e271eed93f16fee",
+    "mtime": 1796160959.6405694,
+    "seen": 1796161028.2635713,
+    "ast_hash": "80ccf6a009f8ba7cc67dcb547968b961",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/orquestadorCockpit.tsx": {

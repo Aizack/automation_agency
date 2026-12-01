@@ -149,6 +149,8 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
                                             <option value="transferencia">🏦 Transferencia Bancaria</option>
                                             <option value="tarjeta_debito">💳 Tarjeta de Débito</option>
                                             <option value="tarjeta_credito">💳 Tarjeta de Crédito</option>
+                                            <option value="sistecredito">🛍️ Sistecrédito</option>
+                                            <option value="addi">⚡ Addi</option>
                                         </select>
                                     </div>
                                 )}

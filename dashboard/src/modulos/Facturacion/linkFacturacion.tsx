@@ -185,7 +185,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
     const [quickCustError, setQuickCustError] = useState<string | null>(null);
 
     // Condiciones de pago
-    const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'credito'>('efectivo');
+    const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'credito' | 'sistecredito' | 'addi'>('efectivo');
     const [transferBank, setTransferBank] = useState('');
     const [transferBankSelect, setTransferBankSelect] = useState('');
     const [customTransferBank, setCustomTransferBank] = useState('');
@@ -201,7 +201,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         return d.toISOString().split('T')[0];
     });
     const [abono, setAbono] = useState('0');
-    const [abonoPaymentMethod, setAbonoPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito'>('efectivo');
+    const [abonoPaymentMethod, setAbonoPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi'>('efectivo');
     const [dueDate, setDueDate] = useState('');
 
     // Logística
@@ -1281,6 +1281,8 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                                                          inv.payment_method === 'transferencia' ? `Transf. (${inv.transfer_bank || 'Banco'})` :
                                                          inv.payment_method === 'tarjeta_credito' || inv.payment_method === 'tarjeta' ? 'Tarjeta Crédito' :
                                                          inv.payment_method === 'tarjeta_debito' ? 'Tarjeta Débito' :
+                                                         inv.payment_method === 'sistecredito' ? 'Sistecrédito' :
+                                                         inv.payment_method === 'addi' ? 'Addi' :
                                                          `Crédito (${inv.installments_count || 1} cuotas)`}
                                                     </span>
                                                 </p>

@@ -74,8 +74,8 @@ export interface CreateInvoiceModalProps {
     handleAddLensServiceItem: () => void;
 
     // Pago & Financiamiento
-    paymentMethod: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'credito';
-    setPaymentMethod: (pm: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'credito') => void;
+    paymentMethod: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'credito' | 'sistecredito' | 'addi';
+    setPaymentMethod: (pm: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'credito' | 'sistecredito' | 'addi') => void;
     transferBankSelect: string;
     setTransferBankSelect: (b: string) => void;
     setTransferBank: (b: string) => void;
@@ -86,8 +86,8 @@ export interface CreateInvoiceModalProps {
     bankAccounts: any[];
     abono: string;
     setAbono: (a: string) => void;
-    abonoPaymentMethod: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito';
-    setAbonoPaymentMethod: (pm: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito') => void;
+    abonoPaymentMethod: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi';
+    setAbonoPaymentMethod: (pm: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi') => void;
     installmentsCount: number | string;
     setInstallmentsCount: (c: number | string) => void;
     installmentFrequency: 'semanal' | 'quincenal' | 'mensual';
@@ -779,6 +779,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                 <option value="efectivo">💵 Efectivo (Contado)</option>
                                                 <option value="transferencia">📲 Transferencia Nequi / Bancolombia / Daviplata</option>
                                                 <option value="tarjeta_credito">💳 Tarjeta de Crédito / Débito (Datáfono)</option>
+                                                <option value="sistecredito">🛍️ Sistecrédito</option>
+                                                <option value="addi">⚡ Addi</option>
                                                 <option value="credito">📄 Crédito Directo (Pago a Cuotas)</option>
                                             </select>
                                         </div>
@@ -884,6 +886,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                             <option value="transferencia">🏦 Transferencia Bancaria</option>
                                                             <option value="tarjeta_debito">💳 Tarjeta de Débito</option>
                                                             <option value="tarjeta_credito">💳 Tarjeta de Crédito</option>
+                                                            <option value="sistecredito">🛍️ Sistecrédito</option>
+                                                            <option value="addi">⚡ Addi</option>
                                                         </select>
                                                     </div>
                                                 )}

@@ -43,7 +43,7 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
 
   const [actionType, setActionType] = useState<'pay' | 'accumulate' | 'refinance'>('pay');
   const [payAmount, setPayAmount] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito'>('efectivo');
+  const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito' | 'sistecredito' | 'addi'>('efectivo');
   const [submitting, setSubmitting] = useState(false);
   const [transactionSuccess, setTransactionSuccess] = useState(false);
 
@@ -308,6 +308,8 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
                       <option value="transferencia">🏦 Transferencia Bancaria</option>
                       <option value="tarjeta_debito">💳 Tarjeta de Débito</option>
                       <option value="tarjeta_credito">💳 Tarjeta de Crédito</option>
+                      <option value="sistecredito">🛍️ Sistecrédito</option>
+                      <option value="addi">⚡ Addi</option>
                     </select>
                     {paymentMethod === 'efectivo' && (
                       <span className="text-[10px] text-[#137333] font-mono block pt-0.5">

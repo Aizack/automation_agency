@@ -39029,7 +39029,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/Facturacion/linkFacturacion.tsx",
-      "source_location": "L1293",
+      "source_location": "L1295",
       "weight": 1.0
     },
     {
@@ -39041,7 +39041,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/Facturacion/linkFacturacion.tsx",
-      "source_location": "L1296",
+      "source_location": "L1298",
       "weight": 1.0
     },
     {
@@ -39317,7 +39317,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/Facturacion/modals/CreateInvoiceModal.tsx",
-      "source_location": "L910",
+      "source_location": "L914",
       "weight": 1.0
     },
     {
@@ -98282,5 +98282,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "b60581e1c0d0d31b5468913913f9f5b2fe94ce0e"
+  "built_at_commit": "00bba73a78471b17904fb5e4d2581ead7c32c734"
 }

@@ -33,7 +33,7 @@ export interface CarteraInstallment {
 
 export type PaymentActionType = 'pay' | 'refinance' | 'accumulate';
 
-export type CarteraPaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito';
+export type CarteraPaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito' | 'sistecredito' | 'addi';
 
 export type CarteraTab = 'pendientes' | 'liquidadas';
 

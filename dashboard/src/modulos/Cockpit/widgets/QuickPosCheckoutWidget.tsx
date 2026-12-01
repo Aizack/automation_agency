@@ -37,7 +37,7 @@ export const QuickPosCheckoutWidget: React.FC<QuickPosCheckoutWidgetProps> = ({
   const [customerName, setCustomerName] = useState('Consumidor Final');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerDoc, setCustomerDoc] = useState('222222222222');
-  const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito'>('efectivo');
+  const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito' | 'sistecredito' | 'addi'>('efectivo');
   const [deliveryMethod, setDeliveryMethod] = useState<'local' | 'domicilio'>('local');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryFee, setDeliveryFee] = useState(0);
@@ -235,6 +235,8 @@ export const QuickPosCheckoutWidget: React.FC<QuickPosCheckoutWidgetProps> = ({
           <option value="transferencia">📲 Transferencia / Nequi</option>
           <option value="tarjeta_debito">💳 Tarjeta Débito</option>
           <option value="tarjeta_credito">💳 Tarjeta Crédito</option>
+          <option value="sistecredito">🛍️ Sistecrédito</option>
+          <option value="addi">⚡ Addi</option>
         </select>
 
         <select
