@@ -1284,6 +1284,7 @@ export const initDatabase = async () => {
             );
             ALTER TABLE system_audit_logs ADD COLUMN IF NOT EXISTS entity_type VARCHAR(50);
             ALTER TABLE system_audit_logs ADD COLUMN IF NOT EXISTS entity_id VARCHAR(100);
+            ALTER TABLE system_audit_logs DROP CONSTRAINT IF EXISTS system_audit_logs_user_id_fkey;
             CREATE INDEX IF NOT EXISTS idx_audit_logs_client ON system_audit_logs(client_id, created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON system_audit_logs(user_id);
             CREATE INDEX IF NOT EXISTS idx_audit_logs_module ON system_audit_logs(module);

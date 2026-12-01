@@ -17,6 +17,8 @@ export interface AuditLogOptions {
   userAgent?: string | null;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Registra una acción en la bitácora unificada de auditoría (system_audit_logs).
  */
@@ -38,13 +40,15 @@ export const logAudit = async (options: AuditLogOptions): Promise<void> => {
       userAgent = null,
     } = options;
 
+    const safeUserId = typeof userId === 'string' && UUID_REGEX.test(userId.trim()) ? userId.trim() : null;
+
     await pool.query(
       `INSERT INTO system_audit_logs 
         (client_id, user_id, user_name, user_email, user_role, action, module, entity_type, entity_id, description, details, ip_address, user_agent)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         clientId,
-        userId,
+        safeUserId,
         userName,
         userEmail,
         userRole,
@@ -79,7 +83,8 @@ export const logReqAudit = async (
   entityId?: string | null
 ): Promise<void> => {
   const user = req.user;
-  const ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress || null;
+  const rawIp = (req.headers['x-real-ip'] as string) || (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress || null;
+  const ipAddress = rawIp ? rawIp.trim().slice(0, 45) : null;
   const userAgent = req.headers['user-agent'] || null;
 
   await logAudit({

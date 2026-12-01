@@ -21,7 +21,7 @@ export const createRateLimiter = (options: { windowMs: number; max: number; mess
     }, 120000);
 
     return (req: Request, res: Response, next: NextFunction) => {
-        const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown_ip';
+        const ip = (req.headers['x-real-ip'] as string)?.trim() || (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown_ip';
         const now = Date.now();
 
         if (!store[ip] || store[ip].resetTime < now) {

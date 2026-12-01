@@ -132,6 +132,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(express.json());
 
 import { authRateLimiter, seedRateLimiter, generalApiLimiter } from './middlewares/rateLimiter';
@@ -11362,8 +11363,9 @@ app.post('/api/admin/alerts/:alertId/reopen', authenticateToken as any, requireR
 app.use(errorHandler);
 
 // Inicializar servidor de API
-export const server = app.listen(PORT, () => {
-  console.log(`🚀 [Servidor API] Servidor Express activo en el puerto ${PORT}`);
+const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
+export const server = app.listen(Number(PORT), BIND_HOST, () => {
+  console.log(`🚀 [Servidor API] Servidor Express activo en http://${BIND_HOST}:${PORT}`);
   console.log(`📊 Endpoints CRUD de Clientes disponibles en: http://localhost:${PORT}/api/clients`);
   console.log(`📈 Estadísticas de Métricas y Costos en: http://localhost:${PORT}/api/metrics`);
 
