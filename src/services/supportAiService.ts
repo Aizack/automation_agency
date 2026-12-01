@@ -19,6 +19,15 @@ export interface ChatTurnResult {
 
 const VALID_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_YMD_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const ALLOWED_PAYMENT_METHODS = [
+  'efectivo',
+  'transferencia',
+  'tarjeta_credito',
+  'tarjeta_debito',
+  'sistecredito',
+  'addi',
+  'credito',
+] as const;
 
 function isUuid(val: any): boolean {
   return typeof val === 'string' && VALID_UUID_REGEX.test(val);
@@ -61,16 +70,26 @@ export class SupportAiService {
 
   private static async toolGetInvoiceByNumber(clientId: string, invoiceNumber: string) {
     const cleanNum = normalizeInvoiceNumber(invoiceNumber);
+    const isBareDigits = /^\d+$/.test(cleanNum);
     const invRes = await pool.query(
-      `SELECT id, invoice_number, customer_name, customer_document_number, customer_phone, customer_email,
-              total_amount, status, payment_method, cufe, electronic_status,
-              seller_employee_id, seller_name, delivery_method, delivery_fee,
-              TO_CHAR(created_at, 'YYYY-MM-DD') AS issue_date,
-              TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
-       FROM invoices
-       WHERE client_id = $1 AND UPPER(REPLACE(invoice_number, '#', '')) = $2
-       LIMIT 1`,
-      [clientId, cleanNum]
+      isBareDigits
+        ? `SELECT id, invoice_number, customer_name, customer_document_number, customer_phone, customer_email,
+                  total_amount, status, payment_method, transfer_bank, cufe, electronic_status,
+                  seller_employee_id, seller_name, delivery_method, delivery_fee,
+                  TO_CHAR(created_at, 'YYYY-MM-DD') AS issue_date,
+                  TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
+           FROM invoices
+           WHERE client_id = $1 AND UPPER(REPLACE(invoice_number, '#', '')) IN ($2, $3)
+           LIMIT 1`
+        : `SELECT id, invoice_number, customer_name, customer_document_number, customer_phone, customer_email,
+                  total_amount, status, payment_method, transfer_bank, cufe, electronic_status,
+                  seller_employee_id, seller_name, delivery_method, delivery_fee,
+                  TO_CHAR(created_at, 'YYYY-MM-DD') AS issue_date,
+                  TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
+           FROM invoices
+           WHERE client_id = $1 AND UPPER(REPLACE(invoice_number, '#', '')) = $2
+           LIMIT 1`,
+      isBareDigits ? [clientId, cleanNum, `FV-${cleanNum}`] : [clientId, cleanNum]
     );
     if (invRes.rows.length === 0) {
       return { found: false, error: `No se encontró la factura ${cleanNum} en esta sede.` };
@@ -84,7 +103,7 @@ export class SupportAiService {
       ),
       pool.query(
         `SELECT id, installment_number, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date,
-                amount, paid_amount, status, TO_CHAR(paid_at, 'YYYY-MM-DD') AS paid_at
+                amount, paid_amount, status, payment_method, TO_CHAR(paid_at, 'YYYY-MM-DD') AS paid_at
          FROM invoice_installments WHERE invoice_id = $1 ORDER BY installment_number ASC`,
         [inv.id]
       ),
@@ -173,7 +192,7 @@ export class SupportAiService {
   private static async insertChangeRequest(
     ctx: SupportUserContext,
     params: {
-      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice';
+      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice' | 'update_payment_method';
       entityId: string;
       invoiceNumber: string;
       customerName: string;
@@ -436,6 +455,125 @@ export class SupportAiService {
     return { ok: true, request: reqRow };
   }
 
+  private static async toolProposePaymentMethodFix(
+    ctx: SupportUserContext,
+    args: {
+      invoice_number: string;
+      new_payment_method: string;
+      installment_number?: number | null;
+      transfer_bank?: string | null;
+      reason: string;
+    }
+  ) {
+    const newMethod = String(args.new_payment_method || '').trim().toLowerCase();
+    if (!(ALLOWED_PAYMENT_METHODS as readonly string[]).includes(newMethod)) {
+      return {
+        ok: false,
+        error: `Método de pago '${args.new_payment_method}' no válido. Permitidos: ${ALLOWED_PAYMENT_METHODS.join(', ')}.`,
+      };
+    }
+
+    const lookup = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+    if (!lookup.found || !lookup.invoice) return { ok: false, error: lookup.error };
+    const inv = lookup.invoice;
+
+    if (inv.has_dian_cufe) {
+      return {
+        ok: false,
+        error: `BLOQUEO DIAN: La factura ${inv.invoice_number} ya tiene CUFE electrónico (${inv.cufe}). No puede modificarse directo.`,
+      };
+    }
+    if (inv.status === 'annulled') {
+      return { ok: false, error: `La factura ${inv.invoice_number} ya está anulada.` };
+    }
+
+    const hasInstNum =
+      args.installment_number !== undefined &&
+      args.installment_number !== null &&
+      Number.isInteger(Number(args.installment_number)) &&
+      Number(args.installment_number) >= 0;
+
+    const cleanBank = args.transfer_bank ? String(args.transfer_bank).trim() : null;
+
+    if (hasInstNum) {
+      const targetNum = Number(args.installment_number);
+      const inst = (lookup.installments || []).find((it: any) => Number(it.installment_number) === targetNum);
+      if (!inst) {
+        return {
+          ok: false,
+          error: `No se encontró la cuota/abono #${targetNum} en la factura ${inv.invoice_number}.`,
+        };
+      }
+      const prevMethod = String(inst.payment_method || inv.payment_method || 'efectivo').toLowerCase();
+      const riskFlags: string[] = [];
+      if (['efectivo', 'contado'].includes(prevMethod) && !['efectivo', 'contado'].includes(newMethod)) {
+        riskFlags.push('REDUCE_CASH_AMOUNT');
+      }
+
+      const reqRow = await this.insertChangeRequest(ctx, {
+        actionType: 'update_payment_method',
+        entityId: inv.id,
+        invoiceNumber: inv.invoice_number,
+        customerName: inv.customer_name || 'Cliente',
+        summary: `Cambiar método de pago abono/cuota #${targetNum} en ${inv.invoice_number} (${inv.customer_name || 'Cliente'}): ${prevMethod} → ${newMethod}`,
+        reason: String(args.reason || 'Corrección de método de pago de abono/cuota').trim(),
+        beforeSnapshot: {
+          invoice_number: inv.invoice_number,
+          customer_name: inv.customer_name,
+          target: 'installment',
+          installment_id: inst.id,
+          installment_number: targetNum,
+          amount: inst.amount,
+          paid_amount: inst.paid_amount,
+          payment_method: prevMethod,
+          paid_at: inst.paid_at,
+        },
+        proposedChanges: {
+          target: 'installment',
+          installment_id: inst.id,
+          installment_number: targetNum,
+          payment_method: newMethod,
+          transfer_bank: cleanBank,
+        },
+        riskFlags,
+      });
+
+      return { ok: true, request: reqRow };
+    }
+
+    const prevMethod = String(inv.payment_method || 'efectivo').toLowerCase();
+    const riskFlags: string[] = [];
+    if (['efectivo', 'contado'].includes(prevMethod) && !['efectivo', 'contado'].includes(newMethod)) {
+      riskFlags.push('REDUCE_CASH_AMOUNT');
+    }
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'update_payment_method',
+      entityId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      customerName: inv.customer_name || 'Cliente',
+      summary: `Cambiar método de pago factura ${inv.invoice_number} (${inv.customer_name || 'Cliente'}): ${prevMethod} → ${newMethod}`,
+      reason: String(args.reason || 'Corrección de método de pago').trim(),
+      beforeSnapshot: {
+        invoice_number: inv.invoice_number,
+        customer_name: inv.customer_name,
+        target: 'invoice',
+        total_amount: inv.total_amount,
+        payment_method: prevMethod,
+        issue_date: inv.issue_date,
+        status: inv.status,
+      },
+      proposedChanges: {
+        target: 'invoice',
+        payment_method: newMethod,
+        transfer_bank: cleanBank,
+      },
+      riskFlags,
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
   // ── Flujo principal de chat con Gemini Function Calling ──
 
   static async handleChat(
@@ -598,6 +736,28 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
           ],
         },
       },
+      {
+        name: 'propose_update_payment_method',
+        description:
+          'Crea una solicitud de aprobación para corregir el método de pago de una factura o de un abono/cuota específico (efectivo, transferencia, tarjeta_credito, tarjeta_debito, sistecredito, addi, credito).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de la factura (ej: FV-1821)' },
+            new_payment_method: {
+              type: 'STRING',
+              description: 'Nuevo método: efectivo, transferencia, tarjeta_credito, tarjeta_debito, sistecredito, addi o credito',
+            },
+            installment_number: {
+              type: 'NUMBER',
+              description: 'Número de cuota/abono (0 = abono inicial, 1 = cuota 1, etc.) si el cambio es sobre un abono específico; omitir si aplica a toda la factura',
+            },
+            transfer_bank: { type: 'STRING', description: 'Banco o entidad si aplica (opcional, ej: Bancolombia, Nequi)' },
+            reason: { type: 'STRING', description: 'Motivo de la corrección' },
+          },
+          required: ['invoice_number', 'new_payment_method', 'reason'],
+        },
+      },
     ];
 
     const createdRequests: any[] = [];
@@ -652,6 +812,9 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
                 if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
               } else if (call.name === 'propose_invoice_split') {
                 toolOutput = await this.toolProposeSplitInvoice(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else if (call.name === 'propose_update_payment_method') {
+                toolOutput = await this.toolProposePaymentMethodFix(ctx, args as any);
                 if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
               } else {
                 toolOutput = { ok: false, error: `Herramienta no autorizada: ${call.name}` };
@@ -742,7 +905,10 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
         if (!Number.isFinite(newTotal) || newTotal <= 0) throw new Error('Monto propuesto inválido.');
 
         await dbClient.query(
-          `UPDATE invoices SET total_amount = $1, updated_at = NOW() WHERE id = $2 AND client_id = $3`,
+          `UPDATE invoices
+           SET total_amount = $1,
+               updated_at = CASE WHEN status = 'paid' THEN updated_at ELSE NOW() END
+           WHERE id = $2 AND client_id = $3`,
           [newTotal, inv.id, clientId]
         );
 
@@ -774,7 +940,7 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
           `UPDATE invoices
            SET created_at = $1::timestamp,
                due_date = COALESCE($2::timestamp, due_date),
-               updated_at = NOW()
+               updated_at = CASE WHEN status = 'paid' THEN NULL ELSE NOW() END
            WHERE id = $3 AND client_id = $4`,
           [`${newIssue}T12:00:00`, newDue, inv.id, clientId]
         );
@@ -942,6 +1108,40 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
           created_invoice_amount: secondAmt,
           created_invoice_date: secondDate,
         };
+      } else if (reqRow.action_type === 'update_payment_method') {
+        if (inv.status === 'annulled') throw new Error('No se puede editar el método de pago de una factura anulada.');
+        const newMethod = String(changes.payment_method || '').trim().toLowerCase();
+        if (!(ALLOWED_PAYMENT_METHODS as readonly string[]).includes(newMethod)) {
+          throw new Error(`Método de pago inválido: ${newMethod}`);
+        }
+        const cleanBank = changes.transfer_bank ? String(changes.transfer_bank).trim() : null;
+
+        if (changes.target === 'installment' && isUuid(changes.installment_id)) {
+          await dbClient.query(
+            `UPDATE invoice_installments SET payment_method = $1 WHERE id = $2 AND invoice_id = $3`,
+            [newMethod, changes.installment_id, inv.id]
+          );
+          appliedResult = {
+            updated_invoice: inv.invoice_number,
+            target: 'installment',
+            installment_number: changes.installment_number,
+            new_payment_method: newMethod,
+          };
+        } else {
+          await dbClient.query(
+            `UPDATE invoices
+             SET payment_method = $1,
+                 transfer_bank = COALESCE($2, transfer_bank)
+             WHERE id = $3 AND client_id = $4`,
+            [newMethod, cleanBank, inv.id, clientId]
+          );
+          appliedResult = {
+            updated_invoice: inv.invoice_number,
+            target: 'invoice',
+            new_payment_method: newMethod,
+            transfer_bank: cleanBank,
+          };
+        }
       } else {
         throw new Error(`Acción no soportada: ${reqRow.action_type}`);
       }

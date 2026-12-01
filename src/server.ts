@@ -9926,26 +9926,38 @@ app.post('/api/clients/:clientId/ai-agent/chat', authenticateToken as any, autho
     const ai = new GoogleGenAI({ apiKey });
 
     // Consultar información básica de la sede / negocio
-    const clientRes = await pool.query(`SELECT name, system_type, address, phone FROM clients WHERE id = $1`, [clientId]);
+    const clientRes = await pool.query(`SELECT name, business_category, address, phone FROM clients WHERE id = $1`, [clientId]);
     const clientData = clientRes.rows[0] || {};
 
     const systemPrompt = `Eres Frant IA, el asistente inteligente oficial de Frant ERP para la empresa "${clientData.name || 'Óptica'}". 
 Tu objetivo es ayudar al usuario (administrador o empleado) a gestionar el inventario, ventas, clientes, facturación y operaciones diarias.
 Responde de forma clara, amable, concisa y en español. Si el usuario te saluda o pregunta qué puedes hacer, preséntate brevemente como Frant IA.`;
 
-    const aiResult: any = await ai.models.generateContent({
-      model: "gemini-3.7-flash",
-      contents: [
-        {
-          parts: [
-            { text: systemPrompt },
-            { text: `Consulta del usuario: ${prompt}` }
+    const candidateModels = [process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-2.5-flash'];
+    let responseText = '';
+    for (const modelName of candidateModels) {
+      try {
+        const aiResult: any = await ai.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              parts: [
+                { text: systemPrompt },
+                { text: `Consulta del usuario: ${prompt}` }
+              ]
+            }
           ]
+        });
+        responseText = (aiResult.text || "").trim();
+        if (responseText) break;
+      } catch (modelErr: any) {
+        console.warn(`[AI Agent Chat API] Falló modelo '${modelName}':`, modelErr?.message || modelErr);
+        if (modelName === candidateModels[candidateModels.length - 1]) {
+          throw modelErr;
         }
-      ]
-    });
+      }
+    }
 
-    const responseText = (aiResult.text || "").trim();
     res.json({ success: true, response: responseText, answer: responseText });
   } catch (err: any) {
     console.error("[AI Agent Chat API] Error:", err);

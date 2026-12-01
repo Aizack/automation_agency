@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796144503.113388,
-    "seen": 1796144713.3876963,
-    "ast_hash": "c3c15d865ae140be771a4f25e747659a",
+    "mtime": 1796161224.9238162,
+    "seen": 1796161417.4386766,
+    "ast_hash": "3fe90a53a443b0c6a5eb33881891bf66",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -3528,9 +3528,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Empleados/linkPerfilEmpleado.tsx": {
-    "mtime": 1795716621.7513232,
-    "seen": 1795717503.528428,
-    "ast_hash": "03439dc1d23eda5033e86b08881e2a92",
+    "mtime": 1796161332.4408631,
+    "seen": 1796161417.4085934,
+    "ast_hash": "a829f0cb7e623bf5ea114d370e024c39",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Empleados/types/empleados.types.ts": {
@@ -3738,9 +3738,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/components/ChangeRequestCard.tsx": {
-    "mtime": 1796141442.9058275,
-    "seen": 1796141653.8639784,
-    "ast_hash": "4fbd21d3c3397028627bd1180b834483",
+    "mtime": 1796161312.8606997,
+    "seen": 1796161417.4150093,
+    "ast_hash": "94f1e99687e81ef3ef8526e61ad9de6c",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts": {
@@ -3756,15 +3756,15 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/linkSoporteIA.tsx": {
-    "mtime": 1796141444.675181,
-    "seen": 1796141653.8639853,
-    "ast_hash": "a77fe52622aa43af3060a1726d50f34b",
+    "mtime": 1796161292.898733,
+    "seen": 1796161417.4153075,
+    "ast_hash": "046e02e8c69501f99a273522275aaf76",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/types/soporteIA.types.ts": {
-    "mtime": 1796141396.4140441,
-    "seen": 1796141653.8639872,
-    "ast_hash": "3d1332cc0bde14a2351afaf11b78890f",
+    "mtime": 1796161289.8259273,
+    "seen": 1796161417.4153097,
+    "ast_hash": "2538b30c57a1a5b52d6313405ad25e53",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/orquestadorSoporteIA.tsx": {
@@ -3774,9 +3774,9 @@
     "semantic_hash": ""
   },
   "src/services/supportAiService.ts": {
-    "mtime": 1796141333.7943647,
-    "seen": 1796141653.88789,
-    "ast_hash": "6a87aa7bb86b69f92e96879cca88e514",
+    "mtime": 1796161288.1887043,
+    "seen": 1796161417.4423602,
+    "ast_hash": "2388d854c2523aa4c9f2d1a1d4ef81d8",
     "semantic_hash": ""
   }
 }

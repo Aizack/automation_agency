@@ -14,6 +14,7 @@ const QUICK_PROMPTS = [
   'Necesito cambiar la fecha de emisión de una factura',
   'Creo que hay una factura duplicada y quiero anularla',
   'Dividir una factura en dos fechas/montos distintos',
+  'Corregir el método de pago de una factura o abono',
 ];
 
 export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({

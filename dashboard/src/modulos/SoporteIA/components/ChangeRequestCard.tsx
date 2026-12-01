@@ -12,6 +12,7 @@ const ACTION_META: Record<string, { label: string; cls: string }> = {
   update_invoice_date: { label: 'CAMBIO FECHA', cls: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#60A5FA]/40' },
   annul_invoice: { label: 'ANULACIÓN', cls: 'bg-[#FEF2F0] text-[#D9381E] border-[#D9381E]/40' },
   split_invoice: { label: 'DIVIDIR FACTURA', cls: 'bg-[#F5F3FF] text-[#7C3AED] border-[#A78BFA]/40' },
+  update_payment_method: { label: 'MÉTODO DE PAGO', cls: 'bg-[#ECFDF5] text-[#047857] border-[#10B981]/40' },
 };
 
 const RISK_LABELS: Record<string, { text: string; cls: string }> = {
@@ -141,9 +142,24 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-xs bg-[#FAF8F5] border border-[#E2DFD7] p-3">
         <div>
           <span className="text-[10px] font-bold uppercase text-[#76746E] block mb-1">ANTES (ACTUAL EN BD)</span>
+          {before.target === 'installment' && before.installment_number != null && (
+            <p className="text-[#161616]">
+              Objetivo: <strong>Abono / Cuota #{before.installment_number}</strong>
+            </p>
+          )}
+          {before.payment_method && (
+            <p className="text-[#161616]">
+              Método Pago: <strong className="uppercase">{before.payment_method}</strong>
+            </p>
+          )}
           {before.total_amount != null && (
             <p className="text-[#161616]">
               Monto: <strong>{fmtCOP(before.total_amount)}</strong>
+            </p>
+          )}
+          {before.paid_amount != null && before.target === 'installment' && (
+            <p className="text-[#76746E]">
+              Abonado: {fmtCOP(before.paid_amount)}
             </p>
           )}
           {before.issue_date && (
@@ -161,6 +177,12 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
 
         <div className="sm:border-l sm:border-[#E2DFD7] sm:pl-3">
           <span className="text-[10px] font-bold uppercase text-[#D9381E] block mb-1">DESPUÉS (PROPUESTA IA)</span>
+          {proposed.payment_method && (
+            <p className="text-[#137333] font-bold">
+              Nuevo Método: <span className="uppercase">{proposed.payment_method}</span>
+              {proposed.transfer_bank ? ` (${proposed.transfer_bank})` : ''}
+            </p>
+          )}
           {proposed.total_amount != null && (
             <p className="text-[#137333] font-bold">Nuevo Monto: {fmtCOP(proposed.total_amount)}</p>
           )}

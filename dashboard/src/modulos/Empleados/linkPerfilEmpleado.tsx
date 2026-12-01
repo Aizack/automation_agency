@@ -3,6 +3,7 @@ import { SaaSErpDomicilios } from '../../components/SaaSErpDomicilios';
 import { RestaurantKdsDisplay } from '../../components/RestaurantKdsDisplay';
 import { RestaurantWaiterPortal } from '../../components/RestaurantWaiterPortal';
 import { RawMaterialsInventory } from '../../components/RawMaterialsInventory';
+import { LinkSoporteIA } from '../SoporteIA';
 import type { EmployeeTask as Task, EmployeeDocRequest as DocRequest, EmployeeProfileModuleProps } from './types/empleados.types';
 export const LinkPerfilEmpleado: React.FC<EmployeeProfileModuleProps> = ({
     clientId: rawClientId,
@@ -83,11 +84,6 @@ export const LinkPerfilEmpleado: React.FC<EmployeeProfileModuleProps> = ({
     const [endDate, setEndDate] = useState('');
     const [reason, setReason] = useState('');
     const [docSubmitting, setDocSubmitting] = useState(false);
-
-    // Chat Assistant State
-    const [chatMessages, setChatMessages] = useState<any[]>([]);
-    const [chatInput, setChatInput] = useState('');
-    const [chatLoading, setChatLoading] = useState(false);
 
     // Initial Fetch
     useEffect(() => {
@@ -465,38 +461,6 @@ export const LinkPerfilEmpleado: React.FC<EmployeeProfileModuleProps> = ({
             }
         } catch (err) {
             alert('Error al solicitar anticipo.');
-        }
-    };
-
-    const handleSendChatMessage = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!chatInput.trim()) return;
-
-        const userMsg = { role: 'user', content: chatInput.trim(), timestamp: new Date().toLocaleTimeString() };
-        setChatMessages(prev => [...prev, userMsg]);
-        const prompt = chatInput.trim();
-        setChatInput('');
-        setChatLoading(true);
-
-        try {
-            const res = await fetch(`/api/clients/${clientId}/ai-agent/chat`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${employeeToken}`
-                },
-                body: JSON.stringify({ prompt, employeeId })
-            });
-            const json = await res.json();
-            if (json.success) {
-                setChatMessages(prev => [...prev, { role: 'assistant', content: json.response || json.answer, timestamp: new Date().toLocaleTimeString() }]);
-            } else {
-                setChatMessages(prev => [...prev, { role: 'assistant', content: 'Lo siento, no pude procesar la consulta en este momento.', timestamp: new Date().toLocaleTimeString() }]);
-            }
-        } catch (err) {
-            setChatMessages(prev => [...prev, { role: 'assistant', content: 'Error de conexión con el asistente IA.', timestamp: new Date().toLocaleTimeString() }]);
-        } finally {
-            setChatLoading(false);
         }
     };
 
@@ -1039,47 +1003,10 @@ export const LinkPerfilEmpleado: React.FC<EmployeeProfileModuleProps> = ({
                 </div>
             )}
 
-            {/* TAB 5: ASISTENTE FRANT IA */}
+            {/* TAB 5: ASISTENTE FRANT IA UNIFICADO (SOPORTE IA NIVEL 3) */}
             {activeTab === 'chat' && (
-                <div className="bg-white border border-[#E2DFD7] p-6 shadow-sm flex flex-col h-[500px]">
-                    <h3 className="font-serif text-lg font-semibold text-[#161616] border-b border-[#E2DFD7] pb-3 mb-4 flex items-center gap-2">
-                        <span className="material-symbols-outlined text-[#D9381E]">smart_toy</span>
-                        Frant • Asistente IA
-                    </h3>
-
-                    <div className="flex-1 overflow-y-auto custom-scrollbar p-3 bg-[#FAF8F5] border border-[#E2DFD7] flex flex-col gap-3 mb-4">
-                        {chatMessages.length === 0 && (
-                            <p className="text-xs text-[#6B6862] italic text-center my-auto">
-                                Hola {employeeName}, puedes preguntarme dudas sobre el inventario, políticas de tienda, procedimientos o tareas asignadas.
-                            </p>
-                        )}
-                        {chatMessages.map((m, idx) => (
-                            <div key={idx} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-                                <div className={`p-3 max-w-[80%] text-xs ${m.role === 'user' ? 'bg-[#161616] text-white' : 'bg-white border border-[#E2DFD7] text-[#161616]'}`}>
-                                    {m.content}
-                                </div>
-                                <span className="text-[9px] text-[#6B6862] mt-0.5">{m.timestamp}</span>
-                            </div>
-                        ))}
-                    </div>
-
-                    <form onSubmit={handleSendChatMessage} className="flex gap-2">
-                        <input
-                            type="text"
-                            value={chatInput}
-                            onChange={(e) => setChatInput(e.target.value)}
-                            placeholder="Escribe tu consulta aquí..."
-                            className="flex-1 bg-white border border-[#E2DFD7] p-3 text-xs outline-none focus:border-[#161616] font-sans"
-                            disabled={chatLoading}
-                        />
-                        <button
-                            type="submit"
-                            disabled={chatLoading || !chatInput.trim()}
-                            className="bg-[#161616] hover:bg-[#333] text-white px-5 py-3 text-xs font-bold uppercase tracking-wider transition cursor-pointer rounded-none disabled:opacity-50"
-                        >
-                            Enviar
-                        </button>
-                    </form>
+                <div className="bg-white border border-[#E2DFD7] p-4 md:p-6 shadow-sm animate-fade-in">
+                    <LinkSoporteIA clientId={clientId} />
                 </div>
             )}
 
