@@ -1,0 +1,999 @@
+import { GoogleGenAI } from '@google/genai';
+import { pool } from '../database/postgres';
+import { GuardrailsService } from './guardrailsService';
+import { logAudit } from './auditService';
+
+export interface SupportUserContext {
+  clientId: string;
+  userId: string;
+  userName: string;
+  userRole: string;
+  clientName?: string;
+}
+
+export interface ChatTurnResult {
+  reply: string;
+  createdRequests: any[];
+  blocked?: boolean;
+}
+
+const VALID_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE_YMD_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function isUuid(val: any): boolean {
+  return typeof val === 'string' && VALID_UUID_REGEX.test(val);
+}
+
+function normalizeInvoiceNumber(raw: string): string {
+  const s = String(raw || '').trim().toUpperCase();
+  if (!s) return '';
+  return s.replace(/^#/, '').trim();
+}
+
+function formatDateYmd(val: any): string | null {
+  if (!val) return null;
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function isSameYearMonth(a: string | null, b: string | null): boolean {
+  if (!a || !b) return true;
+  return a.slice(0, 7) === b.slice(0, 7);
+}
+
+/**
+ * Servicio aislado para el Agente de Soporte Operativo In-App.
+ * Regla de oro (OWASP LLM06): la IA NUNCA ejecuta SQL directo ni modifica `invoices`;
+ * únicamente lee por herramientas whitelist y crea solicitudes estructuradas en `ai_change_requests`
+ * que solo se ejecutan de forma determinística tras aprobación de Admin/Gerente.
+ */
+export class SupportAiService {
+  private static getAIClient(): GoogleGenAI {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'API_KEY_MISSING') {
+      throw new Error('GEMINI_API_KEY no configurada en el servidor.');
+    }
+    return new GoogleGenAI({ apiKey });
+  }
+
+  // ── Herramientas de SOLO LECTURA (siempre filtradas por clientId de sesión) ──
+
+  private static async toolGetInvoiceByNumber(clientId: string, invoiceNumber: string) {
+    const cleanNum = normalizeInvoiceNumber(invoiceNumber);
+    const invRes = await pool.query(
+      `SELECT id, invoice_number, customer_name, customer_document_number, customer_phone, customer_email,
+              total_amount, status, payment_method, cufe, electronic_status,
+              seller_employee_id, seller_name, delivery_method, delivery_fee,
+              TO_CHAR(created_at, 'YYYY-MM-DD') AS issue_date,
+              TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
+       FROM invoices
+       WHERE client_id = $1 AND UPPER(REPLACE(invoice_number, '#', '')) = $2
+       LIMIT 1`,
+      [clientId, cleanNum]
+    );
+    if (invRes.rows.length === 0) {
+      return { found: false, error: `No se encontró la factura ${cleanNum} en esta sede.` };
+    }
+    const inv = invRes.rows[0];
+    const [itemsRes, instRes] = await Promise.all([
+      pool.query(
+        `SELECT id, product_id, variant_id, quantity, price, product_name, product_type
+         FROM invoice_items WHERE invoice_id = $1`,
+        [inv.id]
+      ),
+      pool.query(
+        `SELECT id, installment_number, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date,
+                amount, paid_amount, status, TO_CHAR(paid_at, 'YYYY-MM-DD') AS paid_at
+         FROM invoice_installments WHERE invoice_id = $1 ORDER BY installment_number ASC`,
+        [inv.id]
+      ),
+    ]);
+
+    return {
+      found: true,
+      invoice: {
+        ...inv,
+        total_amount: Number(inv.total_amount || 0),
+        delivery_fee: Number(inv.delivery_fee || 0),
+        has_dian_cufe: Boolean(inv.cufe && String(inv.cufe).trim().length > 0),
+      },
+      items: itemsRes.rows.map((it: any) => ({
+        ...it,
+        price: Number(it.price || 0),
+        quantity: Number(it.quantity || 1),
+      })),
+      installments: instRes.rows.map((i: any) => ({
+        ...i,
+        amount: Number(i.amount || 0),
+        paid_amount: Number(i.paid_amount || 0),
+      })),
+    };
+  }
+
+  private static async toolSearchInvoicesByCustomer(clientId: string, customerQuery: string) {
+    const q = String(customerQuery || '').trim();
+    if (!q) return { results: [] };
+    const res = await pool.query(
+      `SELECT id, invoice_number, customer_name, customer_document_number, total_amount, status, payment_method,
+              cufe, TO_CHAR(created_at, 'YYYY-MM-DD') AS issue_date, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
+       FROM invoices
+       WHERE client_id = $1
+         AND (customer_name ILIKE $2 OR COALESCE(customer_document_number, '') ILIKE $2 OR UPPER(invoice_number) LIKE UPPER($2))
+       ORDER BY created_at DESC
+       LIMIT 15`,
+      [clientId, `%${q}%`]
+    );
+    return {
+      results: res.rows.map((r: any) => ({
+        ...r,
+        total_amount: Number(r.total_amount || 0),
+        has_dian_cufe: Boolean(r.cufe && String(r.cufe).trim().length > 0),
+      })),
+    };
+  }
+
+  private static async toolFindDuplicateInvoices(clientId: string, queryOrInvoice: string) {
+    const clean = normalizeInvoiceNumber(queryOrInvoice);
+    let targetCustomer = queryOrInvoice.trim();
+
+    if (clean.startsWith('FV-') || /^\d+$/.test(clean)) {
+      const invRes = await pool.query(
+        `SELECT customer_name FROM invoices WHERE client_id = $1 AND UPPER(REPLACE(invoice_number, '#', '')) = $2 LIMIT 1`,
+        [clientId, clean]
+      );
+      if (invRes.rows[0]?.customer_name) {
+        targetCustomer = String(invRes.rows[0].customer_name).trim().split(/\s+/)[0] || targetCustomer;
+      }
+    }
+
+    const res = await pool.query(
+      `SELECT id, invoice_number, customer_name, customer_document_number, total_amount, status, payment_method,
+              TO_CHAR(created_at, 'YYYY-MM-DD') AS issue_date, TO_CHAR(due_date, 'YYYY-MM-DD') AS due_date
+       FROM invoices
+       WHERE client_id = $1
+         AND status != 'annulled'
+         AND (customer_name ILIKE $2 OR COALESCE(customer_document_number, '') ILIKE $2)
+       ORDER BY created_at DESC
+       LIMIT 20`,
+      [clientId, `%${targetCustomer}%`]
+    );
+
+    return {
+      search_term: targetCustomer,
+      candidates: res.rows.map((r: any) => ({
+        ...r,
+        total_amount: Number(r.total_amount || 0),
+      })),
+    };
+  }
+
+  // ── Herramientas de PROPUESTA (NUNCA mutan `invoices`) ──
+
+  private static async insertChangeRequest(
+    ctx: SupportUserContext,
+    params: {
+      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice';
+      entityId: string;
+      invoiceNumber: string;
+      customerName: string;
+      summary: string;
+      reason: string;
+      beforeSnapshot: any;
+      proposedChanges: any;
+      riskFlags: string[];
+    }
+  ) {
+    const ins = await pool.query(
+      `INSERT INTO ai_change_requests (
+         client_id, requested_by_id, requested_by_name, requested_by_role,
+         action_type, entity_type, entity_id, invoice_number, customer_name,
+         summary, reason, before_snapshot, proposed_changes, risk_flags, status
+       )
+       VALUES ($1, $2, $3, $4, $5, 'invoice', $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, 'pending')
+       RETURNING *`,
+      [
+        ctx.clientId,
+        ctx.userId || null,
+        ctx.userName || 'Operador',
+        ctx.userRole || 'employee',
+        params.actionType,
+        params.entityId,
+        params.invoiceNumber,
+        params.customerName,
+        params.summary,
+        params.reason,
+        JSON.stringify(params.beforeSnapshot),
+        JSON.stringify(params.proposedChanges),
+        JSON.stringify(params.riskFlags),
+      ]
+    );
+    return ins.rows[0];
+  }
+
+  private static async toolProposeAmountFix(
+    ctx: SupportUserContext,
+    args: { invoice_number: string; new_total_amount: number; reason: string }
+  ) {
+    const lookup = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+    if (!lookup.found || !lookup.invoice) return { ok: false, error: lookup.error };
+    const inv = lookup.invoice;
+
+    if (inv.has_dian_cufe) {
+      return {
+        ok: false,
+        error: `BLOQUEO DIAN: La factura ${inv.invoice_number} ya tiene CUFE electrónico (${inv.cufe}). Legalmente no puede modificarse; debe emitirse una Nota Crédito/Débito.`,
+      };
+    }
+    if (inv.status === 'annulled') {
+      return { ok: false, error: `La factura ${inv.invoice_number} ya está anulada.` };
+    }
+    const newTotal = Number(args.new_total_amount);
+    if (!Number.isFinite(newTotal) || newTotal <= 0) {
+      return { ok: false, error: 'El nuevo monto debe ser mayor que cero.' };
+    }
+    const oldTotal = Number(inv.total_amount || 0);
+    if (Math.abs(newTotal - oldTotal) < 0.01) {
+      return { ok: false, error: `La factura ${inv.invoice_number} ya tiene el monto $${oldTotal.toLocaleString('es-CO')}.` };
+    }
+
+    const riskFlags: string[] = [];
+    if (newTotal < oldTotal && String(inv.payment_method || '').toLowerCase() === 'efectivo') {
+      riskFlags.push('REDUCE_CASH_AMOUNT');
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (!isSameYearMonth(inv.issue_date, todayStr)) {
+      riskFlags.push('PAST_MONTH_EDIT');
+    }
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'update_invoice_amount',
+      entityId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      customerName: inv.customer_name || 'Cliente',
+      summary: `Cambiar total de ${inv.invoice_number} (${inv.customer_name}) de $${oldTotal.toLocaleString('es-CO')} a $${newTotal.toLocaleString('es-CO')}`,
+      reason: String(args.reason || 'Corrección de monto reportada en Soporte IA').trim(),
+      beforeSnapshot: {
+        invoice_number: inv.invoice_number,
+        customer_name: inv.customer_name,
+        total_amount: oldTotal,
+        issue_date: inv.issue_date,
+        due_date: inv.due_date,
+        payment_method: inv.payment_method,
+        status: inv.status,
+        items_count: lookup.items?.length || 0,
+      },
+      proposedChanges: {
+        total_amount: newTotal,
+      },
+      riskFlags,
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
+  private static async toolProposeDateFix(
+    ctx: SupportUserContext,
+    args: { invoice_number: string; new_issue_date: string; new_due_date?: string; reason: string }
+  ) {
+    if (!DATE_YMD_REGEX.test(String(args.new_issue_date || '').trim())) {
+      return { ok: false, error: 'La nueva fecha de emisión debe tener formato YYYY-MM-DD.' };
+    }
+    if (args.new_due_date && !DATE_YMD_REGEX.test(String(args.new_due_date).trim())) {
+      return { ok: false, error: 'La nueva fecha de vencimiento debe tener formato YYYY-MM-DD.' };
+    }
+
+    const lookup = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+    if (!lookup.found || !lookup.invoice) return { ok: false, error: lookup.error };
+    const inv = lookup.invoice;
+
+    if (inv.has_dian_cufe) {
+      return {
+        ok: false,
+        error: `BLOQUEO DIAN: La factura ${inv.invoice_number} tiene CUFE electrónico y su fecha ante la DIAN es inmutable.`,
+      };
+    }
+    if (inv.status === 'annulled') {
+      return { ok: false, error: `La factura ${inv.invoice_number} está anulada.` };
+    }
+
+    const riskFlags: string[] = [];
+    if (!isSameYearMonth(inv.issue_date, args.new_issue_date)) {
+      riskFlags.push('PAST_MONTH_EDIT');
+    }
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'update_invoice_date',
+      entityId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      customerName: inv.customer_name || 'Cliente',
+      summary: `Cambiar fecha de emisión de ${inv.invoice_number} (${inv.customer_name}) de ${inv.issue_date} a ${args.new_issue_date}`,
+      reason: String(args.reason || 'Corrección de fecha reportada en Soporte IA').trim(),
+      beforeSnapshot: {
+        invoice_number: inv.invoice_number,
+        customer_name: inv.customer_name,
+        issue_date: inv.issue_date,
+        due_date: inv.due_date,
+        total_amount: inv.total_amount,
+      },
+      proposedChanges: {
+        issue_date: args.new_issue_date.trim(),
+        due_date: args.new_due_date ? args.new_due_date.trim() : null,
+      },
+      riskFlags,
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
+  private static async toolProposeAnnulment(
+    ctx: SupportUserContext,
+    args: { invoice_number: string; reason: string }
+  ) {
+    const lookup = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+    if (!lookup.found || !lookup.invoice) return { ok: false, error: lookup.error };
+    const inv = lookup.invoice;
+
+    if (inv.has_dian_cufe) {
+      return {
+        ok: false,
+        error: `BLOQUEO DIAN: La factura ${inv.invoice_number} ya tiene CUFE DIAN. Para anularla contablemente debes emitir una Nota Crédito electrónica.`,
+      };
+    }
+    if (inv.status === 'annulled') {
+      return { ok: false, error: `La factura ${inv.invoice_number} ya se encuentra anulada.` };
+    }
+
+    const riskFlags = ['ANNUL_INVOICE'];
+    if ((lookup.items?.length || 0) > 0) riskFlags.push('RESTORES_INVENTORY');
+    if (String(inv.payment_method || '').toLowerCase() === 'efectivo') riskFlags.push('REDUCE_CASH_AMOUNT');
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'annul_invoice',
+      entityId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      customerName: inv.customer_name || 'Cliente',
+      summary: `Anular factura ${inv.invoice_number} (${inv.customer_name}, $${Number(inv.total_amount).toLocaleString('es-CO')})`,
+      reason: String(args.reason || 'Anulación solicitada en Soporte IA').trim(),
+      beforeSnapshot: {
+        invoice_number: inv.invoice_number,
+        customer_name: inv.customer_name,
+        status: inv.status,
+        total_amount: inv.total_amount,
+        issue_date: inv.issue_date,
+        items_count: lookup.items?.length || 0,
+      },
+      proposedChanges: {
+        status: 'annulled',
+      },
+      riskFlags,
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
+  private static async toolProposeSplitInvoice(
+    ctx: SupportUserContext,
+    args: {
+      invoice_number: string;
+      updated_original_amount: number;
+      second_invoice_amount: number;
+      second_invoice_date: string;
+      second_invoice_description: string;
+      reason: string;
+    }
+  ) {
+    const origNew = Number(args.updated_original_amount);
+    const secondNew = Number(args.second_invoice_amount);
+    if (!Number.isFinite(origNew) || origNew <= 0 || !Number.isFinite(secondNew) || secondNew <= 0) {
+      return { ok: false, error: 'Ambos montos de la división deben ser mayores que cero.' };
+    }
+    if (!DATE_YMD_REGEX.test(String(args.second_invoice_date || '').trim())) {
+      return { ok: false, error: 'La fecha de la segunda factura debe tener formato YYYY-MM-DD.' };
+    }
+
+    const lookup = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+    if (!lookup.found || !lookup.invoice) return { ok: false, error: lookup.error };
+    const inv = lookup.invoice;
+
+    if (inv.has_dian_cufe) {
+      return {
+        ok: false,
+        error: `BLOQUEO DIAN: La factura ${inv.invoice_number} tiene CUFE electrónico y no puede dividirse directamente.`,
+      };
+    }
+    if (inv.status === 'annulled') {
+      return { ok: false, error: `La factura ${inv.invoice_number} está anulada.` };
+    }
+
+    const riskFlags: string[] = ['SPLIT_INVOICE'];
+    if (!isSameYearMonth(inv.issue_date, args.second_invoice_date)) {
+      riskFlags.push('PAST_MONTH_EDIT');
+    }
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'split_invoice',
+      entityId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      customerName: inv.customer_name || 'Cliente',
+      summary: `Dividir ${inv.invoice_number} ($${Number(inv.total_amount).toLocaleString('es-CO')}): dejar en $${origNew.toLocaleString('es-CO')} (${inv.issue_date}) + nueva factura $${secondNew.toLocaleString('es-CO')} (${args.second_invoice_date})`,
+      reason: String(args.reason || 'Separación de pago por cambio/excedente').trim(),
+      beforeSnapshot: {
+        invoice_number: inv.invoice_number,
+        customer_name: inv.customer_name,
+        total_amount: inv.total_amount,
+        issue_date: inv.issue_date,
+      },
+      proposedChanges: {
+        updated_original_amount: origNew,
+        second_invoice_amount: secondNew,
+        second_invoice_date: args.second_invoice_date.trim(),
+        second_invoice_description: String(args.second_invoice_description || 'Excedente / Ajuste de lente').trim(),
+      },
+      riskFlags,
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
+  // ── Flujo principal de chat con Gemini Function Calling ──
+
+  static async handleChat(
+    ctx: SupportUserContext,
+    userMessage: string,
+    contextInvoiceNumber?: string
+  ): Promise<ChatTurnResult> {
+    const cleanMsg = String(userMessage || '').trim();
+    if (!cleanMsg) {
+      return { reply: 'Escribe o dicta qué factura o novedad necesitas corregir.', createdRequests: [] };
+    }
+
+    // 1. Filtro de seguridad perimetral (Prompt Injection / Off-topic)
+    const guardrail = GuardrailsService.validateIncoming(
+      cleanMsg,
+      ctx.clientName || 'Frant ERP',
+      'erp_support'
+    );
+    if (!guardrail.allowed) {
+      return {
+        reply: guardrail.response || 'Solicitud bloqueada por política de seguridad interna.',
+        createdRequests: [],
+        blocked: true,
+      };
+    }
+
+    // Guardar mensaje del usuario en ai_support_messages
+    await pool.query(
+      `INSERT INTO ai_support_messages (client_id, user_id, user_name, role, content)
+       VALUES ($1, $2, $3, 'user', $4)`,
+      [ctx.clientId, ctx.userId, ctx.userName, cleanMsg]
+    );
+
+    // Recuperar últimos 10 mensajes de esta sesión de usuario en esta sede
+    const histRes = await pool.query(
+      `SELECT role, content
+       FROM ai_support_messages
+       WHERE client_id = $1 AND user_id = $2
+       ORDER BY created_at DESC
+       LIMIT 12`,
+      [ctx.clientId, ctx.userId]
+    );
+    const historyTurns = histRes.rows.reverse();
+    const contents: any[] = [];
+    for (const row of historyTurns) {
+      const mappedRole = row.role === 'assistant' ? 'model' : 'user';
+      // Evitar dos mensajes consecutivos del mismo rol
+      if (contents.length > 0 && contents[contents.length - 1].role === mappedRole) {
+        contents[contents.length - 1].parts.push({ text: row.content });
+      } else {
+        contents.push({ role: mappedRole, parts: [{ text: row.content }] });
+      }
+    }
+
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    const systemInstruction = `Eres el Asistente Oficial de Soporte Operativo de Frant ERP para la sede "${ctx.clientName || ctx.clientId}".
+Estás atendiendo a ${ctx.userName} (rol: ${ctx.userRole}). Fecha actual del sistema: ${todayYmd}.
+${contextInvoiceNumber ? `El usuario abrió el soporte desde la factura #${contextInvoiceNumber}. Consúltala primero con get_invoice_by_number.` : ''}
+
+REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
+1. NUNCA inventes números de factura, montos, fechas ni IDs. SIEMPRE consulta primero con get_invoice_by_number, search_invoices_by_customer o find_duplicate_invoices.
+2. Si el usuario da información incompleta (por ejemplo: pide dividir una factura sin dar el día exacto de la segunda fecha, o pide cambiar monto sin especificar cuál), PREGUNTA con claridad y brevedad el dato exacto que falta ANTES de crear la solicitud.
+3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Deja esto claro en tu respuesta cuando crees solicitudes.
+4. Si una factura tiene CUFE DIAN (has_dian_cufe = true), explica que por norma legal DIAN no se puede editar ni anular directo y debe emitirse Nota Crédito/Débito.
+5. Responde en español, conciso, práctico y con los datos exactos (Factura #, Cliente, Antes -> Después).`;
+
+    const declarations: any[] = [
+      {
+        name: 'get_invoice_by_number',
+        description: 'Consulta los detalles exactos, ítems, cuotas y estado DIAN (CUFE) de una factura por su número (ej. FV-7708).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de la factura (ej: FV-7708)' },
+          },
+          required: ['invoice_number'],
+        },
+      },
+      {
+        name: 'search_invoices_by_customer',
+        description: 'Busca facturas del negocio actual por nombre o cédula del cliente.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            customer_query: { type: 'STRING', description: 'Nombre o cédula del cliente' },
+          },
+          required: ['customer_query'],
+        },
+      },
+      {
+        name: 'find_duplicate_invoices',
+        description: 'Busca facturas activas que puedan estar duplicadas para un cliente o número de factura.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query_or_invoice: { type: 'STRING', description: 'Nombre del cliente o número de factura' },
+          },
+          required: ['query_or_invoice'],
+        },
+      },
+      {
+        name: 'propose_invoice_amount_fix',
+        description: 'Crea una solicitud formal (pendiente de aprobación gerencial) para corregir el monto total de una factura POS sin CUFE DIAN.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de factura (ej: FV-7708)' },
+            new_total_amount: { type: 'NUMBER', description: 'Nuevo monto total en COP (sin puntos ni comas)' },
+            reason: { type: 'STRING', description: 'Motivo claro de la corrección' },
+          },
+          required: ['invoice_number', 'new_total_amount', 'reason'],
+        },
+      },
+      {
+        name: 'propose_invoice_date_fix',
+        description: 'Crea una solicitud formal para corregir la fecha de emisión (y opcionalmente vencimiento) de una factura POS sin CUFE DIAN.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de factura' },
+            new_issue_date: { type: 'STRING', description: 'Nueva fecha de emisión en formato YYYY-MM-DD' },
+            new_due_date: { type: 'STRING', description: 'Opcional: nueva fecha de vencimiento en formato YYYY-MM-DD' },
+            reason: { type: 'STRING', description: 'Motivo claro de la corrección de fecha' },
+          },
+          required: ['invoice_number', 'new_issue_date', 'reason'],
+        },
+      },
+      {
+        name: 'propose_invoice_annulment',
+        description: 'Crea una solicitud formal para anular una factura duplicada o errónea (devolverá stock y cancelará cuotas tras aprobación).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de factura a anular' },
+            reason: { type: 'STRING', description: 'Motivo de la anulación' },
+          },
+          required: ['invoice_number', 'reason'],
+        },
+      },
+      {
+        name: 'propose_invoice_split',
+        description: 'Crea una solicitud formal para dividir una factura en dos: actualiza el monto de la original y crea una segunda factura en la fecha indicada.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de la factura original' },
+            updated_original_amount: { type: 'NUMBER', description: 'Nuevo monto de la factura original' },
+            second_invoice_amount: { type: 'NUMBER', description: 'Monto de la segunda factura nueva' },
+            second_invoice_date: { type: 'STRING', description: 'Fecha exacta YYYY-MM-DD de la segunda factura' },
+            second_invoice_description: { type: 'STRING', description: 'Descripción del ítem de la segunda factura' },
+            reason: { type: 'STRING', description: 'Motivo de la división' },
+          },
+          required: [
+            'invoice_number',
+            'updated_original_amount',
+            'second_invoice_amount',
+            'second_invoice_date',
+            'second_invoice_description',
+            'reason',
+          ],
+        },
+      },
+    ];
+
+    const createdRequests: any[] = [];
+    const ai = this.getAIClient();
+    const candidateModels = [process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-2.5-flash'];
+    let replyText = '';
+
+    for (const modelName of candidateModels) {
+      try {
+        const localContents = JSON.parse(JSON.stringify(contents));
+        for (let turn = 0; turn < 6; turn++) {
+          const result: any = await ai.models.generateContent({
+            model: modelName,
+            contents: localContents,
+            config: {
+              systemInstruction,
+              tools: [{ functionDeclarations: declarations }],
+            },
+          });
+
+          const candidate = result.candidates?.[0];
+          const parts = candidate?.content?.parts || [];
+          const functionCalls = parts.filter((p: any) => p.functionCall).map((p: any) => p.functionCall);
+
+          if (!functionCalls || functionCalls.length === 0) {
+            replyText = result.text || parts.map((p: any) => p.text || '').join('') || '';
+            break;
+          }
+
+          localContents.push({ role: 'model', parts });
+          const functionResponseParts: any[] = [];
+
+          for (const call of functionCalls) {
+            const args = (call.args || {}) as Record<string, any>;
+            let toolOutput: any;
+
+            try {
+              if (call.name === 'get_invoice_by_number') {
+                toolOutput = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+              } else if (call.name === 'search_invoices_by_customer') {
+                toolOutput = await this.toolSearchInvoicesByCustomer(ctx.clientId, args.customer_query);
+              } else if (call.name === 'find_duplicate_invoices') {
+                toolOutput = await this.toolFindDuplicateInvoices(ctx.clientId, args.query_or_invoice);
+              } else if (call.name === 'propose_invoice_amount_fix') {
+                toolOutput = await this.toolProposeAmountFix(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else if (call.name === 'propose_invoice_date_fix') {
+                toolOutput = await this.toolProposeDateFix(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else if (call.name === 'propose_invoice_annulment') {
+                toolOutput = await this.toolProposeAnnulment(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else if (call.name === 'propose_invoice_split') {
+                toolOutput = await this.toolProposeSplitInvoice(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else {
+                toolOutput = { ok: false, error: `Herramienta no autorizada: ${call.name}` };
+              }
+            } catch (toolErr: any) {
+              toolOutput = { ok: false, error: toolErr.message || 'Error ejecutando herramienta' };
+            }
+
+            functionResponseParts.push({
+              functionResponse: {
+                name: call.name,
+                response: { result: JSON.stringify(toolOutput) },
+              },
+            });
+          }
+
+          localContents.push({ role: 'user', parts: functionResponseParts });
+        }
+
+        if (replyText) break;
+      } catch (modelErr: any) {
+        console.warn(`[SupportAI] Falló modelo '${modelName}':`, modelErr?.message || modelErr);
+        if (modelName === candidateModels[candidateModels.length - 1]) {
+          throw modelErr;
+        }
+      }
+    }
+
+    const finalReply = GuardrailsService.maskSensitivePII(
+      replyText || 'He revisado la información. Si necesitas generar una solicitud adicional, indícame el número de factura exacto.'
+    );
+
+    const requestIds = createdRequests.map((r) => r.id);
+    await pool.query(
+      `INSERT INTO ai_support_messages (client_id, user_id, user_name, role, content, created_request_ids)
+       VALUES ($1, $2, $3, 'assistant', $4, $5::jsonb)`,
+      [ctx.clientId, ctx.userId, 'Soporte IA', finalReply, JSON.stringify(requestIds)]
+    );
+
+    return { reply: finalReply, createdRequests };
+  }
+
+  // ── Ejecutor Determinístico Atómico tras Aprobación Gerencial ──
+
+  static async applyApprovedChangeRequest(
+    clientId: string,
+    requestId: string,
+    reviewer: { userId: string | null; userName: string; userRole: string },
+    reviewNotes?: string
+  ) {
+    const dbClient = await pool.connect();
+    try {
+      await dbClient.query('BEGIN');
+
+      const reqRes = await dbClient.query(
+        `SELECT * FROM ai_change_requests WHERE id = $1 AND client_id = $2 FOR UPDATE`,
+        [requestId, clientId]
+      );
+      if (reqRes.rows.length === 0) {
+        throw new Error('Solicitud de cambio no encontrada en esta sede.');
+      }
+      const reqRow = reqRes.rows[0];
+      if (reqRow.status !== 'pending') {
+        throw new Error(`Esta solicitud ya fue procesada (estado actual: ${reqRow.status}).`);
+      }
+
+      const invRes = await dbClient.query(
+        `SELECT * FROM invoices WHERE id = $1 AND client_id = $2 FOR UPDATE`,
+        [reqRow.entity_id, clientId]
+      );
+      if (invRes.rows.length === 0) {
+        throw new Error(`Factura ${reqRow.invoice_number || reqRow.entity_id} no encontrada.`);
+      }
+      const inv = invRes.rows[0];
+      if (inv.cufe && String(inv.cufe).trim().length > 0) {
+        throw new Error(`Bloqueo legal DIAN: la factura ${inv.invoice_number} ya tiene CUFE asignado.`);
+      }
+
+      const changes = typeof reqRow.proposed_changes === 'string'
+        ? JSON.parse(reqRow.proposed_changes)
+        : (reqRow.proposed_changes || {});
+
+      let appliedResult: any = {};
+
+      if (reqRow.action_type === 'update_invoice_amount') {
+        if (inv.status === 'annulled') throw new Error('No se puede editar el monto de una factura anulada.');
+        const newTotal = Number(changes.total_amount);
+        if (!Number.isFinite(newTotal) || newTotal <= 0) throw new Error('Monto propuesto inválido.');
+
+        await dbClient.query(
+          `UPDATE invoices SET total_amount = $1, updated_at = NOW() WHERE id = $2 AND client_id = $3`,
+          [newTotal, inv.id, clientId]
+        );
+
+        const itemsRes = await dbClient.query(
+          `SELECT id, quantity, price FROM invoice_items WHERE invoice_id = $1 ORDER BY id ASC`,
+          [inv.id]
+        );
+        if (itemsRes.rows.length === 1) {
+          const item = itemsRes.rows[0];
+          const qty = Math.max(1, Number(item.quantity || 1));
+          const unitPrice = Math.round((newTotal / qty) * 100) / 100;
+          await dbClient.query(`UPDATE invoice_items SET price = $1 WHERE id = $2`, [unitPrice, item.id]);
+        }
+
+        appliedResult = {
+          updated_invoice: inv.invoice_number,
+          previous_total: Number(inv.total_amount),
+          new_total: newTotal,
+        };
+      } else if (reqRow.action_type === 'update_invoice_date') {
+        if (inv.status === 'annulled') throw new Error('No se puede editar la fecha de una factura anulada.');
+        const newIssue = String(changes.issue_date || '').trim();
+        if (!DATE_YMD_REGEX.test(newIssue)) throw new Error('Fecha de emisión propuesta inválida.');
+        const newDue = changes.due_date && DATE_YMD_REGEX.test(String(changes.due_date))
+          ? `${changes.due_date}T12:00:00`
+          : null;
+
+        await dbClient.query(
+          `UPDATE invoices
+           SET created_at = $1::timestamp,
+               due_date = COALESCE($2::timestamp, due_date),
+               updated_at = NOW()
+           WHERE id = $3 AND client_id = $4`,
+          [`${newIssue}T12:00:00`, newDue, inv.id, clientId]
+        );
+
+        appliedResult = {
+          updated_invoice: inv.invoice_number,
+          previous_issue_date: formatDateYmd(inv.created_at),
+          new_issue_date: newIssue,
+          new_due_date: changes.due_date || formatDateYmd(inv.due_date),
+        };
+      } else if (reqRow.action_type === 'annul_invoice') {
+        if (inv.status === 'annulled') throw new Error('La factura ya estaba anulada.');
+
+        await dbClient.query(
+          `UPDATE invoices SET status = 'annulled', updated_at = NOW() WHERE id = $1 AND client_id = $2`,
+          [inv.id, clientId]
+        );
+
+        const itemsRes = await dbClient.query(
+          `SELECT product_id, variant_id, quantity, product_name FROM invoice_items WHERE invoice_id = $1`,
+          [inv.id]
+        );
+        let restockedCount = 0;
+        for (const item of itemsRes.rows) {
+          const qty = parseInt(item.quantity, 10) || 1;
+          if (isUuid(item.variant_id)) {
+            await dbClient.query(
+              `UPDATE product_variants SET stock = stock + $1 WHERE id = $2 AND client_id = $3`,
+              [qty, item.variant_id, clientId]
+            );
+          }
+          if (isUuid(item.product_id)) {
+            const prodRes = await dbClient.query(
+              `UPDATE products SET stock = stock + $1 WHERE id = $2 AND client_id = $3 RETURNING stock`,
+              [qty, item.product_id, clientId]
+            );
+            const currStock = Number(prodRes.rows[0]?.stock || 0);
+            const prevStock = Math.max(0, currStock - qty);
+            try {
+              await dbClient.query(
+                `INSERT INTO stock_movements (client_id, product_id, movement_type, quantity, previous_stock, new_stock, reference_id, reference_type, notes, created_by)
+                 VALUES ($1, $2, 'annulment_restock', $3, $4, $5, $6, 'invoice', $7, $8)`,
+                [
+                  clientId,
+                  item.product_id,
+                  qty,
+                  prevStock,
+                  currStock,
+                  inv.id,
+                  `Reintegro por anulación vía Soporte IA (${inv.invoice_number}): ${reqRow.reason}`,
+                  reviewer.userName,
+                ]
+              );
+            } catch {
+              // Ignorar si tabla auxiliar falla
+            }
+            restockedCount += 1;
+          }
+        }
+
+        await dbClient.query(`UPDATE lab_jobs SET status = 'cancelled' WHERE invoice_id = $1 AND client_id = $2`, [inv.id, clientId]).catch(() => {});
+        await dbClient.query(`UPDATE invoice_installments SET status = 'cancelled' WHERE invoice_id = $1`, [inv.id]).catch(() => {});
+
+        const annulUserUuid = isUuid(reviewer.userId) ? reviewer.userId : null;
+        await dbClient.query(
+          `INSERT INTO invoice_annulments (client_id, invoice_id, annulled_by_user_id, annulled_by_name, reason)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [clientId, inv.id, annulUserUuid, reviewer.userName, `[Soporte IA] ${reqRow.reason}`]
+        ).catch(() => {});
+
+        appliedResult = {
+          annulled_invoice: inv.invoice_number,
+          items_restocked: restockedCount,
+        };
+      } else if (reqRow.action_type === 'split_invoice') {
+        if (inv.status === 'annulled') throw new Error('No se puede dividir una factura anulada.');
+        const updatedOrig = Number(changes.updated_original_amount);
+        const secondAmt = Number(changes.second_invoice_amount);
+        const secondDate = String(changes.second_invoice_date || '').trim();
+        const secondDesc = String(changes.second_invoice_description || 'Excedente / Cambio de fórmula').trim();
+
+        if (!Number.isFinite(updatedOrig) || updatedOrig <= 0 || !Number.isFinite(secondAmt) || secondAmt <= 0) {
+          throw new Error('Montos de división inválidos.');
+        }
+        if (!DATE_YMD_REGEX.test(secondDate)) {
+          throw new Error('Fecha de segunda factura inválida.');
+        }
+
+        // 1. Actualizar factura original e ítem principal
+        await dbClient.query(
+          `UPDATE invoices SET total_amount = $1, updated_at = NOW() WHERE id = $2 AND client_id = $3`,
+          [updatedOrig, inv.id, clientId]
+        );
+        const origItems = await dbClient.query(
+          `SELECT id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY id ASC`,
+          [inv.id]
+        );
+        if (origItems.rows.length === 1) {
+          const qty = Math.max(1, Number(origItems.rows[0].quantity || 1));
+          await dbClient.query(
+            `UPDATE invoice_items SET price = $1 WHERE id = $2`,
+            [Math.round((updatedOrig / qty) * 100) / 100, origItems.rows[0].id]
+          );
+        }
+
+        // 2. Calcular siguiente consecutivo FV-XXXX para la nueva factura
+        const maxRes = await dbClient.query(
+          `SELECT invoice_number FROM invoices WHERE client_id = $1`,
+          [clientId]
+        );
+        let maxNum = 1000;
+        for (const r of maxRes.rows) {
+          const m = String(r.invoice_number || '').match(/(\d+)/);
+          if (m) {
+            const n = parseInt(m[1], 10);
+            if (n > maxNum) maxNum = n;
+          }
+        }
+        const nextInvNumber = `FV-${maxNum + 1}`;
+        const ts = `${secondDate}T12:00:00`;
+
+        const newInvRes = await dbClient.query(
+          `INSERT INTO invoices (
+             client_id, customer_id, crm_customer_id, invoice_number, customer_name, customer_phone,
+             customer_document_type, customer_document_number, customer_email, customer_address,
+             total_amount, status, due_date, payment_method, installments_count,
+             delivery_method, delivery_fee, delivery_status,
+             seller_employee_id, employee_id, seller_name, created_by_user_id, created_by_user_name, created_at
+           )
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'paid',$12,$13,1,'local',0,'entregado',$14,$15,$16,$17,$18,$19)
+           RETURNING id, invoice_number`,
+          [
+            clientId,
+            inv.customer_id || null,
+            inv.crm_customer_id || null,
+            nextInvNumber,
+            inv.customer_name,
+            inv.customer_phone || null,
+            inv.customer_document_type || 'CC',
+            inv.customer_document_number || null,
+            inv.customer_email || null,
+            inv.customer_address || null,
+            secondAmt,
+            ts,
+            inv.payment_method || 'efectivo',
+            inv.seller_employee_id || null,
+            inv.employee_id || null,
+            inv.seller_name || null,
+            isUuid(reviewer.userId) ? reviewer.userId : null,
+            reviewer.userName,
+            ts,
+          ]
+        );
+        const createdSecond = newInvRes.rows[0];
+        await dbClient.query(
+          `INSERT INTO invoice_items (invoice_id, quantity, price, product_name, product_type)
+           VALUES ($1, 1, $2, $3, 'service')`,
+          [createdSecond.id, secondAmt, secondDesc]
+        );
+
+        appliedResult = {
+          updated_original_invoice: inv.invoice_number,
+          updated_original_amount: updatedOrig,
+          created_invoice_number: createdSecond.invoice_number,
+          created_invoice_amount: secondAmt,
+          created_invoice_date: secondDate,
+        };
+      } else {
+        throw new Error(`Acción no soportada: ${reqRow.action_type}`);
+      }
+
+      const updReq = await dbClient.query(
+        `UPDATE ai_change_requests
+         SET status = 'approved',
+             reviewed_by_id = $1,
+             reviewed_by_name = $2,
+             review_notes = $3,
+             reviewed_at = NOW(),
+             applied_result = $4::jsonb
+         WHERE id = $5 AND client_id = $6
+         RETURNING *`,
+        [
+          reviewer.userId || null,
+          reviewer.userName,
+          reviewNotes || null,
+          JSON.stringify(appliedResult),
+          requestId,
+          clientId,
+        ]
+      );
+
+      await dbClient.query('COMMIT');
+
+      await logAudit({
+        clientId,
+        userId: isUuid(reviewer.userId) ? reviewer.userId : null,
+        userName: reviewer.userName,
+        userRole: reviewer.userRole,
+        action: `SOPORTE_IA_${reqRow.action_type.toUpperCase()}`,
+        module: 'Facturación',
+        entityType: 'invoice',
+        entityId: String(inv.id),
+        description: `[Soporte IA Aprobado] ${reqRow.summary} — Solicitado por ${reqRow.requested_by_name}, aprobado por ${reviewer.userName}`,
+        details: {
+          request_id: requestId,
+          before: reqRow.before_snapshot,
+          proposed: reqRow.proposed_changes,
+          applied_result: appliedResult,
+          reason: reqRow.reason,
+          review_notes: reviewNotes || null,
+        },
+      });
+
+      return updReq.rows[0];
+    } catch (err) {
+      await dbClient.query('ROLLBACK');
+      throw err;
+    } finally {
+      dbClient.release();
+    }
+  }
+}

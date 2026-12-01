@@ -79,3 +79,7 @@ export { OrquestadorCockpit } from './orquestadorCockpit';
 export { LinkCockpit } from './Cockpit/linkCockpit';
 export { QuickCarteraWidget } from './Cockpit/widgets/QuickCarteraWidget';
 export { QuickPosCheckoutWidget } from './Cockpit/widgets/QuickPosCheckoutWidget';
+
+// Módulo 12: Soporte Operativo IA In-App
+export { OrquestadorSoporteIA } from './orquestadorSoporteIA';
+export { LinkSoporteIA, ChangeRequestCard } from './SoporteIA';

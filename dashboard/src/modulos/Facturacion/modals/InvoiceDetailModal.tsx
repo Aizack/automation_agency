@@ -433,6 +433,23 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
                         <button
                             type="button"
+                            onClick={() => {
+                                window.dispatchEvent(
+                                    new CustomEvent('frant:open-support-ai', {
+                                        detail: { invoiceNumber: selectedInvoice.invoice_number },
+                                    })
+                                );
+                                onClose();
+                            }}
+                            className="bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#FB923C]/50 text-[#C2410C] font-bold text-[11px] py-2 px-2.5 rounded-none transition cursor-pointer flex items-center justify-center gap-1 truncate uppercase tracking-wider"
+                            title="Reportar error de fecha, monto o duplicado a Soporte IA"
+                        >
+                            <span className="material-symbols-outlined text-[14px] shrink-0">support_agent</span>
+                            <span className="truncate">Reportar Error</span>
+                        </button>
+
+                        <button
+                            type="button"
                             onClick={onClose}
                             className="bg-[#161616] hover:bg-[#333333] border-0 text-white font-semibold text-[11px] py-2 px-2.5 rounded-none transition cursor-pointer text-center truncate uppercase tracking-wider"
                         >

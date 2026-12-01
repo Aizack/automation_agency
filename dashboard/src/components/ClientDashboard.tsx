@@ -37,6 +37,7 @@ import { SaaSErpEmployeeProfile } from './SaaSErpEmployeeProfile';
 import { NotificationBell } from './NotificationBell';
 import { MobileRoleRouter } from '../mobile/router/MobileRoleRouter';
 import { OrquestadorCockpit } from '../modulos/orquestadorCockpit';
+import { OrquestadorSoporteIA } from '../modulos/orquestadorSoporteIA';
 import { SaaSErpECommerceWizard } from './SaaSErpECommerceWizard';
 
 interface Client {
@@ -161,7 +162,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
     return 'cockpit';
   };
 
-  const [activeTab, setActiveTab] = useState<'cockpit' | 'employee_profile' | 'resumen' | 'inventario' | 'facturacion' | 'dian_habilitacion' | 'nueva_sede' | 'cotizaciones' | 'facturacion2' | 'contabilidad' | 'registro_gastos' | 'cartera' | 'documentos_soporte' | 'arqueo_caja' | 'domicilios' | 'formulas' | 'lab_jobs' | 'agenda' | 'empleados' | 'usuarios' | 'clientes' | 'campanias' | 'marketing' | 'metas_ventas' | 'logs' | 'configuracion' | 'trazabilidad' | 'restaurante_mesas' | 'restaurante_kds' | 'restaurante_menu' | 'planeacion_empresarial' | 'inventario_insumos'>(() => {
+  const [activeTab, setActiveTab] = useState<'cockpit' | 'soporte_ia' | 'employee_profile' | 'resumen' | 'inventario' | 'facturacion' | 'dian_habilitacion' | 'nueva_sede' | 'cotizaciones' | 'facturacion2' | 'contabilidad' | 'registro_gastos' | 'cartera' | 'documentos_soporte' | 'arqueo_caja' | 'domicilios' | 'formulas' | 'lab_jobs' | 'agenda' | 'empleados' | 'usuarios' | 'clientes' | 'campanias' | 'marketing' | 'metas_ventas' | 'logs' | 'configuracion' | 'trazabilidad' | 'restaurante_mesas' | 'restaurante_kds' | 'restaurante_menu' | 'planeacion_empresarial' | 'inventario_insumos'>(() => {
     const saved = localStorage.getItem('client_active_tab');
     if (saved) return saved as any;
     return getDefaultTab();
@@ -316,6 +317,42 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
       localStorage.setItem('client_active_tab', activeTab);
     }
   }, [activeTab]);
+
+  // Soporte Operativo IA In-App: contexto de factura desde InvoiceDetailModal y badge de pendientes
+  const [supportAiContextInvoice, setSupportAiContextInvoice] = useState<string | null>(null);
+  const [supportPendingCount, setSupportPendingCount] = useState<number>(0);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const invNum = (e as CustomEvent)?.detail?.invoiceNumber;
+      if (invNum) setSupportAiContextInvoice(String(invNum));
+      setActiveTab('soporte_ia');
+    };
+    window.addEventListener('frant:open-support-ai', handler);
+    return () => window.removeEventListener('frant:open-support-ai', handler);
+  }, []);
+
+  useEffect(() => {
+    if (!clientId) return;
+    let active = true;
+    const loadPending = async () => {
+      try {
+        const res = await fetch(`/api/clients/${clientId}/support-ai/requests?status=pending`);
+        const json = await res.json();
+        if (active && json.success) {
+          setSupportPendingCount(Number(json.pendingCount || 0));
+        }
+      } catch {
+        // Ignorar si red offline
+      }
+    };
+    loadPending();
+    const id = setInterval(loadPending, 60000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [clientId, activeTab]);
 
   // Estado de WhatsApp en tiempo real
   const [whatsappStatus, setWhatsappStatus] = useState<WhatsappStatus>({
@@ -1685,6 +1722,28 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
             </div>
           )}
 
+          {/* 9. Soporte Operativo IA In-App */}
+          <div className="nav-item">
+            <button
+              className={`nav-item-btn ${activeTab === 'soporte_ia' ? 'active' : ''}`}
+              onClick={() => setActiveTab('soporte_ia')}
+            >
+              <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+              </svg>
+              <span className="nav-text">
+                <span className="flex items-center gap-1.5">
+                  <span>Soporte IA</span>
+                  {supportPendingCount > 0 && (
+                    <span className="px-1.5 py-0.5 bg-[#D9381E] text-white text-[9px] font-mono font-bold">
+                      {supportPendingCount}
+                    </span>
+                  )}
+                </span>
+              </span>
+            </button>
+          </div>
+
         </div>
         
         {/* User Session Info & Back / Logout footer */}
@@ -2321,6 +2380,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               clientId={clientId}
               clientProfile={clientData}
               onNavigateTab={(t) => setActiveTab(t as any)}
+            />
+          </div>
+        )}
+
+        {activeTab === 'soporte_ia' && (
+          <div className="animate-fade-in">
+            <OrquestadorSoporteIA
+              clientId={clientId}
+              initialInvoiceNumber={supportAiContextInvoice}
+              onClearInitialInvoice={() => setSupportAiContextInvoice(null)}
             />
           </div>
         )}

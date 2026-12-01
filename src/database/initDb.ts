@@ -1605,6 +1605,47 @@ export const initDatabase = async () => {
             );
             CREATE INDEX IF NOT EXISTS idx_faq_templates_client ON client_faq_templates(client_id);
             CREATE INDEX IF NOT EXISTS idx_faq_templates_active ON client_faq_templates(client_id, is_active);
+
+            -- Módulo Soporte Operativo IA In-App (Tool-Gated + Aprobación Gerencial)
+            CREATE TABLE IF NOT EXISTS ai_change_requests (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(100) NOT NULL,
+                requested_by_id VARCHAR(120),
+                requested_by_name VARCHAR(150) NOT NULL,
+                requested_by_role VARCHAR(60),
+                action_type VARCHAR(50) NOT NULL,
+                entity_type VARCHAR(40) NOT NULL DEFAULT 'invoice',
+                entity_id VARCHAR(120) NOT NULL,
+                invoice_number VARCHAR(60),
+                customer_name VARCHAR(200),
+                summary TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                before_snapshot JSONB NOT NULL,
+                proposed_changes JSONB NOT NULL,
+                risk_flags JSONB DEFAULT '[]'::jsonb,
+                status VARCHAR(30) NOT NULL DEFAULT 'pending',
+                reviewed_by_id VARCHAR(120),
+                reviewed_by_name VARCHAR(150),
+                review_notes TEXT,
+                reviewed_at TIMESTAMP,
+                applied_result JSONB,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_change_requests_client_status
+                ON ai_change_requests(client_id, status, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS ai_support_messages (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(100) NOT NULL,
+                user_id VARCHAR(120) NOT NULL,
+                user_name VARCHAR(150),
+                role VARCHAR(20) NOT NULL,
+                content TEXT NOT NULL,
+                created_request_ids JSONB DEFAULT '[]'::jsonb,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_support_messages_user
+                ON ai_support_messages(client_id, user_id, created_at DESC);
         `);
 
         // Sincronización de contact_name a full_name en users para corregir nombres de tienda en accesos

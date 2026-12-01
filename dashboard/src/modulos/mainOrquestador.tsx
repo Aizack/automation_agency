@@ -10,9 +10,11 @@ import { OrquestadorContabilidad, OrquestadorGastos, OrquestadorCotizaciones } f
 import { OrquestadorCitas, OrquestadorFormulas, OrquestadorLaboratorio } from './orquestadorClinicaOptica';
 import { OrquestadorOrdenesCompra, OrquestadorProveedores } from './orquestadorOperaciones';
 import { OrquestadorCockpit } from './orquestadorCockpit';
+import { OrquestadorSoporteIA } from './orquestadorSoporteIA';
 
 export type ModuloId =
   | 'cockpit'
+  | 'soporte_ia'
   | 'facturacion'
   | 'cartera'
   | 'domicilios'
@@ -43,6 +45,9 @@ export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, 
     switch (moduloActivo) {
         case 'cockpit':
             return <OrquestadorCockpit clientId={clientId} />;
+
+        case 'soporte_ia':
+            return <OrquestadorSoporteIA clientId={clientId} />;
 
         case 'facturacion':
             return <OrquestadorFacturacion clientId={clientId} />;
