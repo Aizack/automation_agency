@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796163800.0859177,
-    "seen": 1796163910.4625738,
-    "ast_hash": "0c95cefd5eccfbbdf6d972e7767502cb",
+    "mtime": 1796321092.5675693,
+    "seen": 1796321266.7013378,
+    "ast_hash": "87a42d06a4951d6e9a41dc438c36c2fe",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -2274,9 +2274,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/InvoiceDetailModal.tsx": {
-    "mtime": 1796141474.4203105,
-    "seen": 1796141653.859015,
-    "ast_hash": "57f44b3a552be19c2d268c87a131cd4a",
+    "mtime": 1796321153.6345785,
+    "seen": 1796321266.6697543,
+    "ast_hash": "c4ece5a74568c339fd393ca155787222",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/PaymentReceiptLightbox.tsx": {
@@ -2388,9 +2388,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/linkCartera.tsx": {
-    "mtime": 1794507599.9637587,
-    "seen": 1794507719.203891,
-    "ast_hash": "b028a71238d3b6faffbda1b6551a5d5c",
+    "mtime": 1796321151.7072787,
+    "seen": 1796321266.6606252,
+    "ast_hash": "e466c548cd4973cdc65f8b481a1a21f8",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/modals/PaymentInstallmentModal.tsx": {
@@ -2400,9 +2400,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/types/cartera.types.ts": {
-    "mtime": 1796160933.0825772,
-    "seen": 1796161028.261311,
-    "ast_hash": "d2c75cb7a7c48467b99fa40b16b01d92",
+    "mtime": 1796321120.1553526,
+    "seen": 1796321266.6608331,
+    "ast_hash": "df29345a06305bcdeb9a3a2e7543096e",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/verticals/index.ts": {
@@ -3777,6 +3777,12 @@
     "mtime": 1796163798.4315808,
     "seen": 1796163910.4665592,
     "ast_hash": "365f40ac151968bda1c6381a45eafaa9",
+    "semantic_hash": ""
+  },
+  "dashboard/src/utils/paymentMethodBadge.ts": {
+    "mtime": 1796321118.5841906,
+    "seen": 1796321266.6805,
+    "ast_hash": "628903c7c90cd0e5d1a732c2ae38d531",
     "semantic_hash": ""
   }
 }

@@ -29,6 +29,7 @@ export interface CarteraInstallment {
     status: string;
     paid_amount: string | number;
     paid_at: string | null;
+    payment_method?: string | null;
 }
 
 export type PaymentActionType = 'pay' | 'refinance' | 'accumulate';

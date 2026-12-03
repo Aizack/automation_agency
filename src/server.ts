@@ -6215,7 +6215,7 @@ app.get('/api/clients/:clientId/invoices/:invoiceId', authenticateToken as any, 
 
     // Consultar cuotas si aplica
     const instRes = await pool.query(
-      `SELECT id, installment_number, due_date, amount, status, paid_amount, paid_at
+      `SELECT id, installment_number, due_date, amount, status, paid_amount, paid_at, payment_method
        FROM invoice_installments
        WHERE invoice_id = $1
        ORDER BY installment_number ASC`,
@@ -7378,7 +7378,7 @@ app.get('/api/clients/:clientId/invoices/:invoiceId/installments', authenticateT
   try {
     const { invoiceId } = req.params;
     const result = await pool.query(
-      `SELECT id, installment_number, due_date, amount, status, paid_amount, paid_at 
+      `SELECT id, installment_number, due_date, amount, status, paid_amount, paid_at, payment_method 
        FROM invoice_installments 
        WHERE invoice_id = $1 
        ORDER BY installment_number ASC`,

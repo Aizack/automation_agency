@@ -14,6 +14,7 @@ import {
 } from './functions/carteraApi';
 import { PaymentInstallmentModal } from './modals/PaymentInstallmentModal';
 import { CarteraVerticalBadge } from './verticals/verticalResolver';
+import { getPaymentMethodMeta } from '../../utils/paymentMethodBadge';
 
 /**
  * * linkCartera
@@ -340,20 +341,26 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
                                         <span className="text-[#76746E]">Total Facturado:</span>
                                         <span className="font-mono font-bold text-[#161616]">{formatCOP(selectedInvoice.total_amount)}</span>
                                     </div>
-                                    {!loadingInstallments && installments.length > 0 && (
-                                        <>
-                                            <div className="flex justify-between text-xs">
-                                                <span className="text-[#76746E]">Abono Inicial:</span>
-                                                <span className="font-mono font-bold text-[#137333]">{formatCOP(installmentSummary.initialAbonoAmount)}</span>
-                                            </div>
-                                            <div className="flex justify-between text-xs border-t border-[#E2DFD7] pt-1 mt-1">
-                                                <span className="font-bold text-[#D9381E]">Saldo Pendiente:</span>
-                                                <span className="font-mono font-bold text-sm text-[#D9381E]">
-                                                    {formatCOP(installmentSummary.pendingBalance)}
-                                                </span>
-                                            </div>
-                                        </>
-                                    )}
+                                    {!loadingInstallments && installments.length > 0 && (() => {
+                                        const initialRow = installments.find(i => i.installment_number === 0);
+                                        const initialMethodMeta = getPaymentMethodMeta(initialRow?.payment_method);
+                                        return (
+                                            <>
+                                                <div className="flex justify-between items-center gap-2 text-xs">
+                                                    <span className="text-[#76746E]">
+                                                        Abono Inicial{initialMethodMeta ? ` (${initialMethodMeta.shortLabel})` : ''}:
+                                                    </span>
+                                                    <span className="font-mono font-bold text-[#137333]">{formatCOP(installmentSummary.initialAbonoAmount)}</span>
+                                                </div>
+                                                <div className="flex justify-between text-xs border-t border-[#E2DFD7] pt-1 mt-1">
+                                                    <span className="font-bold text-[#D9381E]">Saldo Pendiente:</span>
+                                                    <span className="font-mono font-bold text-sm text-[#D9381E]">
+                                                        {formatCOP(installmentSummary.pendingBalance)}
+                                                    </span>
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 
@@ -375,6 +382,7 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
                                                 <th className="p-3">Cuota #</th>
                                                 <th className="p-3">Vencimiento</th>
                                                 <th className="p-3">Fecha de Pago</th>
+                                                <th className="p-3 text-center">Método Pago</th>
                                                 <th className="p-3 text-right">Valor Cuota</th>
                                                 <th className="p-3 text-right">Abonado</th>
                                                 <th className="p-3 text-center">Estado</th>
@@ -386,6 +394,7 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
                                                 const amountVal = parseFloat(String(inst.amount || '0'));
                                                 const paidVal = parseFloat(String(inst.paid_amount || '0'));
                                                 const visualState = getInstallmentVisualState(inst);
+                                                const methodMeta = getPaymentMethodMeta(inst.payment_method);
                                                 const isFullyPaid = (inst.status || '').toLowerCase() === 'paid';
                                                 const isPartiallyPaid = (inst.status || '').toLowerCase() === 'partially_paid';
 
@@ -402,6 +411,15 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
                                                                 <span title={new Date(inst.paid_at).toLocaleString('es-CO')} className="text-[#137333] font-medium inline-flex items-center gap-1">
                                                                     <span className="material-symbols-outlined text-[13px]">check_circle</span>
                                                                     {new Date(inst.paid_at).toLocaleDateString('es-CO', { year: 'numeric', month: 'short', day: 'numeric' })}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-[#76746E]/50 font-mono">—</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="p-3 text-center">
+                                                            {methodMeta ? (
+                                                                <span className={`px-2 py-0.5 rounded-none text-[10px] font-mono font-bold uppercase tracking-wider border inline-block ${methodMeta.className}`}>
+                                                                    {methodMeta.label}
                                                                 </span>
                                                             ) : (
                                                                 <span className="text-[#76746E]/50 font-mono">—</span>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Invoice } from '../types/invoice.types';
 import { formatPrice } from '../functions/invoiceCalculators';
 import { formatLocalDate } from '../../../utils/dateTime';
+import { getPaymentMethodMeta } from '../../../utils/paymentMethodBadge';
 
 export interface InvoiceDetailModalProps {
     isOpen: boolean;
@@ -116,6 +117,21 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                         {selectedInvoice.payment_method || 'Efectivo'}
                                     </span>
                                 </p>
+                                {(() => {
+                                    const initInst = invoiceDetail?.installments?.find(
+                                        (inst: any) => inst.installment_number === 0 && parseFloat(inst.paid_amount || '0') > 0
+                                    );
+                                    const initMethodMeta = getPaymentMethodMeta(initInst?.payment_method);
+                                    if (!initMethodMeta) return null;
+                                    return (
+                                        <p className="flex items-center gap-2">
+                                            <strong className="text-[#161616]">Abono Inicial:</strong>
+                                            <span className={`px-2 py-0.5 text-[10px] font-mono font-bold uppercase border ${initMethodMeta.className}`}>
+                                                {initMethodMeta.label}
+                                            </span>
+                                        </p>
+                                    );
+                                })()}
                                 <p className="flex items-center gap-2">
                                     <strong className="text-[#161616]">Estado:</strong>
                                     <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
@@ -281,13 +297,16 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                             <th className="p-3">CUOTA</th>
                                             <th className="p-3">VENCIMIENTO</th>
                                             <th className="p-3">FECHA DE PAGO</th>
+                                            <th className="p-3 text-center">MÉTODO PAGO</th>
                                             <th className="p-3 text-right">VALOR</th>
                                             <th className="p-3 text-right">ABONADO</th>
                                             <th className="p-3 text-center">ESTADO</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#E2DFD7]">
-                                        {invoiceDetail.installments.map((inst: any) => (
+                                        {invoiceDetail.installments.map((inst: any) => {
+                                            const methodMeta = getPaymentMethodMeta(inst.payment_method);
+                                            return (
                                             <tr key={inst.id} className="hover:bg-[#FAF8F5]">
                                                 <td className="p-3 font-mono font-bold text-[#161616]">
                                                     {inst.installment_number === 0 ? 'Abono Inicial' : `Cuota #${inst.installment_number}`}
@@ -300,6 +319,15 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                                         <span title={new Date(inst.paid_at).toLocaleString('es-CO')} className="text-[#1E4620] font-medium inline-flex items-center gap-1">
                                                             <span className="material-symbols-outlined text-[13px]">check_circle</span>
                                                             {formatLocalDate(inst.paid_at)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[#6B6862]/50 font-mono">—</span>
+                                                    )}
+                                                </td>
+                                                <td className="p-3 text-center">
+                                                    {methodMeta ? (
+                                                        <span className={`px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider border inline-block ${methodMeta.className}`}>
+                                                            {methodMeta.label}
                                                         </span>
                                                     ) : (
                                                         <span className="text-[#6B6862]/50 font-mono">—</span>
@@ -325,7 +353,8 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                                     </span>
                                                 </td>
                                             </tr>
-                                        ))}
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>
