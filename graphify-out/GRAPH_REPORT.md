@@ -1,7 +1,7 @@
 # Graph Report - Bot multi-tenant-modulado  (2026-12-03)
 
 ## Corpus Check
-- 558 files · ~826,432 words
+- 558 files · ~826,426 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `29e47938`
+- Built from commit: `00c670b8`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 

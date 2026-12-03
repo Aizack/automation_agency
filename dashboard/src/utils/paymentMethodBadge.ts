@@ -6,49 +6,49 @@ export interface PaymentMethodMeta {
 
 const PAYMENT_METHOD_MAP: Record<string, PaymentMethodMeta> = {
   efectivo: {
-    label: '💵 Efectivo',
+    label: 'EFECTIVO',
     shortLabel: 'Efectivo',
-    className: 'bg-[#E6F4EA] text-[#137333] border-[#137333]/30',
+    className: 'bg-[#E6F4EA] text-[#1E4620] border-[#A8DADC]',
   },
   contado: {
-    label: '💵 Efectivo',
+    label: 'EFECTIVO',
     shortLabel: 'Efectivo',
-    className: 'bg-[#E6F4EA] text-[#137333] border-[#137333]/30',
+    className: 'bg-[#E6F4EA] text-[#1E4620] border-[#A8DADC]',
   },
   transferencia: {
-    label: '📲 Transferencia',
+    label: 'TRANSFERENCIA',
     shortLabel: 'Transferencia',
-    className: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#60A5FA]/40',
+    className: 'bg-[#EEF3F7] text-[#1E4E79] border-[#B8CEE0]',
   },
   tarjeta_debito: {
-    label: '💳 T. Débito',
+    label: 'T. DÉBITO',
     shortLabel: 'T. Débito',
-    className: 'bg-[#EEF2FF] text-[#4338CA] border-[#818CF8]/40',
+    className: 'bg-[#FAF8F5] text-[#161616] border-[#E2DFD7]',
   },
   tarjeta_credito: {
-    label: '💳 T. Crédito',
+    label: 'T. CRÉDITO',
     shortLabel: 'T. Crédito',
-    className: 'bg-[#F5F3FF] text-[#6D28D9] border-[#A78BFA]/40',
+    className: 'bg-[#FAF8F5] text-[#161616] border-[#E2DFD7]',
   },
   tarjeta: {
-    label: '💳 T. Crédito',
+    label: 'T. CRÉDITO',
     shortLabel: 'T. Crédito',
-    className: 'bg-[#F5F3FF] text-[#6D28D9] border-[#A78BFA]/40',
+    className: 'bg-[#FAF8F5] text-[#161616] border-[#E2DFD7]',
   },
   sistecredito: {
-    label: '🛍️ Sistecrédito',
+    label: 'SISTECRÉDITO',
     shortLabel: 'Sistecrédito',
-    className: 'bg-[#FEF3C7] text-[#B45309] border-[#F59E0B]/40',
+    className: 'bg-[#FEF7E0] text-[#7A5A00] border-[#FEEFC3]',
   },
   addi: {
-    label: '⚡ Addi',
+    label: 'ADDI',
     shortLabel: 'Addi',
-    className: 'bg-[#ECFEFF] text-[#0E7490] border-[#22D3EE]/40',
+    className: 'bg-[#FEF7E0] text-[#7A5A00] border-[#FEEFC3]',
   },
 };
 
 /**
- * Devuelve etiqueta y estilo visual consistente para un método de pago de factura o cuota.
+ * Devuelve etiqueta y estilo visual Wabi-Sabi consistente para un método de pago.
  */
 export function getPaymentMethodMeta(method?: string | null): PaymentMethodMeta | null {
   const key = String(method || '').trim().toLowerCase();

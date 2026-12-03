@@ -341,26 +341,20 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
                                         <span className="text-[#76746E]">Total Facturado:</span>
                                         <span className="font-mono font-bold text-[#161616]">{formatCOP(selectedInvoice.total_amount)}</span>
                                     </div>
-                                    {!loadingInstallments && installments.length > 0 && (() => {
-                                        const initialRow = installments.find(i => i.installment_number === 0);
-                                        const initialMethodMeta = getPaymentMethodMeta(initialRow?.payment_method);
-                                        return (
-                                            <>
-                                                <div className="flex justify-between items-center gap-2 text-xs">
-                                                    <span className="text-[#76746E]">
-                                                        Abono Inicial{initialMethodMeta ? ` (${initialMethodMeta.shortLabel})` : ''}:
-                                                    </span>
-                                                    <span className="font-mono font-bold text-[#137333]">{formatCOP(installmentSummary.initialAbonoAmount)}</span>
-                                                </div>
-                                                <div className="flex justify-between text-xs border-t border-[#E2DFD7] pt-1 mt-1">
-                                                    <span className="font-bold text-[#D9381E]">Saldo Pendiente:</span>
-                                                    <span className="font-mono font-bold text-sm text-[#D9381E]">
-                                                        {formatCOP(installmentSummary.pendingBalance)}
-                                                    </span>
-                                                </div>
-                                            </>
-                                        );
-                                    })()}
+                                    {!loadingInstallments && installments.length > 0 && (
+                                        <>
+                                            <div className="flex justify-between text-xs">
+                                                <span className="text-[#76746E]">Abono Inicial:</span>
+                                                <span className="font-mono font-bold text-[#137333]">{formatCOP(installmentSummary.initialAbonoAmount)}</span>
+                                            </div>
+                                            <div className="flex justify-between text-xs border-t border-[#E2DFD7] pt-1 mt-1">
+                                                <span className="font-bold text-[#D9381E]">Saldo Pendiente:</span>
+                                                <span className="font-mono font-bold text-sm text-[#D9381E]">
+                                                    {formatCOP(installmentSummary.pendingBalance)}
+                                                </span>
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
                             </div>
 
@@ -379,14 +373,13 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
                                     <table className="w-full border-collapse text-left text-xs min-w-[500px]">
                                         <thead>
                                             <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[#76746E] font-mono text-[10px] uppercase font-bold tracking-wider">
-                                                <th className="p-3">Cuota #</th>
-                                                <th className="p-3">Vencimiento</th>
-                                                <th className="p-3">Fecha de Pago</th>
-                                                <th className="p-3 text-center">Método Pago</th>
-                                                <th className="p-3 text-right">Valor Cuota</th>
-                                                <th className="p-3 text-right">Abonado</th>
-                                                <th className="p-3 text-center">Estado</th>
-                                                <th className="p-3 text-right">Acción</th>
+                                                <th className="p-3 whitespace-nowrap">Cuota #</th>
+                                                <th className="p-3 whitespace-nowrap">Vencimiento</th>
+                                                <th className="p-3 whitespace-nowrap">Fecha de Pago</th>
+                                                <th className="p-3 text-right whitespace-nowrap">Valor Cuota</th>
+                                                <th className="p-3 text-right whitespace-nowrap">Abonado</th>
+                                                <th className="p-3 text-center whitespace-nowrap">Estado</th>
+                                                <th className="p-3 text-right whitespace-nowrap">Acción</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-[#E2DFD7]">
@@ -400,32 +393,34 @@ export const LinkCartera: React.FC<CarteraModuleProps> = ({ clientId: rawClientI
 
                                                 return (
                                                     <tr key={inst.id} className="hover:bg-[#FAF8F5]/80 transition-colors">
-                                                        <td className="p-3 font-mono font-bold text-[#161616]">
+                                                        <td className="p-3 font-mono font-bold text-[#161616] whitespace-nowrap">
                                                             {inst.installment_number === 0 ? 'Abono Inicial' : `Cuota #${inst.installment_number}`}
                                                         </td>
-                                                        <td className="p-3 font-mono text-[#76746E]">
+                                                        <td className="p-3 font-mono text-[#76746E] whitespace-nowrap">
                                                             {new Date(inst.due_date).toLocaleDateString('es-CO', { year: 'numeric', month: 'short', day: 'numeric' })}
                                                         </td>
                                                         <td className="p-3 font-mono text-xs">
-                                                            {inst.paid_at ? (
-                                                                <span title={new Date(inst.paid_at).toLocaleString('es-CO')} className="text-[#137333] font-medium inline-flex items-center gap-1">
-                                                                    <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                                                                    {new Date(inst.paid_at).toLocaleDateString('es-CO', { year: 'numeric', month: 'short', day: 'numeric' })}
-                                                                </span>
+                                                            {(inst.paid_at || methodMeta) ? (
+                                                                <div className="flex flex-col items-start gap-1">
+                                                                    {inst.paid_at ? (
+                                                                        <span title={new Date(inst.paid_at).toLocaleString('es-CO')} className="text-[#137333] font-medium inline-flex items-center gap-1 whitespace-nowrap">
+                                                                            <span className="material-symbols-outlined text-[13px]">check_circle</span>
+                                                                            {new Date(inst.paid_at).toLocaleDateString('es-CO', { year: 'numeric', month: 'short', day: 'numeric' })}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-[#76746E]/50 font-mono whitespace-nowrap">—</span>
+                                                                    )}
+                                                                    {methodMeta && (
+                                                                        <span className={`px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase tracking-wider border whitespace-nowrap ${methodMeta.className}`}>
+                                                                            {methodMeta.label}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                             ) : (
                                                                 <span className="text-[#76746E]/50 font-mono">—</span>
                                                             )}
                                                         </td>
-                                                        <td className="p-3 text-center">
-                                                            {methodMeta ? (
-                                                                <span className={`px-2 py-0.5 rounded-none text-[10px] font-mono font-bold uppercase tracking-wider border inline-block ${methodMeta.className}`}>
-                                                                    {methodMeta.label}
-                                                                </span>
-                                                            ) : (
-                                                                <span className="text-[#76746E]/50 font-mono">—</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="p-3 text-right font-mono font-bold text-[#161616]">{formatCOP(amountVal)}</td>
+                                                        <td className="p-3 text-right font-mono font-bold text-[#161616] whitespace-nowrap">{formatCOP(amountVal)}</td>
                                                         <td className="p-3 text-right font-mono font-bold text-[#137333]">{formatCOP(paidVal)}</td>
                                                         <td className="p-3 text-center">
                                                             <span className={`px-2 py-0.5 rounded-none text-[9px] font-mono font-bold uppercase tracking-wider border ${visualState.className}`}>

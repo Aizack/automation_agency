@@ -126,7 +126,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                     return (
                                         <p className="flex items-center gap-2">
                                             <strong className="text-[#161616]">Abono Inicial:</strong>
-                                            <span className={`px-2 py-0.5 text-[10px] font-mono font-bold uppercase border ${initMethodMeta.className}`}>
+                                            <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap ${initMethodMeta.className}`}>
                                                 {initMethodMeta.label}
                                             </span>
                                         </p>
@@ -294,13 +294,12 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                 <table className="w-full text-left text-xs border-collapse">
                                     <thead>
                                         <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[#6B6862] uppercase font-bold tracking-wider text-[11px]">
-                                            <th className="p-3">CUOTA</th>
-                                            <th className="p-3">VENCIMIENTO</th>
-                                            <th className="p-3">FECHA DE PAGO</th>
-                                            <th className="p-3 text-center">MÉTODO PAGO</th>
-                                            <th className="p-3 text-right">VALOR</th>
-                                            <th className="p-3 text-right">ABONADO</th>
-                                            <th className="p-3 text-center">ESTADO</th>
+                                            <th className="p-3 whitespace-nowrap">CUOTA</th>
+                                            <th className="p-3 whitespace-nowrap">VENCIMIENTO</th>
+                                            <th className="p-3 whitespace-nowrap">FECHA DE PAGO</th>
+                                            <th className="p-3 text-right whitespace-nowrap">VALOR</th>
+                                            <th className="p-3 text-right whitespace-nowrap">ABONADO</th>
+                                            <th className="p-3 text-center whitespace-nowrap">ESTADO</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-[#E2DFD7]">
@@ -308,32 +307,34 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                             const methodMeta = getPaymentMethodMeta(inst.payment_method);
                                             return (
                                             <tr key={inst.id} className="hover:bg-[#FAF8F5]">
-                                                <td className="p-3 font-mono font-bold text-[#161616]">
+                                                <td className="p-3 font-mono font-bold text-[#161616] whitespace-nowrap">
                                                     {inst.installment_number === 0 ? 'Abono Inicial' : `Cuota #${inst.installment_number}`}
                                                 </td>
-                                                <td className="p-3 font-mono text-[#6B6862]">
+                                                <td className="p-3 font-mono text-[#6B6862] whitespace-nowrap">
                                                     {formatLocalDate(inst.due_date)}
                                                 </td>
                                                 <td className="p-3 font-mono text-xs">
-                                                    {inst.paid_at ? (
-                                                        <span title={new Date(inst.paid_at).toLocaleString('es-CO')} className="text-[#1E4620] font-medium inline-flex items-center gap-1">
-                                                            <span className="material-symbols-outlined text-[13px]">check_circle</span>
-                                                            {formatLocalDate(inst.paid_at)}
-                                                        </span>
+                                                    {(inst.paid_at || methodMeta) ? (
+                                                        <div className="flex flex-col items-start gap-1">
+                                                            {inst.paid_at ? (
+                                                                <span title={new Date(inst.paid_at).toLocaleString('es-CO')} className="text-[#1E4620] font-medium inline-flex items-center gap-1 whitespace-nowrap">
+                                                                    <span className="material-symbols-outlined text-[13px]">check_circle</span>
+                                                                    {formatLocalDate(inst.paid_at)}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-[#6B6862]/50 font-mono whitespace-nowrap">—</span>
+                                                            )}
+                                                            {methodMeta && (
+                                                                <span className={`px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase tracking-wider border whitespace-nowrap ${methodMeta.className}`}>
+                                                                    {methodMeta.label}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     ) : (
                                                         <span className="text-[#6B6862]/50 font-mono">—</span>
                                                     )}
                                                 </td>
-                                                <td className="p-3 text-center">
-                                                    {methodMeta ? (
-                                                        <span className={`px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider border inline-block ${methodMeta.className}`}>
-                                                            {methodMeta.label}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-[#6B6862]/50 font-mono">—</span>
-                                                    )}
-                                                </td>
-                                                <td className="p-3 text-right font-mono font-bold text-[#161616]">
+                                                <td className="p-3 text-right font-mono font-bold text-[#161616] whitespace-nowrap">
                                                     {formatPrice(parseFloat(inst.amount))}
                                                 </td>
                                                 <td className="p-3 text-right font-mono font-bold text-[#1E4620]">

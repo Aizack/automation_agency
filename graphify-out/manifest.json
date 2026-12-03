@@ -2274,9 +2274,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/InvoiceDetailModal.tsx": {
-    "mtime": 1796321153.6345785,
-    "seen": 1796321266.6697543,
-    "ast_hash": "c4ece5a74568c339fd393ca155787222",
+    "mtime": 1796321591.8937013,
+    "seen": 1796321679.721668,
+    "ast_hash": "f1c40127230ab48ef9f4938497fda127",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/PaymentReceiptLightbox.tsx": {
@@ -2388,9 +2388,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/linkCartera.tsx": {
-    "mtime": 1796321151.7072787,
-    "seen": 1796321266.6606252,
-    "ast_hash": "e466c548cd4973cdc65f8b481a1a21f8",
+    "mtime": 1796321588.5661638,
+    "seen": 1796321679.715772,
+    "ast_hash": "0c9ff66738c8d3a32a507e2c41b8a924",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cartera/modals/PaymentInstallmentModal.tsx": {
@@ -3780,9 +3780,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/utils/paymentMethodBadge.ts": {
-    "mtime": 1796321118.5841906,
-    "seen": 1796321266.6805,
-    "ast_hash": "628903c7c90cd0e5d1a732c2ae38d531",
+    "mtime": 1796321585.2910266,
+    "seen": 1796321679.729841,
+    "ast_hash": "936a6565cf8d394d411fad382bcba247",
     "semantic_hash": ""
   }
 }

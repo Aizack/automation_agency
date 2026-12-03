@@ -38480,18 +38480,6 @@
     },
     {
       "source": "dashboard_src_modulos_cartera_linkcartera_linkcartera",
-      "target": "dashboard_src_utils_paymentmethodbadge_getpaymentmethodmeta",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "dashboard/src/modulos/Cartera/linkCartera.tsx",
-      "source_location": "L346",
-      "weight": 1.0
-    },
-    {
-      "source": "dashboard_src_modulos_cartera_linkcartera_linkcartera",
       "target": "dashboard_src_modulos_cartera_functions_carteracalculators_getinstallmentvisualstate",
       "relation": "calls",
       "_origin": "ast",
@@ -38499,7 +38487,19 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/Cartera/linkCartera.tsx",
-      "source_location": "L396",
+      "source_location": "L389",
+      "weight": 1.0
+    },
+    {
+      "source": "dashboard_src_modulos_cartera_linkcartera_linkcartera",
+      "target": "dashboard_src_utils_paymentmethodbadge_getpaymentmethodmeta",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "dashboard/src/modulos/Cartera/linkCartera.tsx",
+      "source_location": "L390",
       "weight": 1.0
     },
     {
@@ -38511,7 +38511,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "dashboard/src/modulos/Cartera/linkCartera.tsx",
-      "source_location": "L450",
+      "source_location": "L445",
       "weight": 1.0
     },
     {
@@ -98586,5 +98586,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "29e4793812042905bbd7ee1a5e9843806cbf0e36"
+  "built_at_commit": "00c670b88dca2e3de25609ae47d1a4711135813d"
 }
