@@ -28,6 +28,7 @@
 :root,
 html,
 [data-theme='wabi-sabi-koi'] {
+  color-scheme: light;
   /* --- WABI-SABI PAPER (KOI ERP Exclusivo Sistema de Diseño) --- */
   --bg-color: #F6F4EE;
   --bg-paper: #F6F4EE;
@@ -106,6 +107,15 @@ html,
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
+}
+
+html:not([data-theme='obsidian-pro']):not([data-theme='obsidian-gold']):not([data-theme='obsidian-precision']) select {
+  color-scheme: light;
+}
+html:not([data-theme='obsidian-pro']):not([data-theme='obsidian-gold']):not([data-theme='obsidian-precision']) select option,
+html:not([data-theme='obsidian-pro']):not([data-theme='obsidian-gold']):not([data-theme='obsidian-precision']) select optgroup {
+  background-color: #FAF8F3;
+  color: #161616;
 }
 
 html[data-theme='obsidian-gold'],

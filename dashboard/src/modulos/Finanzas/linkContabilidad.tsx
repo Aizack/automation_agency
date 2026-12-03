@@ -204,7 +204,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                   setIsSpecificMonthMode(true);
                 }
               }}
-              className="bg-transparent text-xs font-mono font-bold text-[#161616] outline-none cursor-pointer border-0 py-1"
+              className="bg-white text-xs font-mono font-bold text-[#161616] outline-none cursor-pointer border-0 py-1"
             >
               {[
                 { m: 1, name: 'Enero' },
@@ -220,7 +220,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                 { m: 11, name: 'Noviembre' },
                 { m: 12, name: 'Diciembre' }
               ].map(item => (
-                <option key={item.m} value={item.m}>{item.name}</option>
+                <option key={item.m} value={item.m} className="bg-[#FAF8F3] text-[#161616]">{item.name}</option>
               ))}
             </select>
 
@@ -233,10 +233,10 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                   setIsSpecificMonthMode(true);
                 }
               }}
-              className="bg-transparent text-xs font-mono font-bold text-[#161616] outline-none cursor-pointer border-0 py-1"
+              className="bg-white text-xs font-mono font-bold text-[#161616] outline-none cursor-pointer border-0 py-1"
             >
               {[2024, 2025, 2026, 2027, 2028].map(y => (
-                <option key={y} value={y}>{y}</option>
+                <option key={y} value={y} className="bg-[#FAF8F3] text-[#161616]">{y}</option>
               ))}
             </select>
           </div>

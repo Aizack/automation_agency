@@ -3546,9 +3546,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Finanzas/linkContabilidad.tsx": {
-    "mtime": 1795716621.7613297,
-    "seen": 1795717503.5329986,
-    "ast_hash": "d2a8d20fe7d55e27918636aa54a9938f",
+    "mtime": 1796322507.8749564,
+    "seen": 1796322609.8617914,
+    "ast_hash": "a74612313c88bbe88f1d139fee61d00e",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Finanzas/linkCotizaciones.tsx": {
