@@ -63,6 +63,57 @@ export class MetaWhatsAppService {
   }
 
   /**
+   * Envía una imagen por Meta Graph API usando un mediaId existente de Meta o una URL pública.
+   */
+  static async sendMetaImageMessage(
+    phoneNumberId: string,
+    toPhone: string,
+    mediaIdOrUrl: string,
+    caption: string,
+    accessToken: string
+  ): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      if (!toPhone || !mediaIdOrUrl) {
+        return { success: false, error: 'toPhone o mediaIdOrUrl inválido' };
+      }
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
+      const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+
+      const isUrl = /^https?:\/\//i.test(mediaIdOrUrl);
+      const imagePayload: any = isUrl ? { link: mediaIdOrUrl } : { id: mediaIdOrUrl };
+      if (caption) imagePayload.caption = caption.slice(0, 1024);
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: destination,
+          type: 'image',
+          image: imagePayload
+        })
+      });
+
+      const resData: any = await response.json();
+      if (!response.ok) {
+        console.error(`[Meta API Image Sender] Error enviando imagen a ${destination}:`, resData);
+        return { success: false, error: resData.error?.message || 'Error enviando imagen en Meta' };
+      }
+
+      console.log(`[Meta API Image Sender] ✅ Imagen enviada exitosamente a ${destination} (ID: ${resData.messages?.[0]?.id})`);
+      return { success: true, data: resData };
+    } catch (error: any) {
+      console.error('[Meta API Image Sender] Excepción de red:', error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
    * Envía un código OTP usando la plantilla oficial de autenticación de Meta (frant_auth_otp).
    * Al ser de categoría AUTHENTICATION aprobada por Meta, se entrega SIEMPRE incluso fuera de la ventana de 24h.
    */
@@ -198,7 +249,7 @@ export class MetaWhatsAppService {
 
             // 1. Buscar qué tenant / cliente posee este phoneNumberId o displayPhoneNumber
             let tenantId = 'admin';
-            let metaToken = process.env.META_WA_TOKEN || 'EAAVzPHiUbzkBSo16d1EoBBta7HHnw8gO5ZAlv25tzhZAhdf7gydQM5EUHruHotZCZB9D8ae8V7Le2RE9ZCSmZCDYlKrpl2F7R79ZCSoZCn0SKqBOWo0mKgUZAYR4lA9XHwgGy3s2J1QGGpUZCtDTs59lBghYqbmlYpAFZBEHZBl4bWZC3NAMGS61PoSIR2Q9h1jj8rscYa7XryvKVPrOaRoPcxnqQJZBZCO71AXYHm4RxPsXgYeCS2LmrPwQm3hLZCINsAzLWkHnnjiLCQIGFdkemoWwZAoZBdXEonPUutGFBXusEZD';
+            let metaToken = process.env.META_WA_TOKEN || '';
 
             try {
               const tenantRes = await pool.query(
@@ -225,9 +276,20 @@ export class MetaWhatsAppService {
             }
 
             // 1.b Resolver el texto a procesar según el tipo de mensaje (texto, nota de voz, imagen, botones, otros)
-            const resolved = await this.resolveIncomingContent(msg, tenantId, senderPhone, metaToken);
+            const resolved = await this.resolveIncomingContent(msg, tenantId, senderPhone, metaToken, phoneNumberId);
             if (resolved.directReply) {
               await this.sendMetaTextMessage(phoneNumberId, senderPhone, resolved.directReply, metaToken, msg.id);
+              if (resolved.logMessageText) {
+                try {
+                  await pool.query(
+                    `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+                     VALUES ($1, $2, $3, $4, 0, 0, 0)`,
+                    [tenantId, senderPhone, resolved.logMessageText, resolved.directReply]
+                  );
+                } catch (logErr: any) {
+                  console.warn('[Meta Webhook] No se pudo registrar interacción de medio:', logErr?.message);
+                }
+              }
             }
             if (!resolved.text) continue;
             const messageBody = resolved.text;
@@ -274,8 +336,9 @@ export class MetaWhatsAppService {
     msg: any,
     tenantId: string,
     senderPhone: string,
-    accessToken: string
-  ): Promise<{ text?: string; directReply?: string }> {
+    accessToken: string,
+    phoneNumberId?: string
+  ): Promise<{ text?: string; directReply?: string; logMessageText?: string }> {
     const {
       MEDIA_REPLIES,
       transcribeVoiceNote,
@@ -293,36 +356,117 @@ export class MetaWhatsAppService {
           msg.interactive?.button_reply?.title ||
           msg.interactive?.list_reply?.title ||
           msg.interactive?.nfm_reply?.body;
-        return title ? { text: String(title) } : { directReply: MEDIA_REPLIES.other };
+        return title ? { text: String(title) } : { directReply: MEDIA_REPLIES.other, logMessageText: '[Interacción sin texto]' };
       }
 
       case 'button':
-        return msg.button?.text ? { text: String(msg.button.text) } : { directReply: MEDIA_REPLIES.other };
+        return msg.button?.text ? { text: String(msg.button.text) } : { directReply: MEDIA_REPLIES.other, logMessageText: '[Botón sin texto]' };
 
       case 'audio': {
         const mediaId = msg.audio?.id;
-        if (!mediaId) return { directReply: MEDIA_REPLIES.audioDisabled };
+        if (!mediaId) return { directReply: MEDIA_REPLIES.audioDisabled, logMessageText: '[Nota de voz no procesada]' };
 
         const media = await this.downloadMetaMedia(mediaId, accessToken, getAudioMaxBytes());
         if (!media.ok) {
-          return { directReply: replyForTranscriptionFailure(media.reason === 'too_long' ? 'too_long' : 'error') };
+          return {
+            directReply: replyForTranscriptionFailure(media.reason === 'too_long' ? 'too_long' : 'error'),
+            logMessageText: `[Nota de voz: ${media.reason === 'too_long' ? 'demasiado larga' : 'error de descarga'}]`
+          };
         }
 
         const result = await transcribeVoiceNote(tenantId, media.buffer, media.mimeType || msg.audio?.mime_type);
-        if (!result.ok) return { directReply: replyForTranscriptionFailure(result.reason) };
+        if (!result.ok) {
+          return {
+            directReply: replyForTranscriptionFailure(result.reason),
+            logMessageText: `[Nota de voz: ${result.reason}]`
+          };
+        }
         return { text: result.text };
       }
 
-      case 'image':
-        // Aviso al dueño en segundo plano; nunca se confirma un pago automáticamente
-        notifyOwnerAboutImage(tenantId, senderPhone, msg.image?.caption).catch(() => {});
-        return { directReply: MEDIA_REPLIES.image };
+      case 'image': {
+        const mediaId: string | undefined = msg.image?.id;
+        const caption: string = msg.image?.caption ? String(msg.image.caption).trim() : '';
+        let publicImageUrl = '';
+        let pendingInvoice: any = null;
+
+        // 1. Verificar si el cliente tiene una factura pendiente para asociar el comprobante
+        try {
+          const cleanSender = senderPhone.replace(/[^0-9]/g, '');
+          const cleanNoCountry = cleanSender.replace(/^57/, '');
+          const pendingInvoiceRes = await pool.query(
+            `SELECT id, invoice_number, customer_name, total_amount, client_id
+             FROM invoices
+             WHERE (customer_phone = $1 OR customer_phone = $2 OR customer_phone = $3)
+               AND status = 'pending' AND client_id = $4
+             ORDER BY created_at DESC LIMIT 1`,
+            [cleanSender, cleanNoCountry, `+${cleanSender}`, tenantId]
+          );
+          if (pendingInvoiceRes.rows.length > 0) {
+            pendingInvoice = pendingInvoiceRes.rows[0];
+          }
+        } catch (invErr: any) {
+          console.warn('[Meta Image] Error consultando facturas pendientes:', invErr?.message);
+        }
+
+        // 2. Descargar imagen de Meta y guardarla vía storageService (R2 o /uploads local) para que sea visible en el panel
+        if (mediaId) {
+          try {
+            const imgMedia = await this.downloadMetaMedia(mediaId, accessToken, 10 * 1024 * 1024);
+            if (imgMedia.ok) {
+              const { uploadTenantFile } = await import('./storageService');
+              const mime = imgMedia.mimeType || msg.image?.mime_type || 'image/jpeg';
+              const ext = mime.includes('png') ? '.png' : mime.includes('webp') ? '.webp' : '.jpg';
+              const prefix = pendingInvoice ? `receipt_${pendingInvoice.id}` : `wa_img_${senderPhone.replace(/[^0-9a-zA-Z]/g, '')}`;
+              const fileName = `${prefix}_${Date.now()}${ext}`;
+
+              publicImageUrl = await uploadTenantFile(
+                tenantId,
+                pendingInvoice ? 'receipts' : 'media',
+                fileName,
+                imgMedia.buffer,
+                mime
+              );
+
+              if (pendingInvoice) {
+                await pool.query(
+                  `UPDATE invoices SET payment_receipt_url = $1, updated_at = NOW() WHERE id = $2`,
+                  [publicImageUrl, pendingInvoice.id]
+                );
+              }
+            }
+          } catch (dlErr: any) {
+            console.warn('[Meta Image] Error guardando imagen entrante:', dlErr?.message);
+          }
+        }
+
+        // 3. Reenviar la imagen real al dueño en segundo plano; nunca se confirma un pago automáticamente
+        notifyOwnerAboutImage(tenantId, senderPhone, caption || undefined, {
+          phoneNumberId,
+          accessToken,
+          mediaId,
+          imageUrl: publicImageUrl || undefined,
+          invoiceNumber: pendingInvoice?.invoice_number,
+          invoiceAmount: pendingInvoice?.total_amount
+        }).catch(() => {});
+
+        const directReply = pendingInvoice
+          ? `📸 *¡Comprobante de Pago Recibido!*\n\n` +
+            `Hemos asociado tu soporte a la *Factura #${pendingInvoice.invoice_number}* por valor de *$${parseFloat(pendingInvoice.total_amount).toLocaleString('es-CO')}*.\n\n` +
+            `Nuestro equipo verificará tu pago en breve.`
+          : MEDIA_REPLIES.image;
+
+        const imgTag = publicImageUrl ? `[IMG:${publicImageUrl}]` : '[Imagen recibida]';
+        const logMessageText = caption ? `${imgTag}\n${caption}` : imgTag;
+
+        return { directReply, logMessageText };
+      }
 
       case 'sticker':
         return {};
 
       default:
-        return { directReply: MEDIA_REPLIES.other };
+        return { directReply: MEDIA_REPLIES.other, logMessageText: `[Archivo recibido: ${msg.type}]` };
     }
   }
 

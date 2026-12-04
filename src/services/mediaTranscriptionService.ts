@@ -174,27 +174,58 @@ export function replyForTranscriptionFailure(reason: string): string {
   }
 }
 
+export interface OwnerImageNotifyOptions {
+  phoneNumberId?: string;
+  accessToken?: string;
+  mediaId?: string;
+  imageUrl?: string;
+  invoiceNumber?: string;
+  invoiceAmount?: number | string;
+}
+
 /**
  * Avisa al dueño del negocio (owner_phone) que un cliente envió una imagen,
- * para que un humano la revise (p. ej. comprobantes de pago). Nunca confirma pagos solo.
+ * reenviando la imagen real por Meta Cloud API cuando está disponible.
+ * Nunca confirma pagos automáticamente.
  */
 export async function notifyOwnerAboutImage(
   clientId: string,
   customerPhone: string,
-  caption?: string
+  caption?: string,
+  options?: OwnerImageNotifyOptions
 ): Promise<void> {
   try {
     const res = await pool.query(`SELECT owner_phone FROM clients WHERE id = $1 LIMIT 1`, [clientId]);
     const ownerPhone = String(res.rows[0]?.owner_phone || '').replace(/[^0-9]/g, '');
     if (!ownerPhone || ownerPhone === String(customerPhone).replace(/[^0-9]/g, '')) return;
 
-    const { sendWhatsAppTextMessage } = await import('./whatsapp');
+    const header = options?.invoiceNumber
+      ? `📸 *Comprobante asociado a Factura #${options.invoiceNumber}*${options.invoiceAmount ? ` ($${parseFloat(String(options.invoiceAmount)).toLocaleString('es-CO')})` : ''}`
+      : `📸 *Imagen recibida de un cliente*`;
+
     const text =
-      `📸 *Imagen recibida de un cliente*\n\n` +
+      `${header}\n\n` +
       `Cliente: +${customerPhone}\n` +
-      (caption ? `Mensaje: "${caption}"\n` : '') +
-      `\nPuede ser un comprobante de pago. Revísala directamente en el chat antes de confirmar cualquier pago.`;
-    await sendWhatsAppTextMessage(ownerPhone, text, clientId);
+      (caption ? `Mensaje: "${caption.slice(0, 300)}"\n` : '') +
+      `\nRevísala antes de confirmar cualquier pago.`;
+
+    // Si viene por Meta Cloud API, reenviar la foto directamente al WhatsApp del dueño con el caption
+    if (options?.phoneNumberId && options?.accessToken && options?.mediaId) {
+      const { MetaWhatsAppService } = await import('./metaWhatsAppService');
+      const imgRes = await MetaWhatsAppService.sendMetaImageMessage(
+        options.phoneNumberId,
+        ownerPhone,
+        options.mediaId,
+        text.slice(0, 1000),
+        options.accessToken
+      );
+      if (imgRes.success) return;
+      console.warn('[Media Notify] Reenvío de imagen por Meta falló, usando fallback de texto:', imgRes.error);
+    }
+
+    const { sendWhatsAppTextMessage } = await import('./whatsapp');
+    const fallbackText = options?.imageUrl ? `${text}\n\n🔗 Ver imagen en el panel.` : text;
+    await sendWhatsAppTextMessage(ownerPhone, fallbackText, clientId);
   } catch (err: any) {
     console.warn('[Media Notify] No se pudo avisar al dueño sobre la imagen:', err?.message || err);
   }

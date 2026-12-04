@@ -514,7 +514,7 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
         messages: sorted,
         lastTimestamp: lastItem.timestamp,
         totalCost,
-        lastMessageText: lastItem.message_text,
+        lastMessageText: lastItem.message_text.replace(/^\[IMG:[^\]]+\]\s*/, '📸 Imagen: '),
         lastResponseText: lastItem.response_text
       });
     });
@@ -966,7 +966,28 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
                               </span>
                               <span>{new Date(msg.timestamp).toLocaleString()}</span>
                             </div>
-                            <p className="text-[#1C1B1A] leading-relaxed whitespace-pre-wrap">{msg.message_text}</p>
+                            {(() => {
+                              const imgMatch = msg.message_text.match(/^\[IMG:([^\]]+)\]\s*([\s\S]*)$/);
+                              if (imgMatch) {
+                                const imgUrl = imgMatch[1];
+                                const captionText = imgMatch[2]?.trim();
+                                return (
+                                  <div className="space-y-2">
+                                    <a href={imgUrl} target="_blank" rel="noopener noreferrer" className="block">
+                                      <img
+                                        src={imgUrl}
+                                        alt="Imagen enviada por el cliente"
+                                        className="max-w-[260px] max-h-[260px] rounded-xl border border-[#E2DFD7] object-cover hover:opacity-90 transition-opacity cursor-pointer"
+                                      />
+                                    </a>
+                                    {captionText && (
+                                      <p className="text-[#1C1B1A] leading-relaxed whitespace-pre-wrap">{captionText}</p>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              return <p className="text-[#1C1B1A] leading-relaxed whitespace-pre-wrap">{msg.message_text}</p>;
+                            })()}
                           </div>
                         </div>
 
