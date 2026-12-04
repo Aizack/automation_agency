@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "src/agents/base.ts": {
-    "mtime": 1794599896.8887706,
-    "seen": 1795741304.912401,
-    "ast_hash": "8dfc187b50dc6bad89adfe0f2d5a49b1",
+    "mtime": 1796362965.838465,
+    "seen": 1796363067.812025,
+    "ast_hash": "756c8c3510ec8c12f8abe6b4a3f65bae",
     "semantic_hash": ""
   },
   "src/core/config.ts": {
@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "src/database/initDb.ts": {
-    "mtime": 1796144496.5016484,
-    "seen": 1796144713.3823876,
-    "ast_hash": "b1c5281b9723eb6ebf00a177412456b5",
+    "mtime": 1796362978.3094711,
+    "seen": 1796363067.8124492,
+    "ast_hash": "53d4ad27b9d3c8a438930eb71091ba94",
     "semantic_hash": ""
   },
   "src/database/postgres.ts": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796321092.5675693,
-    "seen": 1796321266.7013378,
-    "ast_hash": "87a42d06a4951d6e9a41dc438c36c2fe",
+    "mtime": 1796363001.7750852,
+    "seen": 1796363067.8171327,
+    "ast_hash": "2b889d1c96be6e94a86d053187e2c433",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -402,9 +402,9 @@
     "semantic_hash": ""
   },
   "src/services/whatsapp.ts": {
-    "mtime": 1792012180.8079128,
-    "seen": 1792012473.587928,
-    "ast_hash": "186276786f439b239b44c2183f47821b",
+    "mtime": 1796346464.3986585,
+    "seen": 1796363067.8204377,
+    "ast_hash": "9aa83f2b2a9194e9e90d28894b742b41",
     "semantic_hash": ""
   },
   "src/tools/agendarCita.ts": {
@@ -534,9 +534,9 @@
     "semantic_hash": ""
   },
   "src/agents/autoFixAgent.ts": {
-    "mtime": 1790799704.225562,
-    "seen": 1791751858.7983134,
-    "ast_hash": "5c95917aca77395bf0c3dfc05f2ea9a5",
+    "mtime": 1796362968.5443468,
+    "seen": 1796363067.8120215,
+    "ast_hash": "fc8dd796356cdc3ac58693f0d347d83b",
     "semantic_hash": ""
   },
   ".agents/rules/graphify.md": {
@@ -1944,9 +1944,9 @@
     "semantic_hash": ""
   },
   "src/services/metaWhatsAppService.ts": {
-    "mtime": 1794620572.0627825,
-    "seen": 1795741304.9192836,
-    "ast_hash": "eadf7ebaaf7a46f945b02db1425bb171",
+    "mtime": 1796346442.5482593,
+    "seen": 1796363067.819242,
+    "ast_hash": "c0bdfe00dac8f83636192c73223b18d0",
     "semantic_hash": ""
   },
   "src/services/mfaService.ts": {
@@ -2070,9 +2070,9 @@
     "semantic_hash": ""
   },
   "src/services/devopsAgent.ts": {
-    "mtime": 1792897981.3971424,
-    "seen": 1793203793.3459811,
-    "ast_hash": "bde993e89194ce741f179a45035e6778",
+    "mtime": 1796362971.851797,
+    "seen": 1796363067.817748,
+    "ast_hash": "46cdef3d9c4e04d4a97058c9a48d5830",
     "semantic_hash": ""
   },
   "ARQUITECTURA_LANDINGS_FRANT_Y_DIAZLAB.md": {
@@ -3774,15 +3774,27 @@
     "semantic_hash": ""
   },
   "src/services/supportAiService.ts": {
-    "mtime": 1796163798.4315808,
-    "seen": 1796163910.4665592,
-    "ast_hash": "365f40ac151968bda1c6381a45eafaa9",
+    "mtime": 1796362961.4419785,
+    "seen": 1796363067.820302,
+    "ast_hash": "6bcaed47ee4b6ebbc6852f454bb52195",
     "semantic_hash": ""
   },
   "dashboard/src/utils/paymentMethodBadge.ts": {
     "mtime": 1796321585.2910266,
     "seen": 1796321679.729841,
     "ast_hash": "936a6565cf8d394d411fad382bcba247",
+    "semantic_hash": ""
+  },
+  "src/config/geminiModels.ts": {
+    "mtime": 1796362811.9306326,
+    "seen": 1796363067.812028,
+    "ast_hash": "1f2f24c747e3a5718f73bd41f11ace6f",
+    "semantic_hash": ""
+  },
+  "src/services/mediaTranscriptionService.ts": {
+    "mtime": 1796362958.4345462,
+    "seen": 1796363067.8192384,
+    "ast_hash": "b9f9ad38ae3f8224f5214f659b9b03a0",
     "semantic_hash": ""
   }
 }

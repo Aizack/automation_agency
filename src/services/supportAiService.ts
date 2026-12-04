@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { pool } from '../database/postgres';
 import { GuardrailsService } from './guardrailsService';
 import { logAudit } from './auditService';
+import { GEMINI_TOOLS_MODELS, buildGeminiConfig } from '../config/geminiModels';
 
 export interface SupportUserContext {
   clientId: string;
@@ -775,19 +776,16 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
 
     const createdRequests: any[] = [];
     const ai = this.getAIClient();
-    const candidateModels = [process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-3.8-flash'];
+    const candidateModels = GEMINI_TOOLS_MODELS;
     let replyText = '';
 
     for (const modelName of candidateModels) {
       try {
         const localContents = JSON.parse(JSON.stringify(contents));
-        const genConfig: any = {
+        const genConfig = buildGeminiConfig(modelName, {
           systemInstruction,
           tools: [{ functionDeclarations: declarations }],
-        };
-        if (modelName.startsWith('gemini-2.5')) {
-          genConfig.thinkingConfig = { thinkingBudget: 0 };
-        }
+        });
         for (let turn = 0; turn < 6; turn++) {
           const result: any = await ai.models.generateContent({
             model: modelName,

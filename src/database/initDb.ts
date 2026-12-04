@@ -1647,6 +1647,15 @@ export const initDatabase = async () => {
             );
             CREATE INDEX IF NOT EXISTS idx_ai_support_messages_user
                 ON ai_support_messages(client_id, user_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS media_transcription_usage (
+                client_id VARCHAR(100) NOT NULL,
+                period CHAR(7) NOT NULL,
+                audio_count INT NOT NULL DEFAULT 0,
+                input_tokens BIGINT NOT NULL DEFAULT 0,
+                updated_at TIMESTAMP DEFAULT NOW(),
+                PRIMARY KEY (client_id, period)
+            );
         `);
 
         // Sincronización de contact_name a full_name en users para corregir nombres de tienda en accesos

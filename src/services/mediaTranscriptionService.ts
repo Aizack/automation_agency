@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { pool } from '../database/postgres';
+import { GEMINI_TRANSCRIPTION_MODELS, buildGeminiConfig } from '../config/geminiModels';
 
 /**
  * Servicio de Medios Entrantes (Notas de voz / Imágenes / Otros)
@@ -11,7 +12,7 @@ import { pool } from '../database/postgres';
  *
  * Variables de entorno opcionales:
  *   AUDIO_TRANSCRIPTION_ENABLED = true | false   (default: true)
- *   AUDIO_TRANSCRIPTION_MODEL   = modelo Gemini   (default: gemini-3.7-flash)
+ *   AUDIO_TRANSCRIPTION_MODEL   = modelo Gemini   (default: gemini-3.5-flash-lite con fallback automático)
  *   AUDIO_MAX_BYTES             = bytes máximos   (default: 1000000 ≈ 4-5 min de nota de voz)
  *   AUDIO_MONTHLY_CAP           = audios/mes por tenant (default: 1000)
  */
@@ -36,7 +37,6 @@ export type TranscriptionResult =
   | { ok: false; reason: 'disabled' | 'too_long' | 'cap_reached' | 'unclear' | 'error' };
 
 const isEnabled = () => (process.env.AUDIO_TRANSCRIPTION_ENABLED || 'true').toLowerCase() !== 'false';
-const getModel = () => process.env.AUDIO_TRANSCRIPTION_MODEL || 'gemini-3.7-flash';
 export const getAudioMaxBytes = () => parseInt(process.env.AUDIO_MAX_BYTES || '1000000', 10);
 const getMonthlyCap = () => parseInt(process.env.AUDIO_MONTHLY_CAP || '1000', 10);
 
@@ -111,23 +111,39 @@ export async function transcribeVoiceNote(
     const cleanMime = (mimeType || 'audio/ogg').split(';')[0].trim() || 'audio/ogg';
 
     const ai = new GoogleGenAI({ apiKey });
-    const response: any = await ai.models.generateContent({
-      model: getModel(),
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { inlineData: { mimeType: cleanMime, data: audio.toString('base64') } },
+    let response: any = null;
+    let lastErr: any = null;
+
+    for (const modelName of GEMINI_TRANSCRIPTION_MODELS) {
+      try {
+        const cfg = buildGeminiConfig(modelName);
+        const req: any = {
+          model: modelName,
+          contents: [
             {
-              text:
-                'Transcribe literalmente esta nota de voz de WhatsApp de un cliente de un negocio. ' +
-                'Devuelve SOLO el texto transcrito, sin comillas, sin comentarios y sin traducir. ' +
-                'Si no hay voz entendible, responde exactamente: [INAUDIBLE]'
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType: cleanMime, data: audio.toString('base64') } },
+                {
+                  text:
+                    'Transcribe literalmente esta nota de voz de WhatsApp de un cliente de un negocio. ' +
+                    'Devuelve SOLO el texto transcrito, sin comillas, sin comentarios y sin traducir. ' +
+                    'Si no hay voz entendible, responde exactamente: [INAUDIBLE]'
+                }
+              ]
             }
           ]
-        }
-      ]
-    });
+        };
+        if (Object.keys(cfg).length > 0) req.config = cfg;
+        response = await ai.models.generateContent(req);
+        break;
+      } catch (modelErr: any) {
+        lastErr = modelErr;
+        console.warn(`[Media Transcription] ⚠️ Falló modelo '${modelName}', probando fallback:`, modelErr?.message || modelErr);
+      }
+    }
+
+    if (!response) throw lastErr || new Error('Sin respuesta de modelos Gemini para transcripción');
 
     const text = String(response?.text || '').trim();
     const inputTokens = Number(response?.usageMetadata?.promptTokenCount || 0);

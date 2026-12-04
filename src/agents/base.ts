@@ -2,6 +2,7 @@ import { ClientConfig } from '../core/config';
 import { GoogleGenAI } from '@google/genai';
 import fs from 'fs';
 import path from 'path';
+import { GEMINI_DEFAULT_CHAT_MODEL, GEMINI_LITE_MODELS, buildGeminiConfig } from '../config/geminiModels';
 
 import { VectorDatabase } from '../database/vectorDb';
 import { GuardrailsService } from '../services/guardrailsService';
@@ -267,7 +268,8 @@ export class AIAgent {
     try {
       if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "API_KEY_MISSING") {
         const ai = this.getAIClient();
-        const selectedModel = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+        const candidateModels = Array.from(new Set([GEMINI_DEFAULT_CHAT_MODEL, ...GEMINI_LITE_MODELS]));
+        let selectedModel = candidateModels[0];
 
         // Recuperar historial de conversación
         const pastTurns: any[] = [];
@@ -306,11 +308,24 @@ export class AIAgent {
             configObj.tools = [{ functionDeclarations: declarations }];
           }
 
-          const result: any = await ai.models.generateContent({
-            model: selectedModel,
-            contents: contents,
-            config: configObj
-          });
+          let result: any = null;
+          let lastModelErr: any = null;
+          const orderedModels = Array.from(new Set([selectedModel, ...candidateModels]));
+          for (const modelName of orderedModels) {
+            try {
+              result = await ai.models.generateContent({
+                model: modelName,
+                contents: contents,
+                config: buildGeminiConfig(modelName, configObj)
+              });
+              selectedModel = modelName;
+              break;
+            } catch (mErr: any) {
+              lastModelErr = mErr;
+              console.warn(`[Agente AI] ⚠️ Falló modelo '${modelName}', intentando fallback:`, mErr?.message || mErr);
+            }
+          }
+          if (!result) throw lastModelErr || new Error('Sin respuesta de modelos Gemini');
 
           const usage = result.usageMetadata;
           if (usage) {

@@ -1,5 +1,6 @@
 import { pool } from '../database/postgres';
 import { GoogleGenAI } from '@google/genai';
+import { GEMINI_LITE_PRIMARY } from '../config/geminiModels';
 
 export interface TicketFixResult {
   success: boolean;
@@ -127,13 +128,13 @@ export async function runAutoFixAgent(clientId: string, ticketId: string): Promi
         `;
 
         const result: any = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: GEMINI_LITE_PRIMARY,
           contents: reasoningPrompt
         });
 
-        aiReasoningDiagnosis = result.text ? `\n\n🔍 Diagnóstico Agéntico (Gemini 3.8 Flash):\n${result.text.trim()}` : "";
+        aiReasoningDiagnosis = result.text ? `\n\n🔍 Diagnóstico Agéntico (${GEMINI_LITE_PRIMARY}):\n${result.text.trim()}` : "";
       } catch (llmErr) {
-        console.warn("[AutoFix Agent] No se pudo obtener diagnóstico LLM 3.8:", llmErr);
+        console.warn("[AutoFix Agent] No se pudo obtener diagnóstico LLM:", llmErr);
       }
     }
 

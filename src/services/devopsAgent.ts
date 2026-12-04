@@ -3,6 +3,7 @@ import { pool } from '../database/postgres';
 import { exec } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { GEMINI_DEFAULT_CHAT_MODEL } from '../config/geminiModels';
 
 /**
  * Ejecuta un comando en la shell del servidor con timeout de seguridad.
@@ -212,7 +213,7 @@ export async function processDevOpsInstruction(instruction: string, senderPhone:
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const modelName = GEMINI_DEFAULT_CHAT_MODEL;
 
   const systemPrompt = `
 Eres Antigravity DevOps, el Asistente Ingeniero de Software y Administrador de Sistemas Autónomo de Diaz Lab y Frant ERP.

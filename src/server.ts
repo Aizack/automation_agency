@@ -1,4 +1,5 @@
 import { encryptToken, decryptToken, signOAuthState, verifyOAuthState } from './services/cryptoService';
+import { GEMINI_LITE_PRIMARY, GEMINI_LITE_MODELS, buildGeminiConfig } from './config/geminiModels';
 import express, { Request, Response, NextFunction } from 'express';
 import 'dotenv/config';
 import { runFactusDianTestSet, emitFactusInvoice } from './services/factusService';
@@ -5545,7 +5546,7 @@ Si algún dato no es legible o no está presente en la factura, usa valores vac�
         };
 
         const result: any = await ai.models.generateContent({
-          model: "gemini-3.7-flash",
+          model: GEMINI_LITE_PRIMARY,
           contents: [
             {
               parts: [
@@ -9933,11 +9934,12 @@ app.post('/api/clients/:clientId/ai-agent/chat', authenticateToken as any, autho
 Tu objetivo es ayudar al usuario (administrador o empleado) a gestionar el inventario, ventas, clientes, facturación y operaciones diarias.
 Responde de forma clara, amable, concisa y en español. Si el usuario te saluda o pregunta qué puedes hacer, preséntate brevemente como Frant IA.`;
 
-    const candidateModels = [process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-3.8-flash'];
+    const candidateModels = GEMINI_LITE_MODELS;
     let responseText = '';
     for (const modelName of candidateModels) {
       try {
-        const aiResult: any = await ai.models.generateContent({
+        const cfg = buildGeminiConfig(modelName);
+        const reqPayload: any = {
           model: modelName,
           contents: [
             {
@@ -9947,7 +9949,9 @@ Responde de forma clara, amable, concisa y en español. Si el usuario te saluda 
               ]
             }
           ]
-        });
+        };
+        if (Object.keys(cfg).length > 0) reqPayload.config = cfg;
+        const aiResult: any = await ai.models.generateContent(reqPayload);
         responseText = (aiResult.text || "").trim();
         if (responseText) break;
       } catch (modelErr: any) {
@@ -10191,7 +10195,7 @@ async function startMarketingCampaignWorker(clientId: string, campaignId: string
         Devuelve exclusivamente el mensaje reescrito final, listo para enviar. Sin introducciones, explicaciones, ni comillas.`;
 
         const aiResult: any = await ai.models.generateContent({
-          model: "gemini-3.7-flash",
+          model: GEMINI_LITE_PRIMARY,
           contents: prompt
         });
         const rewrittenMessage = (aiResult.text || "").trim();
@@ -12133,7 +12137,7 @@ Responde ÚNICAMENTE en formato JSON válido estricto sin bloques de markdown:
         if (fileBase64 && mimeType) {
           const cleanBase64 = fileBase64.includes('base64,') ? fileBase64.split('base64,')[1] : fileBase64;
           result = await ai.models.generateContent({
-            model: "gemini-3.7-flash",
+            model: GEMINI_LITE_PRIMARY,
             contents: [
               {
                 parts: [
@@ -12145,7 +12149,7 @@ Responde ÚNICAMENTE en formato JSON válido estricto sin bloques de markdown:
           });
         } else {
           result = await ai.models.generateContent({
-            model: "gemini-3.7-flash",
+            model: GEMINI_LITE_PRIMARY,
             contents: [promptText, `Texto de la carta:\n${textContent}`]
           });
         }
