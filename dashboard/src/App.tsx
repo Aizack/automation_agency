@@ -9,6 +9,7 @@ import { LandingPage } from './components/LandingPage';
 import { PublicRestaurantMenu } from './components/PublicRestaurantMenu';
 import { PublicCatalog } from './components/public/PublicCatalog';
 import { TestWhatsappBusinessMessaging } from './components/TestWhatsappBusinessMessaging';
+import { LegalConsentBanner, LegalConsentModal } from './components/LegalConsentGate';
 import { clearAllSessionData, getStoredToken } from './utils/api';
 
 function App() {
@@ -433,7 +434,12 @@ function App() {
   }
 
   if (view === 'client') {
-    return <VerticalRouter clientId={clientId} onBack={handleClientDashboardBack} />;
+    return (
+      <>
+        <VerticalRouter clientId={clientId} onBack={handleClientDashboardBack} />
+        <LegalConsentModal clientId={clientId} />
+      </>
+    );
   }
 
   if (view === 'admin') {
@@ -453,12 +459,15 @@ function App() {
 
   if (view === 'landing') {
     return (
-      <LandingPage
-        onLoginClick={() => {
-          window.history.pushState({}, '', '/login');
-          setView('login');
-        }}
-      />
+      <>
+        <LandingPage
+          onLoginClick={() => {
+            window.history.pushState({}, '', '/login');
+            setView('login');
+          }}
+        />
+        <LegalConsentBanner />
+      </>
     );
   }
 

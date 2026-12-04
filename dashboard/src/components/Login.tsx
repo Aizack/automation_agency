@@ -66,6 +66,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [regAcceptTerms, setRegAcceptTerms] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [regSuccess, setRegSuccess] = useState<string | null>(null);
   const [regLoading, setRegLoading] = useState(false);
@@ -231,6 +232,11 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       return;
     }
 
+    if (!regAcceptTerms) {
+      setRegError('Debes aceptar los Términos y Condiciones, la Política de Tratamiento de Datos (Habeas Data) y las Políticas de Seguridad.');
+      return;
+    }
+
     let cleanPhoneDigits = regPhone.replace(/\D/g, '');
     const callingCode = regSelectedCountryObj.code;
     if (cleanPhoneDigits.startsWith(callingCode) && cleanPhoneDigits.length > 10) {
@@ -252,6 +258,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           phone_number: cleanPhoneDigits,
           email: regEmail.trim() || undefined,
           password: regPassword,
+          accept_terms: regAcceptTerms,
         }),
       });
       const json = await res.json();
@@ -692,6 +699,43 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         className="w-full py-2 px-2.5 border border-[#D5D1C8] rounded-lg text-xs text-[#141518] bg-white outline-none focus:border-[#141518]"
                       />
                     </div>
+                  </div>
+
+                  <div className="bg-[#FAF9F6] border border-[#E2DFD7] rounded-xl p-3">
+                    <label className="flex items-start gap-2.5 text-[11px] leading-relaxed text-[#3F3D38] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regAcceptTerms}
+                        onChange={e => setRegAcceptTerms(e.target.checked)}
+                        className="mt-0.5 accent-[#D9381E] cursor-pointer shrink-0"
+                      />
+                      <span>
+                        He leído y acepto los{' '}
+                        <button
+                          type="button"
+                          onClick={() => { setLegalModalTab('terminos'); setIsLegalModalOpen(true); }}
+                          className="underline font-bold text-[#D9381E] bg-transparent border-0 p-0 cursor-pointer"
+                        >
+                          Términos y Condiciones
+                        </button>
+                        , la{' '}
+                        <button
+                          type="button"
+                          onClick={() => { setLegalModalTab('privacidad'); setIsLegalModalOpen(true); }}
+                          className="underline font-bold text-[#D9381E] bg-transparent border-0 p-0 cursor-pointer"
+                        >
+                          Política de Tratamiento de Datos (Habeas Data)
+                        </button>{' '}
+                        y las{' '}
+                        <button
+                          type="button"
+                          onClick={() => { setLegalModalTab('ia_transparency'); setIsLegalModalOpen(true); }}
+                          className="underline font-bold text-[#D9381E] bg-transparent border-0 p-0 cursor-pointer"
+                        >
+                          Políticas de Seguridad e IA
+                        </button>. *
+                      </span>
+                    </label>
                   </div>
 
                   <div className="pt-1 flex items-center gap-3">

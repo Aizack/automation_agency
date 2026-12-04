@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LegalDocsModal } from './LegalDocsModal';
 
 interface ActivateAccountProps {
   clientId: string;
@@ -9,6 +10,9 @@ interface ActivateAccountProps {
 export const ActivateAccount: React.FC<ActivateAccountProps> = ({ clientId, token, onActivated }) => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<'terminos' | 'privacidad' | 'ia_transparency'>('terminos');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -32,6 +36,11 @@ export const ActivateAccount: React.FC<ActivateAccountProps> = ({ clientId, toke
       return;
     }
 
+    if (!acceptTerms) {
+      setError('Debes aceptar los Términos y Condiciones, la Política de Tratamiento de Datos (Habeas Data) y las Políticas de Seguridad.');
+      return;
+    }
+
     setLoading(true);
     try {
       const response = await fetch('/api/activate-account', {
@@ -43,6 +52,7 @@ export const ActivateAccount: React.FC<ActivateAccountProps> = ({ clientId, toke
           clientId,
           token,
           password,
+          accept_terms: acceptTerms,
         }),
       });
 
@@ -130,9 +140,47 @@ export const ActivateAccount: React.FC<ActivateAccountProps> = ({ clientId, toke
               />
             </div>
 
+            <div className="p-3.5 rounded-lg bg-white/5 border border-outline/15">
+              <label className="flex items-start gap-2.5 text-xs leading-relaxed text-on-surface-variant cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptTerms}
+                  onChange={(e) => setAcceptTerms(e.target.checked)}
+                  disabled={loading}
+                  className="mt-0.5 accent-primary cursor-pointer shrink-0"
+                />
+                <span>
+                  He leído y acepto los{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setLegalModalTab('terminos'); setLegalModalOpen(true); }}
+                    className="underline text-primary font-semibold bg-transparent border-0 p-0 cursor-pointer"
+                  >
+                    Términos y Condiciones
+                  </button>
+                  , la{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setLegalModalTab('privacidad'); setLegalModalOpen(true); }}
+                    className="underline text-primary font-semibold bg-transparent border-0 p-0 cursor-pointer"
+                  >
+                    Política de Tratamiento de Datos (Habeas Data)
+                  </button>{' '}
+                  y las{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setLegalModalTab('ia_transparency'); setLegalModalOpen(true); }}
+                    className="underline text-primary font-semibold bg-transparent border-0 p-0 cursor-pointer"
+                  >
+                    Políticas de Seguridad e IA
+                  </button>.
+                </span>
+              </label>
+            </div>
+
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !acceptTerms}
               className="w-full h-12 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-white font-bold flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 shadow-lg shadow-primary/20"
             >
               {loading ? (
@@ -147,6 +195,12 @@ export const ActivateAccount: React.FC<ActivateAccountProps> = ({ clientId, toke
           </form>
         )}
       </div>
+
+      <LegalDocsModal
+        isOpen={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
+        initialTab={legalModalTab}
+      />
     </div>
   );
 };

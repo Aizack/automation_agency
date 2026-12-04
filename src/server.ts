@@ -697,10 +697,17 @@ app.post('/api/clients/:id/sync-drive', authenticateToken as any, authorizeClien
 // Registro público de inquilinos (tiendas)
 app.post('/api/auth/register-client', async (req: Request, res: Response) => {
   try {
-    const { contact_name, username, password, phone_number, email, business_name, name, category, country, country_code } = req.body;
+    const { contact_name, username, password, phone_number, email, business_name, name, category, country, country_code, accept_terms } = req.body;
 
     if (!contact_name || !username || !password || !phone_number) {
       return res.status(400).json({ success: false, error: 'Faltan campos obligatorios para el registro.' });
+    }
+
+    if (accept_terms !== true) {
+      return res.status(400).json({
+        success: false,
+        error: 'Debes aceptar los Términos y Condiciones, la Política de Tratamiento de Datos (Habeas Data) y las Políticas de Seguridad.'
+      });
     }
 
     const finalBusinessName = (business_name || name || '').trim() || 'Mi Negocio';
@@ -757,6 +764,14 @@ app.post('/api/auth/register-client', async (req: Request, res: Response) => {
       finalCountry,
       finalCountryCode
     ]);
+
+    // Registrar evidencia de aceptación legal (fecha, versión e IP)
+    try {
+      const { recordLegalConsent, extractClientIp } = await import('./services/legalConsentService');
+      await recordLegalConsent(clientId, extractClientIp(req));
+    } catch (legalErr: any) {
+      console.warn('[Register API] No se pudo guardar aceptación legal:', legalErr?.message);
+    }
 
     // Sincronizar automáticamente el usuario administrador en `users` y `user_client_roles`
     try {
@@ -2322,9 +2337,16 @@ app.get('/api/me', authenticateToken as any, async (req: Request, res: Response)
 // 7.6.1 Activación de cuenta y establecimiento de contraseña segura
 app.post('/api/activate-account', async (req: Request, res: Response) => {
   try {
-    const { clientId, token, password } = req.body;
+    const { clientId, token, password, accept_terms } = req.body;
     if (!clientId || !token || !password) {
       return res.status(400).json({ success: false, error: 'ClientId, token y nueva contraseña requeridos.' });
+    }
+
+    if (accept_terms !== true) {
+      return res.status(400).json({
+        success: false,
+        error: 'Debes aceptar los Términos y Condiciones, la Política de Tratamiento de Datos (Habeas Data) y las Políticas de Seguridad.'
+      });
     }
 
     // Buscar el cliente por su ID
@@ -2355,12 +2377,57 @@ app.post('/api/activate-account', async (req: Request, res: Response) => {
       [hashedPassword, clientId]
     );
 
+    try {
+      const { recordLegalConsent, extractClientIp } = await import('./services/legalConsentService');
+      await recordLegalConsent(clientId, extractClientIp(req));
+    } catch (legalErr: any) {
+      console.warn('[Activation API] No se pudo guardar aceptación legal:', legalErr?.message);
+    }
+
     res.json({
       success: true,
       message: 'Cuenta activada con éxito. Ya puedes iniciar sesión con tu nueva contraseña.'
     });
   } catch (err: any) {
     console.error("[Activation API] Error en activación:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 7.6.2 Estado y registro de aceptación legal (Términos, Habeas Data Ley 1581, Seguridad e IA)
+app.get('/api/auth/legal-consent', authenticateToken as any, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user || {};
+    const targetClientId = String(req.query.clientId || user.clientId || user.id || '');
+    if (user.is_global_admin || user.role === 'admin' || !targetClientId) {
+      const { CURRENT_LEGAL_VERSION } = await import('./services/legalConsentService');
+      return res.json({ success: true, accepted: true, current_version: CURRENT_LEGAL_VERSION });
+    }
+    const { getLegalConsentStatus } = await import('./services/legalConsentService');
+    const status = await getLegalConsentStatus(targetClientId);
+    res.json({ success: true, ...status });
+  } catch (err: any) {
+    console.error('[Legal Consent GET] Error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/legal-consent', authenticateToken as any, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user || {};
+    const { accept_terms, clientId: bodyClientId } = req.body || {};
+    if (accept_terms !== true) {
+      return res.status(400).json({ success: false, error: 'Debes marcar la casilla de aceptación legal.' });
+    }
+    const targetClientId = String(bodyClientId || user.clientId || user.id || '');
+    if (!targetClientId) {
+      return res.status(400).json({ success: false, error: 'No se pudo identificar la cuenta.' });
+    }
+    const { recordLegalConsent, extractClientIp } = await import('./services/legalConsentService');
+    const result = await recordLegalConsent(targetClientId, extractClientIp(req));
+    res.json({ success: true, accepted: true, ...result });
+  } catch (err: any) {
+    console.error('[Legal Consent POST] Error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
