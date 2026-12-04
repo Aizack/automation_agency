@@ -268,11 +268,49 @@ export const initializeWhatsAppClient = (tenantId: string = 'admin', options: { 
         if (msg.from === 'status@broadcast') return;
         if (msg.from.endsWith('@g.us')) return;
 
-        if (!msg.body || !msg.body.trim()) return;
         // Permitir un margen de 5 minutos (300s) para desfasaje de reloj entre servidor y WhatsApp Web
         if (msg.timestamp && msg.timestamp < (startupTime - 300)) return;
 
-        console.log(`[WhatsApp - ${key}] Mensaje recibido de ${msg.from}: ${msg.body}`);
+        // --- NOTAS DE VOZ / MEDIOS SIN TEXTO ---
+        // Antes se descartaban en silencio (el cliente quedaba sin respuesta).
+        let incomingText: string = msg.body || '';
+        if (!incomingText.trim()) {
+            const mediaType = msg.type as string;
+            if (mediaType === 'sticker' || !msg.hasMedia) return;
+
+            if (mediaType === 'ptt' || mediaType === 'audio') {
+                const { transcribeVoiceNote, replyForTranscriptionFailure, getAudioMaxBytes } = await import('./mediaTranscriptionService');
+                try {
+                    const media = await msg.downloadMedia();
+                    if (!media?.data) {
+                        await msg.reply(replyForTranscriptionFailure('error'));
+                        return;
+                    }
+                    const buffer = Buffer.from(media.data, 'base64');
+                    if (buffer.length > getAudioMaxBytes()) {
+                        await msg.reply(replyForTranscriptionFailure('too_long'));
+                        return;
+                    }
+                    const result = await transcribeVoiceNote(key, buffer, media.mimetype || 'audio/ogg');
+                    if (!result.ok) {
+                        await msg.reply(replyForTranscriptionFailure(result.reason));
+                        return;
+                    }
+                    incomingText = result.text;
+                } catch (audioErr: any) {
+                    console.error(`[WhatsApp - ${key}] Error procesando nota de voz:`, audioErr?.message || audioErr);
+                    await msg.reply(replyForTranscriptionFailure('error'));
+                    return;
+                }
+            } else if (mediaType !== 'image') {
+                const { MEDIA_REPLIES } = await import('./mediaTranscriptionService');
+                await msg.reply(MEDIA_REPLIES.other);
+                return;
+            }
+            // Las imágenes sin texto continúan hacia el interceptor de comprobantes de pago
+        }
+
+        console.log(`[WhatsApp - ${key}] Mensaje recibido de ${msg.from}: ${incomingText || `[${msg.type}]`}`);
         let senderPhone = msg.from.split('@')[0];
         try {
             const contact = await msg.getContact();
@@ -281,7 +319,7 @@ export const initializeWhatsAppClient = (tenantId: string = 'admin', options: { 
             }
         } catch (cErr) {}
 
-        const msgText = msg.body.toLowerCase().trim();
+        const msgText = incomingText.toLowerCase().trim();
 
         // --- INTERCEPTOR DE OPT-OUT DE MARKETING ---
         if (msgText === 'salir' || msgText === 'parar' || msgText === 'cancelar suscripcion' || msgText === 'cancelar suscripción') {
@@ -360,6 +398,14 @@ export const initializeWhatsAppClient = (tenantId: string = 'admin', options: { 
             }
         }
 
+        // Imagen sin texto y sin factura pendiente: respuesta fija ($0) + aviso al dueño para revisión humana
+        if (!incomingText.trim()) {
+            const { MEDIA_REPLIES, notifyOwnerAboutImage } = await import('./mediaTranscriptionService');
+            notifyOwnerAboutImage(key, senderPhone).catch(() => {});
+            await msg.reply(MEDIA_REPLIES.image);
+            return;
+        }
+
         // --- FLUJO CONVERSACIONAL COMÚN (GEMINI RAG) ---
         try {
             const botPhone = newClient.info?.wid?.user || "1234567890";
@@ -367,7 +413,7 @@ export const initializeWhatsAppClient = (tenantId: string = 'admin', options: { 
             const responseText = await routeIncomingMessage(
                 botPhone, 
                 senderPhone, 
-                msg.body,
+                incomingText,
                 async (to, text) => {
                     const target = to.includes('@c.us') ? to : `${to}@c.us`;
                     await newClient.sendMessage(target, text);

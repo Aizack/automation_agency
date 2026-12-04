@@ -163,8 +163,9 @@ export class MetaWhatsAppService {
 
           const messages = value.messages || [];
           for (const msg of messages) {
-            // Solo procesamos mensajes de texto entrantes
-            if (msg.type !== 'text' || !msg.text?.body) continue;
+            // Ignorar eventos sin contenido conversacional (reacciones, avisos del sistema, mensajes eliminados)
+            if (!msg.type || ['reaction', 'system', 'ephemeral', 'revoked'].includes(msg.type)) continue;
+            if (msg.type === 'text' && !msg.text?.body) continue;
 
             // Extraer el remitente real (número telefónico o BSUID de privacidad de Meta como CO.2171768810392841)
             const contact = value.contacts && value.contacts[0] ? value.contacts[0] : null;
@@ -193,9 +194,7 @@ export class MetaWhatsAppService {
               continue;
             }
 
-            const messageBody = msg.text.body;
-
-            console.log(`[Meta Webhook] 📩 Mensaje recibido de ${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber}): "${messageBody}"`);
+            console.log(`[Meta Webhook] 📩 Mensaje (${msg.type}) recibido de ${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber})${msg.type === 'text' ? `: "${msg.text.body}"` : ''}`);
 
             // 1. Buscar qué tenant / cliente posee este phoneNumberId o displayPhoneNumber
             let tenantId = 'admin';
@@ -225,6 +224,14 @@ export class MetaWhatsAppService {
               continue;
             }
 
+            // 1.b Resolver el texto a procesar según el tipo de mensaje (texto, nota de voz, imagen, botones, otros)
+            const resolved = await this.resolveIncomingContent(msg, tenantId, senderPhone, metaToken);
+            if (resolved.directReply) {
+              await this.sendMetaTextMessage(phoneNumberId, senderPhone, resolved.directReply, metaToken, msg.id);
+            }
+            if (!resolved.text) continue;
+            const messageBody = resolved.text;
+
             // 2. Procesar el mensaje a través del motor de Agentes IA (Gemini 3.8 Flash)
             const botPhone = displayPhoneNumber || phoneNumberId;
             const incomingMessageId = msg.id;
@@ -251,6 +258,113 @@ export class MetaWhatsAppService {
       }
     } catch (err: any) {
       console.error('[Meta Webhook Processor] Error procesando webhook:', err);
+    }
+  }
+
+  /**
+   * Determina qué texto debe procesar el agente según el tipo de mensaje entrante.
+   * - text: se procesa tal cual.
+   * - audio (nota de voz): se transcribe con Gemini (con límites de costo) y se procesa como texto.
+   * - interactive / button: se usa el título del botón o lista seleccionada.
+   * - image: respuesta fija ($0) + aviso al dueño para revisión humana (posible comprobante).
+   * - sticker: se ignora en silencio.
+   * - otros (video, documento, ubicación, etc.): respuesta fija ($0).
+   */
+  static async resolveIncomingContent(
+    msg: any,
+    tenantId: string,
+    senderPhone: string,
+    accessToken: string
+  ): Promise<{ text?: string; directReply?: string }> {
+    const {
+      MEDIA_REPLIES,
+      transcribeVoiceNote,
+      replyForTranscriptionFailure,
+      notifyOwnerAboutImage,
+      getAudioMaxBytes
+    } = await import('./mediaTranscriptionService');
+
+    switch (msg.type) {
+      case 'text':
+        return { text: msg.text.body };
+
+      case 'interactive': {
+        const title =
+          msg.interactive?.button_reply?.title ||
+          msg.interactive?.list_reply?.title ||
+          msg.interactive?.nfm_reply?.body;
+        return title ? { text: String(title) } : { directReply: MEDIA_REPLIES.other };
+      }
+
+      case 'button':
+        return msg.button?.text ? { text: String(msg.button.text) } : { directReply: MEDIA_REPLIES.other };
+
+      case 'audio': {
+        const mediaId = msg.audio?.id;
+        if (!mediaId) return { directReply: MEDIA_REPLIES.audioDisabled };
+
+        const media = await this.downloadMetaMedia(mediaId, accessToken, getAudioMaxBytes());
+        if (!media.ok) {
+          return { directReply: replyForTranscriptionFailure(media.reason === 'too_long' ? 'too_long' : 'error') };
+        }
+
+        const result = await transcribeVoiceNote(tenantId, media.buffer, media.mimeType || msg.audio?.mime_type);
+        if (!result.ok) return { directReply: replyForTranscriptionFailure(result.reason) };
+        return { text: result.text };
+      }
+
+      case 'image':
+        // Aviso al dueño en segundo plano; nunca se confirma un pago automáticamente
+        notifyOwnerAboutImage(tenantId, senderPhone, msg.image?.caption).catch(() => {});
+        return { directReply: MEDIA_REPLIES.image };
+
+      case 'sticker':
+        return {};
+
+      default:
+        return { directReply: MEDIA_REPLIES.other };
+    }
+  }
+
+  /**
+   * Descarga un archivo multimedia de Meta Cloud API en memoria (sin guardarlo en disco).
+   * Paso 1: GET /{media-id} -> URL temporal + tamaño. Paso 2: GET URL con el token.
+   */
+  static async downloadMetaMedia(
+    mediaId: string,
+    accessToken: string,
+    maxBytes: number
+  ): Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; reason: 'too_long' | 'error' }> {
+    try {
+      const metaRes = await fetch(`https://graph.facebook.com/v20.0/${mediaId}`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const metaData: any = await metaRes.json();
+      if (!metaRes.ok || !metaData?.url) {
+        console.warn('[Meta Media] No se pudo obtener la URL del archivo:', metaData?.error?.message || metaData);
+        return { ok: false, reason: 'error' };
+      }
+
+      if (metaData.file_size && Number(metaData.file_size) > maxBytes) {
+        console.log(`[Meta Media] Archivo ${mediaId} excede el límite (${metaData.file_size} > ${maxBytes} bytes).`);
+        return { ok: false, reason: 'too_long' };
+      }
+
+      const fileRes = await fetch(metaData.url, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      if (!fileRes.ok) {
+        console.warn(`[Meta Media] Error descargando archivo ${mediaId}: HTTP ${fileRes.status}`);
+        return { ok: false, reason: 'error' };
+      }
+
+      const buffer = Buffer.from(await fileRes.arrayBuffer());
+      if (buffer.length > maxBytes) return { ok: false, reason: 'too_long' };
+
+      return { ok: true, buffer, mimeType: metaData.mime_type || 'audio/ogg' };
+    } catch (err: any) {
+      console.error('[Meta Media] Excepción descargando archivo:', err?.message || err);
+      return { ok: false, reason: 'error' };
     }
   }
 
