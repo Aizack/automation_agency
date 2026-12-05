@@ -74,8 +74,8 @@ if ($Frontend) {
     throw "[ABORTADO] Bundle sospechosamente pequeno ($JsSize bytes < 2.7 MB). Posible regresion de modulos."
   }
 
-  $JsContent = Get-Content $JsPath -Raw
-  $RequiredMarkers = @("Centro de Correcciones", "Soporte IA", "Habeas Data", "Sistecrédito", "Aprobar IA")
+  $JsContent = Get-Content $JsPath -Raw -Encoding UTF8
+  $RequiredMarkers = @("Centro de Correcciones", "Soporte IA", "Habeas Data", "sistecredito", "Aprobar IA")
   foreach ($marker in $RequiredMarkers) {
     if (-not $JsContent.Contains($marker)) {
       throw "[ABORTADO] Falta marcador critico '$marker' en $JsFile. Deploy cancelado para proteger produccion."
