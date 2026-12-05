@@ -193,7 +193,8 @@ export class SupportAiService {
   private static async insertChangeRequest(
     ctx: SupportUserContext,
     params: {
-      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice' | 'update_payment_method';
+      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice' | 'update_payment_method' | 'update_cash_opening_base';
+      entityType?: string;
       entityId: string;
       invoiceNumber: string;
       customerName: string;
@@ -223,7 +224,7 @@ export class SupportAiService {
          action_type, entity_type, entity_id, invoice_number, customer_name,
          summary, reason, before_snapshot, proposed_changes, risk_flags, status
        )
-       VALUES ($1, $2, $3, $4, $5, 'invoice', $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, 'pending')
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14::jsonb, 'pending')
        RETURNING *`,
       [
         ctx.clientId,
@@ -231,6 +232,7 @@ export class SupportAiService {
         ctx.userName || 'Operador',
         ctx.userRole || 'employee',
         params.actionType,
+        params.entityType || 'invoice',
         params.entityId,
         params.invoiceNumber,
         params.customerName,
@@ -588,6 +590,154 @@ export class SupportAiService {
     return { ok: true, request: reqRow };
   }
 
+  private static async toolGetCashShiftByDate(clientId: string, shiftDate?: string) {
+    const cleanDate = String(shiftDate || '').trim();
+    let rows: any[] = [];
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      const exactRes = await pool.query(
+        `SELECT id, start_time, end_time, opened_by_name, closed_by_name,
+                initial_cash, total_cash_sales, cash_expenses,
+                expected_cash, reported_cash_in_drawer, cash_difference,
+                status, notes,
+                TO_CHAR(start_time AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS shift_date_local
+         FROM cash_shifts
+         WHERE client_id = $1
+           AND (
+             (start_time AT TIME ZONE 'America/Bogota')::date = $2::date
+             OR (end_time AT TIME ZONE 'America/Bogota')::date = $2::date
+           )
+         ORDER BY start_time DESC`,
+        [clientId, cleanDate]
+      );
+      rows = exactRes.rows;
+    }
+
+    if (rows.length === 0) {
+      const recentRes = await pool.query(
+        `SELECT id, start_time, end_time, opened_by_name, closed_by_name,
+                initial_cash, total_cash_sales, cash_expenses,
+                expected_cash, reported_cash_in_drawer, cash_difference,
+                status, notes,
+                TO_CHAR(start_time AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS shift_date_local
+         FROM cash_shifts
+         WHERE client_id = $1
+         ORDER BY start_time DESC
+         LIMIT 10`,
+        [clientId]
+      );
+      rows = recentRes.rows;
+    }
+
+    if (rows.length === 0) {
+      return { found: false, message: 'No se encontraron turnos o cierres de caja registrados para esta sede.' };
+    }
+
+    return {
+      found: true,
+      exact_date_requested: cleanDate || null,
+      shifts: rows.map((s) => ({
+        id: s.id,
+        shift_date: s.shift_date_local,
+        status: s.status,
+        opened_by_name: s.opened_by_name,
+        closed_by_name: s.closed_by_name,
+        initial_cash: Number(s.initial_cash || 0),
+        total_cash_sales: Number(s.total_cash_sales || 0),
+        cash_expenses: Number(s.cash_expenses || 0),
+        expected_cash: Number(s.expected_cash || 0),
+        reported_cash_in_drawer: Number(s.reported_cash_in_drawer || 0),
+        cash_difference: Number(s.cash_difference || 0),
+        notes: s.notes || null,
+      })),
+    };
+  }
+
+  private static async toolProposeCashOpeningBaseFix(
+    ctx: SupportUserContext,
+    args: { shift_id?: string; shift_date?: string; new_initial_cash: number; reason: string }
+  ) {
+    const newBase = Number(args.new_initial_cash);
+    if (!Number.isFinite(newBase) || newBase < 0) {
+      return { ok: false, error: 'La nueva base inicial debe ser un monto válido mayor o igual a 0.' };
+    }
+
+    let shift: any = null;
+    if (args.shift_id && isUuid(args.shift_id)) {
+      const r = await pool.query(
+        `SELECT *, TO_CHAR(start_time AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS shift_date_local
+         FROM cash_shifts WHERE id = $1 AND client_id = $2 LIMIT 1`,
+        [args.shift_id, ctx.clientId]
+      );
+      shift = r.rows[0] || null;
+    } else if (args.shift_date && /^\d{4}-\d{2}-\d{2}$/.test(String(args.shift_date).trim())) {
+      const r = await pool.query(
+        `SELECT *, TO_CHAR(start_time AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS shift_date_local
+         FROM cash_shifts
+         WHERE client_id = $1
+           AND (
+             (start_time AT TIME ZONE 'America/Bogota')::date = $2::date
+             OR (end_time AT TIME ZONE 'America/Bogota')::date = $2::date
+           )
+         ORDER BY start_time DESC
+         LIMIT 1`,
+        [ctx.clientId, String(args.shift_date).trim()]
+      );
+      shift = r.rows[0] || null;
+    }
+
+    if (!shift) {
+      return {
+        ok: false,
+        error: 'No encontré el cierre/turno de caja indicado. Consulta primero con get_cash_shift_by_date.',
+      };
+    }
+
+    const oldBase = Number(shift.initial_cash || 0);
+    if (Math.abs(oldBase - newBase) < 0.01) {
+      return {
+        ok: false,
+        error: `La base inicial del turno ya es $${oldBase.toLocaleString('es-CO')}.`,
+      };
+    }
+
+    const cashSales = Number(shift.total_cash_sales || 0);
+    const cashExpenses = Number(shift.cash_expenses || 0);
+    const reported = Number(shift.reported_cash_in_drawer || 0);
+    const oldExpected = Number(shift.expected_cash ?? (oldBase + cashSales - cashExpenses));
+    const oldDiff = Number(shift.cash_difference ?? (shift.status === 'closed' ? reported - oldExpected : 0));
+    const newExpected = newBase + cashSales - cashExpenses;
+    const newDiff = shift.status === 'closed' ? reported - newExpected : 0;
+    const dateLabel = shift.shift_date_local || String(args.shift_date || '').trim() || 'SIN-FECHA';
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'update_cash_opening_base',
+      entityType: 'cash_shift',
+      entityId: shift.id,
+      invoiceNumber: `CAJA-${dateLabel}`,
+      customerName: shift.closed_by_name || shift.opened_by_name || 'Arqueo de Caja',
+      summary: `Corregir base inicial de caja (${dateLabel}): $${oldBase.toLocaleString('es-CO')} → $${newBase.toLocaleString('es-CO')}`,
+      reason: String(args.reason || 'Ajuste de base inicial de caja solicitado por colaborador').trim(),
+      beforeSnapshot: {
+        shift_date: dateLabel,
+        status: shift.status,
+        initial_cash: oldBase,
+        expected_cash: oldExpected,
+        reported_cash_in_drawer: reported,
+        cash_difference: oldDiff,
+      },
+      proposedChanges: {
+        shift_date: dateLabel,
+        initial_cash: newBase,
+        expected_cash: newExpected,
+        cash_difference: newDiff,
+      },
+      riskFlags: ['CASH_REGISTER_ADJUSTMENT'],
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
   // ── Flujo principal de chat con Gemini Function Calling ──
 
   static async handleChat(
@@ -648,11 +798,11 @@ Estás atendiendo a ${ctx.userName} (rol: ${ctx.userRole}). Fecha actual del sis
 ${contextInvoiceNumber ? `El usuario abrió el soporte desde la factura #${contextInvoiceNumber}. Consúltala primero con get_invoice_by_number.` : ''}
 
 REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
-1. NUNCA inventes números de factura, montos, fechas ni IDs. SIEMPRE consulta primero con get_invoice_by_number, search_invoices_by_customer o find_duplicate_invoices.
-2. Si el usuario da información incompleta (por ejemplo: pide dividir una factura sin dar el día exacto de la segunda fecha, o pide cambiar monto sin especificar cuál), PREGUNTA con claridad y brevedad el dato exacto que falta ANTES de crear la solicitud.
-3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Deja esto claro en tu respuesta cuando crees solicitudes.
+1. NUNCA inventes números de factura, montos, fechas, bases de caja ni IDs. SIEMPRE consulta primero con get_invoice_by_number, search_invoices_by_customer, find_duplicate_invoices o get_cash_shift_by_date.
+2. Si el usuario da información incompleta (por ejemplo: pide dividir una factura sin dar el día exacto de la segunda fecha, o pide cambiar monto/base sin especificar cuál), PREGUNTA con claridad y brevedad el dato exacto que falta ANTES de crear la solicitud.
+3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Esto incluye correcciones de facturas, métodos de pago y **base inicial de cierres/arqueos de caja** (usando get_cash_shift_by_date + propose_update_cash_opening_base, recalculando automáticamente esperado y excedente/faltante). Deja claro que queda pendiente de aprobación gerencial.
 4. Si una factura tiene CUFE DIAN (has_dian_cufe = true), explica que por norma legal DIAN no se puede editar ni anular directo y debe emitirse Nota Crédito/Débito.
-5. Responde en español, conciso, práctico y con los datos exactos (Factura #, Cliente, Antes -> Después).`;
+5. Responde en español, conciso, práctico y con los datos exactos (Factura # o Fecha de Caja, Antes -> Después).`;
 
     const declarations: any[] = [
       {
@@ -772,6 +922,30 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
           required: ['invoice_number', 'new_payment_method', 'reason'],
         },
       },
+      {
+        name: 'get_cash_shift_by_date',
+        description: 'Consulta los turnos/cierres de caja (arqueos) de la sede por fecha (YYYY-MM-DD) o los más recientes, mostrando base inicial, ventas en efectivo, gastos, efectivo esperado, contado y diferencia (excedente/faltante).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            shift_date: { type: 'STRING', description: 'Fecha del turno o cierre de caja en formato YYYY-MM-DD (ej: 2026-12-03). Opcional.' },
+          },
+        },
+      },
+      {
+        name: 'propose_update_cash_opening_base',
+        description: 'Crea una solicitud de aprobación gerencial para corregir la base inicial (initial_cash) de un turno o cierre de caja y recalcular automáticamente el efectivo esperado y el excedente/faltante.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            shift_id: { type: 'STRING', description: 'UUID exacto del turno de caja obtenido con get_cash_shift_by_date (preferido)' },
+            shift_date: { type: 'STRING', description: 'Fecha del turno de caja en formato YYYY-MM-DD (ej: 2026-12-03)' },
+            new_initial_cash: { type: 'NUMBER', description: 'Nuevo valor exacto en COP de la base inicial (ej: 107600)' },
+            reason: { type: 'STRING', description: 'Motivo detallado del ajuste de base inicial' },
+          },
+          required: ['new_initial_cash', 'reason'],
+        },
+      },
     ];
 
     const createdRequests: any[] = [];
@@ -830,6 +1004,11 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
                 if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
               } else if (call.name === 'propose_update_payment_method') {
                 toolOutput = await this.toolProposePaymentMethodFix(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else if (call.name === 'get_cash_shift_by_date') {
+                toolOutput = await this.toolGetCashShiftByDate(ctx.clientId, args.shift_date);
+              } else if (call.name === 'propose_update_cash_opening_base') {
+                toolOutput = await this.toolProposeCashOpeningBaseFix(ctx, args as any);
                 if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
               } else {
                 toolOutput = { ok: false, error: `Herramienta no autorizada: ${call.name}` };
@@ -896,25 +1075,80 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
         throw new Error(`Esta solicitud ya fue procesada (estado actual: ${reqRow.status}).`);
       }
 
-      const invRes = await dbClient.query(
-        `SELECT * FROM invoices WHERE id = $1 AND client_id = $2 FOR UPDATE`,
-        [reqRow.entity_id, clientId]
-      );
-      if (invRes.rows.length === 0) {
-        throw new Error(`Factura ${reqRow.invoice_number || reqRow.entity_id} no encontrada.`);
-      }
-      const inv = invRes.rows[0];
-      if (inv.cufe && String(inv.cufe).trim().length > 0) {
-        throw new Error(`Bloqueo legal DIAN: la factura ${inv.invoice_number} ya tiene CUFE asignado.`);
-      }
-
       const changes = typeof reqRow.proposed_changes === 'string'
         ? JSON.parse(reqRow.proposed_changes)
         : (reqRow.proposed_changes || {});
 
       let appliedResult: any = {};
 
-      if (reqRow.action_type === 'update_invoice_amount') {
+      if (reqRow.action_type === 'update_cash_opening_base') {
+        const shiftRes = await dbClient.query(
+          `SELECT * FROM cash_shifts WHERE id = $1 AND client_id = $2 FOR UPDATE`,
+          [reqRow.entity_id, clientId]
+        );
+        if (shiftRes.rows.length === 0) {
+          throw new Error(`Turno/cierre de caja ${reqRow.entity_id} no encontrado.`);
+        }
+        const shift = shiftRes.rows[0];
+        const newBase = Number(changes.initial_cash);
+        if (!Number.isFinite(newBase) || newBase < 0) {
+          throw new Error('Base inicial propuesta inválida.');
+        }
+
+        const oldBase = Number(shift.initial_cash || 0);
+        const cashSales = Number(shift.total_cash_sales || 0);
+        const cashExpenses = Number(shift.cash_expenses || 0);
+        const reported = Number(shift.reported_cash_in_drawer || 0);
+        const auditLine = `[Soporte IA aprobado por ${reviewer.userName}: Base inicial $${oldBase.toLocaleString('es-CO')} -> $${newBase.toLocaleString('es-CO')}]`;
+
+        if (shift.status === 'closed') {
+          const newExpected = newBase + cashSales - cashExpenses;
+          const newDiff = reported - newExpected;
+          await dbClient.query(
+            `UPDATE cash_shifts
+             SET initial_cash = $1,
+                 expected_cash = $2,
+                 cash_difference = $3,
+                 notes = CASE WHEN COALESCE(notes, '') != '' THEN notes || E'\\n' || $4 ELSE $4 END
+             WHERE id = $5 AND client_id = $6`,
+            [newBase, newExpected, newDiff, auditLine, shift.id, clientId]
+          );
+          appliedResult = {
+            shift_id: shift.id,
+            old_initial_cash: oldBase,
+            new_initial_cash: newBase,
+            new_expected_cash: newExpected,
+            new_cash_difference: newDiff,
+          };
+        } else {
+          await dbClient.query(
+            `UPDATE cash_shifts
+             SET initial_cash = $1,
+                 notes = CASE WHEN COALESCE(notes, '') != '' THEN notes || E'\\n' || $2 ELSE $2 END
+             WHERE id = $3 AND client_id = $4`,
+            [newBase, auditLine, shift.id, clientId]
+          );
+          appliedResult = {
+            shift_id: shift.id,
+            old_initial_cash: oldBase,
+            new_initial_cash: newBase,
+            status: shift.status,
+          };
+        }
+      } else {
+        const invRes = await dbClient.query(
+          `SELECT * FROM invoices WHERE id = $1 AND client_id = $2 FOR UPDATE`,
+          [reqRow.entity_id, clientId]
+        );
+        if (invRes.rows.length === 0) {
+          throw new Error(`Factura ${reqRow.invoice_number || reqRow.entity_id} no encontrada.`);
+        }
+        const inv = invRes.rows[0];
+        if (inv.cufe && String(inv.cufe).trim().length > 0) {
+          throw new Error(`Bloqueo legal DIAN: la factura ${inv.invoice_number} ya tiene CUFE asignado.`);
+        }
+
+        if (reqRow.action_type === 'update_invoice_amount') {
         if (inv.status === 'annulled') throw new Error('No se puede editar el monto de una factura anulada.');
         const newTotal = Number(changes.total_amount);
         if (!Number.isFinite(newTotal) || newTotal <= 0) throw new Error('Monto propuesto inválido.');
@@ -1157,8 +1391,9 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
             transfer_bank: cleanBank,
           };
         }
-      } else {
-        throw new Error(`Acción no soportada: ${reqRow.action_type}`);
+        } else {
+          throw new Error(`Acción no soportada: ${reqRow.action_type}`);
+        }
       }
 
       const updReq = await dbClient.query(
@@ -1189,9 +1424,9 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
         userName: reviewer.userName,
         userRole: reviewer.userRole,
         action: `SOPORTE_IA_${reqRow.action_type.toUpperCase()}`,
-        module: 'Facturación',
-        entityType: 'invoice',
-        entityId: String(inv.id),
+        module: reqRow.entity_type === 'cash_shift' ? 'Contabilidad' : 'Facturación',
+        entityType: reqRow.entity_type || 'invoice',
+        entityId: String(reqRow.entity_id),
         description: `[Soporte IA Aprobado] ${reqRow.summary} — Solicitado por ${reqRow.requested_by_name}, aprobado por ${reviewer.userName}`,
         details: {
           request_id: requestId,

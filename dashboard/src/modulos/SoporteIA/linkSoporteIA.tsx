@@ -15,6 +15,7 @@ const QUICK_PROMPTS = [
   'Creo que hay una factura duplicada y quiero anularla',
   'Dividir una factura en dos fechas/montos distintos',
   'Corregir el método de pago de una factura o abono',
+  'Corregir la base inicial de un cierre o arqueo de caja',
 ];
 
 export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({

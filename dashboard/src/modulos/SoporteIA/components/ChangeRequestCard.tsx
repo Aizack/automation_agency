@@ -13,12 +13,17 @@ const ACTION_META: Record<string, { label: string; cls: string }> = {
   annul_invoice: { label: 'ANULACIÓN', cls: 'bg-[#FEF2F0] text-[#D9381E] border-[#D9381E]/40' },
   split_invoice: { label: 'DIVIDIR FACTURA', cls: 'bg-[#F5F3FF] text-[#7C3AED] border-[#A78BFA]/40' },
   update_payment_method: { label: 'MÉTODO DE PAGO', cls: 'bg-[#ECFDF5] text-[#047857] border-[#10B981]/40' },
+  update_cash_opening_base: { label: 'BASE DE CAJA', cls: 'bg-[#FFFBEB] text-[#B45309] border-[#F59E0B]/40' },
 };
 
 const RISK_LABELS: Record<string, { text: string; cls: string }> = {
   REDUCE_CASH_AMOUNT: {
     text: '⚠️ Reduce monto en efectivo (revisar arqueo de caja)',
     cls: 'bg-[#FEF2F0] text-[#D9381E] border-[#D9381E]/30',
+  },
+  CASH_REGISTER_ADJUSTMENT: {
+    text: '💵 Ajuste de base inicial y recálculo automático de arqueo de caja',
+    cls: 'bg-[#FEF3C7] text-[#B45309] border-[#F59E0B]/40',
   },
   PAST_MONTH_EDIT: {
     text: '📅 Cambia mes contable (octubre/noviembre)',
@@ -152,6 +157,22 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
               Método Pago: <strong className="uppercase">{before.payment_method}</strong>
             </p>
           )}
+          {before.initial_cash != null && (
+            <>
+              <p className="text-[#161616]">
+                Base Inicial: <strong>{fmtCOP(before.initial_cash)}</strong>
+              </p>
+              {before.expected_cash != null && (
+                <p className="text-[#76746E]">Esperado: {fmtCOP(before.expected_cash)}</p>
+              )}
+              {before.cash_difference != null && (
+                <p className="text-[#D9381E] font-bold">
+                  Diferencia: {Number(before.cash_difference) > 0 ? '+' : ''}
+                  {fmtCOP(before.cash_difference)}
+                </p>
+              )}
+            </>
+          )}
           {before.total_amount != null && (
             <p className="text-[#161616]">
               Monto: <strong>{fmtCOP(before.total_amount)}</strong>
@@ -182,6 +203,22 @@ export const ChangeRequestCard: React.FC<ChangeRequestCardProps> = ({
               Nuevo Método: <span className="uppercase">{proposed.payment_method}</span>
               {proposed.transfer_bank ? ` (${proposed.transfer_bank})` : ''}
             </p>
+          )}
+          {proposed.initial_cash != null && (
+            <>
+              <p className="text-[#137333] font-bold">
+                Nueva Base: {fmtCOP(proposed.initial_cash)}
+              </p>
+              {proposed.expected_cash != null && (
+                <p className="text-[#161616]">Nuevo Esperado: {fmtCOP(proposed.expected_cash)}</p>
+              )}
+              {proposed.cash_difference != null && (
+                <p className="text-[#137333] font-bold">
+                  Nueva Diferencia: {Number(proposed.cash_difference) > 0 ? '+' : ''}
+                  {fmtCOP(proposed.cash_difference)}
+                </p>
+              )}
+            </>
           )}
           {proposed.total_amount != null && (
             <p className="text-[#137333] font-bold">Nuevo Monto: {fmtCOP(proposed.total_amount)}</p>

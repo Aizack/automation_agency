@@ -3,7 +3,8 @@ export type SupportActionType =
   | 'update_invoice_date'
   | 'annul_invoice'
   | 'split_invoice'
-  | 'update_payment_method';
+  | 'update_payment_method'
+  | 'update_cash_opening_base';
 
 export type ChangeRequestStatus = 'pending' | 'approved' | 'rejected' | 'failed';
 
