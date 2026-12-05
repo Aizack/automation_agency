@@ -12,21 +12,21 @@
     "semantic_hash": ""
   },
   "dashboard/src/App.tsx": {
-    "mtime": 1792860679.906032,
-    "seen": 1793203793.3456664,
-    "ast_hash": "a4626f7c9ac4ad67558d96bf30f40f05",
+    "mtime": 1796410831.928754,
+    "seen": 1796488520.627777,
+    "ast_hash": "0f91cb5e958bc3444f4856f280533d25",
     "semantic_hash": ""
   },
   "dashboard/src/components/ActivateAccount.tsx": {
-    "mtime": 1788494605.6123204,
-    "seen": 1788747134.5368261,
-    "ast_hash": "621821a0e7e7f6ae9c7cd977b5bb214c",
+    "mtime": 1796410831.885333,
+    "seen": 1796488520.6277814,
+    "ast_hash": "07b9bbe95674f5618704c9240da149b8",
     "semantic_hash": ""
   },
   "dashboard/src/components/AdminDashboard.tsx": {
-    "mtime": 1792108094.303233,
-    "seen": 1792459482.6377573,
-    "ast_hash": "8a9a790950fd647e79185b120bfa0b53",
+    "mtime": 1796488400.4577382,
+    "seen": 1796488520.627786,
+    "ast_hash": "247733c81d05a5c43a37cf68cd292b6c",
     "semantic_hash": ""
   },
   "dashboard/src/components/AuthFast.tsx": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/Login.tsx": {
-    "mtime": 1793823352.833691,
-    "seen": 1793846581.710043,
-    "ast_hash": "aaa99d8a8b155c8d70b1b91296f479e0",
+    "mtime": 1796410831.8452444,
+    "seen": 1796488520.6303089,
+    "ast_hash": "6788a214154be927bf7bc0e20019358e",
     "semantic_hash": ""
   },
   "dashboard/src/components/PublicRestaurantMenu.tsx": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796363001.7750852,
-    "seen": 1796363067.8171327,
-    "ast_hash": "2b889d1c96be6e94a86d053187e2c433",
+    "mtime": 1796410801.177954,
+    "seen": 1796488520.67248,
+    "ast_hash": "959623ca3ce00d26aa6307474b712754",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -1944,9 +1944,9 @@
     "semantic_hash": ""
   },
   "src/services/metaWhatsAppService.ts": {
-    "mtime": 1796346442.5482593,
-    "seen": 1796363067.819242,
-    "ast_hash": "c0bdfe00dac8f83636192c73223b18d0",
+    "mtime": 1796406956.3596559,
+    "seen": 1796488520.674591,
+    "ast_hash": "9654164a2517c5acf3ef7b6ff2d7b9e2",
     "semantic_hash": ""
   },
   "src/services/mfaService.ts": {
@@ -2466,9 +2466,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/mobile/views/admin/MobileAdminView.tsx": {
-    "mtime": 1795720446.51605,
-    "seen": 1795741304.8858783,
-    "ast_hash": "66aca81d6324b04cb409fe6d5f6e1290",
+    "mtime": 1796488451.0600786,
+    "seen": 1796488520.63668,
+    "ast_hash": "c50ee658fd56c02093a37240b32e2ccd",
     "semantic_hash": ""
   },
   "dashboard/src/mobile/views/delivery/MobileDeliveryView.tsx": {
@@ -3498,9 +3498,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Configuracion/linkAgenteIA.tsx": {
-    "mtime": 1795717327.8384678,
-    "seen": 1795717503.5270638,
-    "ast_hash": "d9cabd4fd5f3af78b40f6ba8a617481b",
+    "mtime": 1796406956.374734,
+    "seen": 1796488520.6410286,
+    "ast_hash": "5244da9e0bd82b9d54e03859e1f18793",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Configuracion/linkConfiguracionTienda.tsx": {
@@ -3630,9 +3630,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/mobile/components/FieldOpsShell.tsx": {
-    "mtime": 1795720369.6711886,
-    "seen": 1795741304.8857198,
-    "ast_hash": "cdd4694f6cd41534ba50f471beb7b446",
+    "mtime": 1796488291.4584177,
+    "seen": 1796488520.6363852,
+    "ast_hash": "bfa615c6c61849dda5a1700a2694b14c",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cockpit/index.ts": {
@@ -3792,9 +3792,45 @@
     "semantic_hash": ""
   },
   "src/services/mediaTranscriptionService.ts": {
-    "mtime": 1796362958.4345462,
-    "seen": 1796363067.8192384,
-    "ast_hash": "b9f9ad38ae3f8224f5214f659b9b03a0",
+    "mtime": 1796406956.3457756,
+    "seen": 1796488520.6745882,
+    "ast_hash": "a6713f79a4bc896ac6672890b909fa66",
+    "semantic_hash": ""
+  },
+  "dashboard/src/components/LegalConsentGate.tsx": {
+    "mtime": 1796410801.237277,
+    "seen": 1796488520.6301725,
+    "ast_hash": "ccd1e6d25603b843d9d03a80a4aa10ee",
+    "semantic_hash": ""
+  },
+  "dashboard/src/mobile/views/superadmin/MobileSuperAdminView.tsx": {
+    "mtime": 1796488291.5553932,
+    "seen": 1796488520.6369505,
+    "ast_hash": "ff03256a75b52b00a34c32f75dec29a4",
+    "semantic_hash": ""
+  },
+  "scripts/deploy.ps1": {
+    "mtime": 1796483744.4271529,
+    "seen": 1796488520.66496,
+    "ast_hash": "df09804c8b756447941ff34b13671ffb",
+    "semantic_hash": ""
+  },
+  "src/services/legalConsentService.ts": {
+    "mtime": 1796410750.5433407,
+    "seen": 1796488520.6742609,
+    "ast_hash": "6ed23c456219d2351808909aa8697d48",
+    "semantic_hash": ""
+  },
+  ".agents/rules/deploy_and_vps_safety.md": {
+    "mtime": 1796483744.5317729,
+    "seen": 1796488520.689474,
+    "ast_hash": "3e5b46b5c696669f62409e2fb4424782",
+    "semantic_hash": ""
+  },
+  "dashboard/public/proposals/propuesta_mobile_fieldops_admin_superadmin.html": {
+    "mtime": 1796487950.8681874,
+    "seen": 1796488520.6984892,
+    "ast_hash": "81eeee6ecbc99275c662eb8348e22ddb",
     "semantic_hash": ""
   }
 }

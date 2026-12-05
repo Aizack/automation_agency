@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { authFetch } from '../utils/api';
 import { SystemAlertsPanel } from './SystemAlertsPanel';
 import { FrantLogo } from './FrantLogo';
+import { MobileSuperAdminView } from '../mobile/views/superadmin/MobileSuperAdminView';
 
 interface Client {
   id: string;
@@ -59,6 +60,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
   const [categoryInput, setCategoryInput] = useState<'optica' | 'clinica' | 'restaurante' | 'general' | 'automatizacion'>('optica');
 
   const [loading, setLoading] = useState(true);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 1024
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Cargar datos del backend
   const fetchData = async () => {
@@ -199,7 +209,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
   const totalHoursSaved = (metrics.totalInteractions * 3 / 60).toFixed(1);
 
   return (
-    <div className="flex min-h-screen bg-[#F6F4EE] text-[#161616] font-sans">
+    <>
+      {isMobile ? (
+        <MobileSuperAdminView
+          clients={clients}
+          metrics={metrics}
+          activeAlertsCount={activeAlertsCount}
+          loading={loading}
+          onRefresh={() => {
+            fetchData();
+            fetchActiveAlerts();
+          }}
+          onViewClient={onViewClient}
+          onToggleStatus={handleToggleStatus}
+          onDeleteClient={handleDeleteClient}
+          onOpenCreateModal={() => setShowModal(true)}
+          onLogout={() => onLogout?.()}
+        />
+      ) : (
+        <div className="flex min-h-screen bg-[#F6F4EE] text-[#161616] font-sans">
       {/* Sidebar Wabi-Sabi */}
       <aside className="h-screen w-64 fixed left-0 top-0 bg-[#FAF8F3] border-r border-[#E2DFD7] flex flex-col py-6 px-6 z-50">
         <div className="px-2 py-4 mb-6">
@@ -535,8 +563,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
         </div>,
         document.body
       )}
+        </div>
+      )}
 
-      {/* Modal: Create New Client */}
+      {/* Modal: Create New Client (Compartido PC + Móvil) */}
       {showModal && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 text-left">
           <div className="bg-white border border-[#E2DFD7] w-full max-w-lg rounded-[4px] p-8 shadow-2xl max-h-[85vh] overflow-y-auto custom-scrollbar my-auto space-y-4">
@@ -661,6 +691,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
         </div>,
         document.body
       )}
-    </div>
+    </>
   );
 };
