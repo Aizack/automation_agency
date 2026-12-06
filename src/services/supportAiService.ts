@@ -193,7 +193,7 @@ export class SupportAiService {
   private static async insertChangeRequest(
     ctx: SupportUserContext,
     params: {
-      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice' | 'update_payment_method' | 'update_cash_opening_base';
+      actionType: 'update_invoice_amount' | 'update_invoice_date' | 'annul_invoice' | 'split_invoice' | 'update_payment_method' | 'update_cash_opening_base' | 'convert_invoice_to_credit';
       entityType?: string;
       entityId: string;
       invoiceNumber: string;
@@ -558,6 +558,17 @@ export class SupportAiService {
     }
 
     const prevMethod = String(inv.payment_method || 'efectivo').toLowerCase();
+    if (
+      (newMethod === 'credito' || newMethod === 'cuotas') &&
+      (inv.status === 'paid' || (lookup.installments || []).length === 0)
+    ) {
+      return {
+        ok: false,
+        error:
+          'Para pasar una factura a crédito con saldo pendiente y activar cuotas en Cartera, NO uses propose_update_payment_method; usa propose_convert_invoice_to_credit indicando el abono inicial, su método de pago y número de cuotas.',
+      };
+    }
+
     const riskFlags: string[] = [];
     if (['efectivo', 'contado'].includes(prevMethod) && !['efectivo', 'contado'].includes(newMethod)) {
       riskFlags.push('REDUCE_CASH_AMOUNT');
@@ -583,6 +594,106 @@ export class SupportAiService {
         target: 'invoice',
         payment_method: newMethod,
         transfer_bank: cleanBank,
+      },
+      riskFlags,
+    });
+
+    return { ok: true, request: reqRow };
+  }
+
+  private static async toolProposeConvertInvoiceToCredit(
+    ctx: SupportUserContext,
+    args: {
+      invoice_number: string;
+      initial_payment_amount: number;
+      initial_payment_method?: string;
+      num_installments?: number;
+      frequency?: string;
+      first_due_date?: string;
+      reason: string;
+    }
+  ) {
+    const lookup = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
+    if (!lookup.found || !lookup.invoice) {
+      return { ok: false, error: lookup.error || 'Factura no encontrada.' };
+    }
+    const inv = lookup.invoice;
+    if (inv.has_dian_cufe) {
+      return {
+        ok: false,
+        error: `Bloqueo DIAN: la factura ${inv.invoice_number} ya tiene CUFE y no puede modificarse directamente.`,
+      };
+    }
+    if (inv.status === 'annulled' || inv.status === 'anulada') {
+      return { ok: false, error: `La factura ${inv.invoice_number} está anulada.` };
+    }
+    if ((lookup.installments || []).length > 0) {
+      return {
+        ok: false,
+        error: `La factura ${inv.invoice_number} ya tiene ${(lookup.installments || []).length} cuota(s)/abono(s) registrados en Cartera.`,
+      };
+    }
+
+    const totalAmount = Number(inv.total_amount || 0);
+    const initialPayment = Number(args.initial_payment_amount || 0);
+    if (!Number.isFinite(initialPayment) || initialPayment < 0 || initialPayment >= totalAmount) {
+      return {
+        ok: false,
+        error: `El abono inicial ($${initialPayment.toLocaleString('es-CO')}) debe ser mayor o igual a $0 y estrictamente menor al total de la factura ($${totalAmount.toLocaleString('es-CO')}).`,
+      };
+    }
+
+    const rawMethod = String(args.initial_payment_method || inv.payment_method || 'efectivo').trim().toLowerCase();
+    const initMethod = (ALLOWED_PAYMENT_METHODS as readonly string[]).includes(rawMethod) && rawMethod !== 'credito'
+      ? rawMethod
+      : 'efectivo';
+
+    const numInstallments = Math.max(1, Math.min(24, Math.floor(Number(args.num_installments || 1))));
+    const rawFreq = String(args.frequency || 'quincenal').trim().toLowerCase();
+    const frequency: 'semanal' | 'quincenal' | 'mensual' =
+      rawFreq === 'semanal' ? 'semanal' : rawFreq === 'mensual' ? 'mensual' : 'quincenal';
+
+    let firstDueDate = String(args.first_due_date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDueDate)) {
+      const d = new Date();
+      if (frequency === 'semanal') d.setDate(d.getDate() + 7);
+      else if (frequency === 'mensual') d.setMonth(d.getMonth() + 1);
+      else d.setDate(d.getDate() + 15);
+      firstDueDate = d.toISOString().slice(0, 10);
+    }
+
+    const remainingBalance = Math.round((totalAmount - initialPayment) * 100) / 100;
+    const prevMethod = String(inv.payment_method || 'efectivo').toLowerCase();
+    const riskFlags: string[] = ['CREDIT_CONVERSION'];
+    if (['efectivo', 'contado'].includes(prevMethod) && (initMethod !== 'efectivo' || initialPayment < totalAmount)) {
+      riskFlags.push('REDUCE_CASH_AMOUNT');
+    }
+
+    const reqRow = await this.insertChangeRequest(ctx, {
+      actionType: 'convert_invoice_to_credit',
+      entityType: 'invoice',
+      entityId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      customerName: inv.customer_name || 'Cliente',
+      summary: `Convertir ${inv.invoice_number} (${inv.customer_name || 'Cliente'}) a CRÉDITO: abono $${initialPayment.toLocaleString('es-CO')} (${initMethod}) + saldo $${remainingBalance.toLocaleString('es-CO')} en ${numInstallments} cuota(s)`,
+      reason: String(args.reason || 'Conversión de factura a crédito con abono inicial y cuotas en cartera').trim(),
+      beforeSnapshot: {
+        invoice_number: inv.invoice_number,
+        customer_name: inv.customer_name,
+        total_amount: totalAmount,
+        payment_method: prevMethod,
+        status: inv.status,
+        installments_count: 0,
+      },
+      proposedChanges: {
+        payment_method: 'credito',
+        status: 'pending',
+        initial_payment_amount: initialPayment,
+        initial_payment_method: initMethod,
+        remaining_balance: remainingBalance,
+        num_installments: numInstallments,
+        frequency,
+        first_due_date: firstDueDate,
       },
       riskFlags,
     });
@@ -800,7 +911,7 @@ ${contextInvoiceNumber ? `El usuario abrió el soporte desde la factura #${conte
 REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
 1. NUNCA inventes números de factura, montos, fechas, bases de caja ni IDs. SIEMPRE consulta primero con get_invoice_by_number, search_invoices_by_customer, find_duplicate_invoices o get_cash_shift_by_date.
 2. Si el usuario da información incompleta (por ejemplo: pide dividir una factura sin dar el día exacto de la segunda fecha, o pide cambiar monto/base sin especificar cuál), PREGUNTA con claridad y brevedad el dato exacto que falta ANTES de crear la solicitud.
-3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Esto incluye correcciones de facturas, métodos de pago y **base inicial de cierres/arqueos de caja** (usando get_cash_shift_by_date + propose_update_cash_opening_base, recalculando automáticamente esperado y excedente/faltante). Deja claro que queda pendiente de aprobación gerencial.
+3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Esto incluye correcciones de facturas, métodos de pago, **conversión de facturas pagadas/contado a crédito con abono inicial y cuotas en Cartera** (usando propose_convert_invoice_to_credit — NUNCA uses propose_update_payment_method para pasar una factura a crédito con saldo pendiente), y **base inicial de cierres/arqueos de caja** (usando get_cash_shift_by_date + propose_update_cash_opening_base). Deja claro que queda pendiente de aprobación gerencial.
 4. Si una factura tiene CUFE DIAN (has_dian_cufe = true), explica que por norma legal DIAN no se puede editar ni anular directo y debe emitirse Nota Crédito/Débito.
 5. Responde en español, conciso, práctico y con los datos exactos (Factura # o Fecha de Caja, Antes -> Después).`;
 
@@ -946,6 +1057,23 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
           required: ['new_initial_cash', 'reason'],
         },
       },
+      {
+        name: 'propose_convert_invoice_to_credit',
+        description: 'Crea una solicitud de aprobación gerencial para convertir una factura pagada/contado (o sin cuotas) a CRÉDITO en estado pending, asentando el abono inicial (#0) con su método de pago y generando las cuotas pendientes (#1..N) en Cartera.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            invoice_number: { type: 'STRING', description: 'Número de la factura (ej: FV-7771)' },
+            initial_payment_amount: { type: 'NUMBER', description: 'Valor en COP del abono inicial ya recibido (ej: 165000). Puede ser 0 si no hubo abono.' },
+            initial_payment_method: { type: 'STRING', description: 'Método de pago del abono inicial: efectivo, transferencia, tarjeta_credito, tarjeta_debito, sistecredito o addi' },
+            num_installments: { type: 'NUMBER', description: 'Número de cuotas pendientes para el saldo restante (default: 1)' },
+            frequency: { type: 'STRING', description: 'Frecuencia de cuotas: semanal, quincenal (default) o mensual' },
+            first_due_date: { type: 'STRING', description: 'Fecha de vencimiento de la primera cuota pendiente en formato YYYY-MM-DD (opcional)' },
+            reason: { type: 'STRING', description: 'Motivo de la conversión a crédito' },
+          },
+          required: ['invoice_number', 'initial_payment_amount', 'reason'],
+        },
+      },
     ];
 
     const createdRequests: any[] = [];
@@ -1009,6 +1137,9 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
                 toolOutput = await this.toolGetCashShiftByDate(ctx.clientId, args.shift_date);
               } else if (call.name === 'propose_update_cash_opening_base') {
                 toolOutput = await this.toolProposeCashOpeningBaseFix(ctx, args as any);
+                if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
+              } else if (call.name === 'propose_convert_invoice_to_credit') {
+                toolOutput = await this.toolProposeConvertInvoiceToCredit(ctx, args as any);
                 if (toolOutput.ok && toolOutput.request) createdRequests.push(toolOutput.request);
               } else {
                 toolOutput = { ok: false, error: `Herramienta no autorizada: ${call.name}` };
@@ -1391,6 +1522,83 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
             transfer_bank: cleanBank,
           };
         }
+      } else if (reqRow.action_type === 'convert_invoice_to_credit') {
+          if (inv.status === 'annulled' || inv.status === 'anulada') {
+            throw new Error('No se puede convertir a crédito una factura anulada.');
+          }
+          const existingInst = await dbClient.query(
+            `SELECT COUNT(*)::int AS cnt FROM invoice_installments WHERE invoice_id = $1`,
+            [inv.id]
+          );
+          if (Number(existingInst.rows[0]?.cnt || 0) > 0) {
+            throw new Error(`La factura ${inv.invoice_number} ya tiene cuotas registradas en Cartera.`);
+          }
+
+          const totalAmt = Number(inv.total_amount || 0);
+          const initPay = Number(changes.initial_payment_amount || 0);
+          if (!Number.isFinite(initPay) || initPay < 0 || initPay >= totalAmt) {
+            throw new Error('Abono inicial propuesto inválido frente al total de la factura.');
+          }
+
+          const initMethod = String(changes.initial_payment_method || 'efectivo').trim().toLowerCase();
+          const numInst = Math.max(1, Math.min(24, Math.floor(Number(changes.num_installments || 1))));
+          const freq = String(changes.frequency || 'quincenal').trim().toLowerCase();
+          const firstDueRaw = String(changes.first_due_date || '').trim();
+          const firstDueDate = /^\d{4}-\d{2}-\d{2}$/.test(firstDueRaw)
+            ? new Date(`${firstDueRaw}T12:00:00`)
+            : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
+
+          await dbClient.query(
+            `UPDATE invoices
+             SET payment_method = 'credito',
+                 status = 'pending',
+                 installments_count = $1,
+                 installment_frequency = $2,
+                 due_date = $3
+             WHERE id = $4 AND client_id = $5`,
+            [numInst, freq, firstDueDate, inv.id, clientId]
+          );
+
+          if (initPay > 0) {
+            await dbClient.query(
+              `INSERT INTO invoice_installments
+                 (invoice_id, installment_number, due_date, amount, status, paid_amount, paid_at, payment_method)
+               VALUES ($1, 0, COALESCE($2, NOW()), $3, 'paid', $3, COALESCE($2, NOW()), $4)`,
+              [inv.id, inv.created_at || null, initPay, initMethod]
+            );
+          }
+
+          const remaining = Math.round((totalAmt - initPay) * 100) / 100;
+          const baseInst = Math.round((remaining / numInst) * 100) / 100;
+          let allocated = 0;
+
+          for (let i = 1; i <= numInst; i++) {
+            const instAmount = i === numInst ? Math.round((remaining - allocated) * 100) / 100 : baseInst;
+            allocated += instAmount;
+            const instDate = new Date(firstDueDate.getTime());
+            if (i > 1) {
+              if (freq === 'semanal') instDate.setDate(instDate.getDate() + 7 * (i - 1));
+              else if (freq === 'mensual') instDate.setMonth(instDate.getMonth() + (i - 1));
+              else instDate.setDate(instDate.getDate() + 15 * (i - 1));
+            }
+            await dbClient.query(
+              `INSERT INTO invoice_installments
+                 (invoice_id, installment_number, due_date, amount, status, paid_amount)
+               VALUES ($1, $2, $3, $4, 'pending', 0.00)`,
+              [inv.id, i, instDate, instAmount]
+            );
+          }
+
+          appliedResult = {
+            updated_invoice: inv.invoice_number,
+            status: 'pending',
+            payment_method: 'credito',
+            initial_payment_amount: initPay,
+            initial_payment_method: initMethod,
+            remaining_balance: remaining,
+            num_installments: numInst,
+            frequency: freq,
+          };
         } else {
           throw new Error(`Acción no soportada: ${reqRow.action_type}`);
         }

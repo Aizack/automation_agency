@@ -3738,9 +3738,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/components/ChangeRequestCard.tsx": {
-    "mtime": 1796501761.2199116,
-    "seen": 1796501925.3982148,
-    "ast_hash": "a737a94195d6ef27b6ec366cdc51ff9a",
+    "mtime": 1796577056.0064163,
+    "seen": 1796577179.47161,
+    "ast_hash": "e9c19f66b2abf0f2270bda6b4da13cbe",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/functions/soporteIAApi.ts": {
@@ -3756,15 +3756,15 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/linkSoporteIA.tsx": {
-    "mtime": 1796501761.3386567,
-    "seen": 1796501925.3984947,
-    "ast_hash": "f9652eac3b91378eb8e52f54296291dc",
+    "mtime": 1796577056.1613324,
+    "seen": 1796577179.4720197,
+    "ast_hash": "5c4e62f08b5c3eac7fd082da35b78618",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/SoporteIA/types/soporteIA.types.ts": {
-    "mtime": 1796501760.8427637,
-    "seen": 1796501925.3984988,
-    "ast_hash": "5a1c74369d05bb7f096fb2eea8bfdd92",
+    "mtime": 1796577055.6872213,
+    "seen": 1796577179.4720259,
+    "ast_hash": "1dc9b50d2f72fabbbe197fd3921ff6df",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/orquestadorSoporteIA.tsx": {
@@ -3774,9 +3774,9 @@
     "semantic_hash": ""
   },
   "src/services/supportAiService.ts": {
-    "mtime": 1796501888.4823823,
-    "seen": 1796501925.424776,
-    "ast_hash": "97621301bdd8c793ab8154fcdb54d7d4",
+    "mtime": 1796577128.6823664,
+    "seen": 1796577179.5039365,
+    "ast_hash": "033f98a331faf1eccd8d829bce2be2b3",
     "semantic_hash": ""
   },
   "dashboard/src/utils/paymentMethodBadge.ts": {

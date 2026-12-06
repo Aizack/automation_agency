@@ -4,7 +4,8 @@ export type SupportActionType =
   | 'annul_invoice'
   | 'split_invoice'
   | 'update_payment_method'
-  | 'update_cash_opening_base';
+  | 'update_cash_opening_base'
+  | 'convert_invoice_to_credit';
 
 export type ChangeRequestStatus = 'pending' | 'approved' | 'rejected' | 'failed';
 

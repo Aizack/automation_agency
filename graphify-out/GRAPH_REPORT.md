@@ -1,25 +1,25 @@
-# Graph Report - Bot multi-tenant-modulado  (2026-12-05)
+# Graph Report - Bot multi-tenant-modulado  (2026-12-06)
 
 ## Corpus Check
-- 565 files · ~840,288 words
+- 565 files · ~841,412 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 3254 nodes · 5376 edges · 317 communities (256 shown, 61 thin omitted)
+- 3255 nodes · 5380 edges · 332 communities (270 shown, 62 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 30 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `35ba0eb0`
+- Built from commit: `58d32a09`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- linkCaja.tsx
+- dateTime.ts
 - 3. CATÁLOGO MAESTRO DE AGENTES & PROMPTS DE SISTEMA DEFINIDOS
 - dependencies
 - barcodePrinter.ts
-- OpticaCockpit.tsx
+- linkDomicilios.tsx
 - react
 - Auditor
 - compilerOptions
@@ -31,35 +31,35 @@
 - StructuredLogger
 - Implementación técnica del flujo de laboratorio y domicilios óptica
 - compilerOptions
-- shutdownManager.ts
-- supportAiService.ts
+- DiazLabLandingPage.tsx
+- electronicInvoiceService.ts
 - 3. Portales de acceso
-- modulos/index.ts
+- OpticaCockpit.tsx
 - plugins
 - linkFacturacion.tsx
 - postgres.ts
 - pdfGeneratorService.ts
-- orquestadorClinicaOptica.tsx
+- modulos/index.ts
 - 🧪 GUÍA DE TESTING: Sistema de Gestión de Errores y Logging
 - Plan de Implementación: Módulo Contable, Métodos de Pago y Rotación de Inventario
 - 📄 ANÁLISIS, DISEÑO ARQUITECTÓNICO Y PLAN OFICIAL: MÓDULO DE CONTABILIDAD Y NÓMINA ELECTRÓNICA UNIFICADA
-- linkCRM.tsx
+- FrantErpMobileView.tsx
 - 🚨 Error 502 Bad Gateway - Diagnosis & Solutions
-- api.ts
+- App.tsx
 - Documentación Permanente de Cambios, Seguridad y Módulo de Cotizaciones (2026)
-- auditor.py
+- config.py
 - 2. 🔒 Protección de Memoria en el Navegador (`sessionStorage` + Limpieza Atómica)
 - Plan de Mejoras Arquitectónicas
 - dashboard/tsconfig.json
-- idor.py
+- AdminDashboard.tsx
 - dependencies
-- SaaSErpUsers.tsx
+- SupportAiService
 - 📐 Metodología y Reglas Maestras de Modularización y Migración
-- drive.ts
+- clientsCrud.ts
 - test_ticketing.py
 - invoiceCalculators.ts
 - 🗺️ Los 7 Módulos del Plan Maestro
-- 3. Relación entre conceptos
+- test_awareness_security.py
 - UpgradePlanModal.tsx
 - linkCartera.tsx
 - orquestadorFinanzas.tsx
@@ -83,6 +83,7 @@
 - 🏛️ Plan Arquitectónico: Módulo de Finanzas & Planeación Empresarial de Élite + Sistema IA AutoFix & Tickets
 - authFetch
 - Contexto de Desarrollo - Multi-tenant SaaS ERP
+- linkCaja.tsx
 - 🚀 2. Oportunidades de Escalación Vertical con IA
 - ESPECIFICACIONES TÉCNICAS Y REPORTE DE EJECUCIÓN - PARA JULES
 - stitch_unified_admin_platform dark mode/DESIGN.md
@@ -110,7 +111,10 @@
 - campaign.py
 - React + TypeScript + Vite
 - scripts
-- Informe de análisis técnico por fases
+- PrintRequestHandler
+- 5. Flujo operativo recomendado
+- 12. Recomendación de optimización por prioridad
+- SaaSErpInvoices2.tsx
 - linkOrdenesCompra.tsx
 - INSTRUCCIONES PARA EL AGENTE LOCAL (ANTIGRAVITY)
 - linkInventario.tsx
@@ -132,6 +136,7 @@
 - Documentación de Diagnóstico y Rediseño: Códigos de Barras y SKUs (Parte 2)
 - server
 - Guía Oficial de Integración: Meta Tech Provider & WhatsApp Business Cloud API
+- TrackingHandler
 - 📜 Guía y Hoja de Ruta: Rediseño Wabi-Sabi Paper (KOI ERP)
 - 📋 2. PLAN DE IMPLEMENTACIÓN TÉCNICA
 - test_crawl_scope.py
@@ -148,13 +153,14 @@
 - test_risk_score.py
 - Wabi-Sabi Paper Design System Rule
 - SCA (54 findings)
-- http.py
+- auditor.py
 - Changelog
 - frant_print_agent.py
 - send
 - Especificación 01: Protocolo de Desarrollo Paso a Paso (Directrices IA)
 - xss.py
 - base.ts
+- PublicRestaurantMenu.tsx
 - SaaSErpAppearanceSettings.tsx
 - xxe.py
 - report.py
@@ -162,10 +168,13 @@
 - crawl_page
 - VerticalRouter.tsx
 - 🔍 VPulse Security Audit Report
+- RestaurantWaiterPortal.tsx
 - 🔍 VPulse Security Audit Report
 - 🔍 VPulse Security Audit Report
+- sqli.py
 - Notas de Integraci�n DIAN / Factus
 - Reglas Obligatorias de Arquitectura Modular Nivel 3 y Despliegue Seguro (Frant ERP)
+- Login.tsx
 - AGENTE 01: ARQUITECTO DE SOFTWARE (SOFTWARE ARCHITECT)
 - AGENTE 02: EXPERTO DE DOMINIO DE NEGOCIO (BUSINESS DOMAIN EXPERT)
 - AGENTE 03: DESARROLLADOR FULLSTACK (FULLSTACK DEVELOPER)
@@ -252,15 +261,20 @@
 - setup-ssl.sh
 - setup-vps.sh
 - generate_audit_report
+- 2. Separación de responsabilidades
 - MobileAdminView.tsx
 - catalogService.ts
 - @types/bcrypt
 - unified_report.py
 - mediaTranscriptionService.ts
 - legalConsentService.ts
+- 3. Estados recomendados
 - GlobalEmailHistoryModal.tsx
 - @aws-sdk/client-s3
 - deploy_and_vps_safety.md
+- 4. Estructura de datos sugerida
+- Informe de análisis técnico por fases
+- PaymentReceiptLightbox.tsx
 - googleapis
 - @types/nodemailer
 
@@ -279,23 +293,23 @@
 ## Surprising Connections (you probably didn't know these)
 - `runValidation()` --calls--> `initDatabase()`  [EXTRACTED]
   scratch/test_restaurant_validation.ts → src/database/initDb.ts
+- `InvoiceTotalsCalculationParams` --references--> `InvoiceItemInput`  [EXTRACTED]
+  dashboard/src/modulos/Facturacion/functions/invoiceCalculators.ts → dashboard/src/modulos/Facturacion/types/invoice.types.ts
 - `sample_config()` --uses--> `AuditConfig`  [INFERRED]
   vpulse/tests/conftest.py → vpulse/vpulse/config.py
-- `_build_config()` --uses--> `AuditConfig`  [INFERRED]
-  vpulse/vpulse/cli.py → vpulse/vpulse/config.py
-- `Auditor` --uses--> `AuditConfig`  [INFERRED]
-  vpulse/vpulse/core/auditor.py → vpulse/vpulse/config.py
-- `build_session()` --uses--> `AuditConfig`  [INFERRED]
-  vpulse/vpulse/core/http.py → vpulse/vpulse/config.py
+- `test_auditor_builds_session_from_config()` --calls--> `Auditor`  [EXTRACTED]
+  vpulse/tests/test_auditor.py → vpulse/vpulse/core/auditor.py
+- `test_default_config_has_sane_defaults()` --uses--> `AuditConfig`  [INFERRED]
+  vpulse/tests/test_config.py → vpulse/vpulse/config.py
 
 ## Import Cycles
 - 2-file cycle: `src/server.ts -> src/services/shutdownManager.ts -> src/server.ts`
 
-## Communities (317 total, 61 thin omitted)
+## Communities (332 total, 62 thin omitted)
 
-### Community 0 - "linkCaja.tsx"
-Cohesion: 0.17
-Nodes (18): HeaderBranchClock(), HeaderBranchClockProps, LinkCaja(), AuditExpenseItem, AuditIncomeItem, AuditShiftData, CashEmployee, CashShift (+10 more)
+### Community 0 - "dateTime.ts"
+Cohesion: 0.29
+Nodes (11): HeaderBranchClock(), HeaderBranchClockProps, LinkCaja(), COUNTRY_FLAG_MAP, COUNTRY_TIMEZONE_MAP, formatLocalDate(), formatLocalDateTime(), formatLocalTime() (+3 more)
 
 ### Community 1 - "3. CATÁLOGO MAESTRO DE AGENTES & PROMPTS DE SISTEMA DEFINIDOS"
 Cohesion: 0.06
@@ -307,19 +321,19 @@ Nodes (21): bcrypt, dotenv, express, @google/generative-ai, jsonwebtoken, multer
 
 ### Community 3 - "barcodePrinter.ts"
 Cohesion: 0.09
-Nodes (40): FrantBarcodePrintDialog(), FrantBarcodePrintDialogProps, ProductVariantItem, SaaSErpInvoicePrintModal(), SaaSErpInvoicePrintModalProps, SaaSErpPrintingSettings(), buildBarcodePrintHtml(), DEFAULT_LABEL_PRINT_SETTINGS (+32 more)
+Nodes (41): FrantBarcodePrintDialog(), FrantBarcodePrintDialogProps, ProductVariantItem, SaaSErpInvoicePrintModal(), SaaSErpInvoicePrintModalProps, SaaSErpPrintingSettings(), buildBarcodePrintHtml(), DEFAULT_LABEL_PRINT_SETTINGS (+33 more)
 
-### Community 4 - "OpticaCockpit.tsx"
-Cohesion: 0.07
-Nodes (49): InstallmentData, InvoiceBasicData, ProcessInstallmentPaymentModal(), ProcessInstallmentPaymentModalProps, matchesFuzzyTokens(), normalizeDigitsAndLetters(), normalizeSearchText(), CashShiftLive (+41 more)
+### Community 4 - "linkDomicilios.tsx"
+Cohesion: 0.16
+Nodes (26): DeliveryStopCard(), DeliveryStopCardProps, assignDeliveryGuyApi(), batchAssignDeliveryGuyApi(), fetchDeliveriesApi(), fetchDeliveryEmployeesApi(), updateDeliveryStatusApi(), buildBatchGoogleMapsUrl() (+18 more)
 
 ### Community 5 - "react"
 Cohesion: 0.04
-Nodes (65): AgentContact, AudioContact, Client, ClientDashboardProps, Interaction, WhatsappStatus, EnterprisePlanningModule(), EnterprisePlanningModuleProps (+57 more)
+Nodes (61): AgentContact, AudioContact, Client, ClientDashboardProps, Interaction, WhatsappStatus, EnterprisePlanningModule(), EnterprisePlanningModuleProps (+53 more)
 
 ### Community 6 - "Auditor"
-Cohesion: 0.11
-Nodes (8): Tests for the Auditor orchestration and config wiring., test_auditor_accepts_external_session(), test_auditor_builds_session_from_config(), test_auditor_derives_proxy_and_verify_from_config(), Auditor, Orchestrates a full web security audit against a single target.…, Passively scan crawled page bodies for exposed secrets/credentials., Fingerprint JS libraries linked/inlined on the target and flag known-vulnerable…
+Cohesion: 0.13
+Nodes (4): Auditor, Orchestrates a full web security audit against a single target.…, Passively scan crawled page bodies for exposed secrets/credentials., Fingerprint JS libraries linked/inlined on the target and flag known-vulnerable…
 
 ### Community 7 - "compilerOptions"
 Cohesion: 0.08
@@ -346,52 +360,52 @@ Cohesion: 0.10
 Nodes (21): nodemon, devDependencies, nodemon, ssh2, ts-node, @types/express, @types/jsonwebtoken, @types/multer (+13 more)
 
 ### Community 13 - "StructuredLogger"
-Cohesion: 0.17
-Nodes (9): correlationIdMiddleware(), Express, Request, AppError, asyncHandler(), errorHandler(), generateCorrelationId(), LogContext (+1 more)
+Cohesion: 0.23
+Nodes (7): correlationIdMiddleware(), Express, Request, errorHandler(), generateCorrelationId(), LogContext, StructuredLogger
 
 ### Community 14 - "Implementación técnica del flujo de laboratorio y domicilios óptica"
-Cohesion: 0.06
-Nodes (35): 10. Cómo se usa el GPS, 11. Relación con la sección de despachos y domicilios, 12. Recomendación final, 13. Resumen ejecutivo, 14. Siguiente implementación recomendada, 1. Objetivo, 2.1 Separación de dominios, 2.2 Fuente de verdad (+27 more)
+Cohesion: 0.12
+Nodes (17): 10. Cómo se usa el GPS, 11. Relación con la sección de despachos y domicilios, 12. Recomendación final, 13. Resumen ejecutivo, 14. Siguiente implementación recomendada, 1. Objetivo, 2.1 Separación de dominios, 2.2 Fuente de verdad (+9 more)
 
 ### Community 15 - "compilerOptions"
 Cohesion: 0.17
 Nodes (11): compilerOptions, esModuleInterop, forceConsistentCasingInFileNames, module, outDir, rootDir, skipLibCheck, strict (+3 more)
 
-### Community 16 - "shutdownManager.ts"
-Cohesion: 0.15
-Nodes (17): isDbConnectionError(), runTest(), STATE_FILE_PATH, startEscalationService(), stopEscalationService(), checkAndSendReminders(), delay(), formatCurrency() (+9 more)
+### Community 16 - "DiazLabLandingPage.tsx"
+Cohesion: 0.16
+Nodes (12): ActivateAccount(), ActivateAccountProps, AVAILABLE_AGENCY_SERVICES, AVAILABLE_ERP_MODULES, DiazLabLandingPage(), DiazLabLandingPageProps, FrantLandingPage(), FrantLandingPageProps (+4 more)
 
-### Community 17 - "supportAiService.ts"
-Cohesion: 0.08
-Nodes (31): GEMINI_TOOLS_MODELS, AlegraCredentials, AlegraSettings, emitAlegraInvoice(), getAlegraAuthHeader(), getOrCreateAlegraClient(), testAlegraConnection(), AuditLogOptions (+23 more)
+### Community 17 - "electronicInvoiceService.ts"
+Cohesion: 0.13
+Nodes (22): AlegraCredentials, AlegraSettings, emitAlegraInvoice(), getAlegraAuthHeader(), getOrCreateAlegraClient(), testAlegraConnection(), AuditLogOptions, logAudit() (+14 more)
 
 ### Community 18 - "3. Portales de acceso"
 Cohesion: 0.06
 Nodes (30): 1. Entidades de identidad — definición final, 2.1 Identificador de usuario, 2.2 Fuente de datos única, 2.3 Distinción correcta entre negocio y personal, 2.4 Unicidad del teléfono, 2.5 URL de acceso, 2.6 Super administrador global, 2. Modelo de autenticación — decisiones tomadas (+22 more)
 
-### Community 19 - "modulos/index.ts"
-Cohesion: 0.14
-Nodes (22): CockpitModuleProps, isRestaurantOrRetail(), LinkCockpit(), PendingCreditInvoice, QuickCarteraWidget(), QuickCarteraWidgetProps, CockpitCartItem, QuickPosCheckoutWidget() (+14 more)
+### Community 19 - "OpticaCockpit.tsx"
+Cohesion: 0.09
+Nodes (31): InstallmentData, InvoiceBasicData, ProcessInstallmentPaymentModal(), ProcessInstallmentPaymentModalProps, CockpitModuleProps, isRestaurantOrRetail(), LinkCockpit(), matchesFuzzyTokens() (+23 more)
 
 ### Community 20 - "plugins"
 Cohesion: 0.22
 Nodes (8): plugins, rules, react/only-export-components, react/rules-of-hooks, $schema, oxc, typescript, warn
 
 ### Community 21 - "linkFacturacion.tsx"
-Cohesion: 0.13
-Nodes (27): HistoricalInvoicesModal(), HistoricalInvoicesModalProps, annulInvoiceApi(), assignSellerToInvoiceApi(), createInvoiceApi(), fetchAuxiliaryBillingData(), fetchEmailLogsApi(), fetchEmailPreviewApi() (+19 more)
+Cohesion: 0.16
+Nodes (24): HistoricalInvoicesModal(), annulInvoiceApi(), assignSellerToInvoiceApi(), createInvoiceApi(), fetchAuxiliaryBillingData(), fetchEmailLogsApi(), fetchEmailPreviewApi(), fetchInvoiceDetailApi() (+16 more)
 
 ### Community 22 - "postgres.ts"
-Cohesion: 0.07
-Nodes (28): AIAgent, ClientConfig, getClientConfigById(), getClientConfigByPhone(), pendingAgentConfirmations, pendingCustomerConfirmations, routeIncomingMessage(), ALLOWED_CLIENT_COLUMNS (+20 more)
+Cohesion: 0.08
+Nodes (17): runValidation(), ClientConfig, getClientConfigByPhone(), pendingAgentConfirmations, pendingCustomerConfirmations, initDatabase(), pool, ExtendedRequest (+9 more)
 
 ### Community 23 - "pdfGeneratorService.ts"
 Cohesion: 0.36
 Nodes (7): main(), generatePOSThermalTicketHTML(), getInvoicePrintData(), InvoicePrintData, getS3Client(), isR2Configured(), uploadTenantFile()
 
-### Community 24 - "orquestadorClinicaOptica.tsx"
-Cohesion: 0.21
-Nodes (11): Appointment, Customer, formatLocalDateInput(), LinkCitas(), SaaSErpAppointmentsProps, Customer, Formula, FormulasProps (+3 more)
+### Community 24 - "modulos/index.ts"
+Cohesion: 0.12
+Nodes (25): Appointment, Customer, formatLocalDateInput(), LinkCitas(), SaaSErpAppointmentsProps, Customer, Formula, FormulasProps (+17 more)
 
 ### Community 25 - "🧪 GUÍA DE TESTING: Sistema de Gestión de Errores y Logging"
 Cohesion: 0.08
@@ -405,25 +419,25 @@ Nodes (23): 1.1 Cambio de nomenclatura en la UI y BD, 1.2 Campos adicionales par
 Cohesion: 0.13
 Nodes (14): 1. 🔍 DIAGNÓSTICO DEL MÓDULO ACTUAL ("ADMINISTRACIÓN DE PERSONAL"), 2. 🧱 ARQUITECTURA Y FUNCIONES DEL MÓDULO DE CONTABILIDAD, 3. 🧾 NÓMINA ELECTRÓNICA: ¿DÓNDE DEBE ESTAR Y CÓMO DEBE FUNCIONAR?, 4. 🛠️ MEJORAS ESPECÍFICAS A IMPLEMENTAR, 5. 🎯 CONCLUSIÓN Y PRÓXIMOS PASOS, A. En el Módulo de Administración de Personal:, 📄 ANÁLISIS, DISEÑO ARQUITECTÓNICO Y PLAN OFICIAL: MÓDULO DE CONTABILIDAD Y NÓMINA ELECTRÓNICA UNIFICADA, B. En el Módulo de Contabilidad: (+6 more)
 
-### Community 28 - "linkCRM.tsx"
-Cohesion: 0.20
-Nodes (15): AuditLogItem, AuditLogModal(), AuditLogModalProps, LinkCRM(), CRMCustomer, CRMInvoice, CRMModuleProps, OrquestadorCRM() (+7 more)
+### Community 28 - "FrantErpMobileView.tsx"
+Cohesion: 0.12
+Nodes (15): ChatMessage, FrantErpMobileViewProps, CarteraProps, SaaSErpCartera(), SaaSErpCashShifts(), SaaSErpCRM(), SaaSErpInventory(), SaaSErpInvoices() (+7 more)
 
 ### Community 29 - "🚨 Error 502 Bad Gateway - Diagnosis & Solutions"
 Cohesion: 0.10
 Nodes (20): **1. Nginx Proxy NO está corriendo**, **2. Configuración de Nginx incorrecta**, **3. Firewall bloqueando puerto 3000**, **4. DNS/Hosts file mal configurado**, 🔧 Configuración Nginx de Referencia, 📊 Diagrama del Flujo, 🚨 Error 502 Bad Gateway - Diagnosis & Solutions, **PASO 1: Confirmar que localhost funciona** (+12 more)
 
-### Community 30 - "api.ts"
-Cohesion: 0.05
-Nodes (50): App(), ActivateAccount(), ActivateAccountProps, AdminDashboard(), AdminDashboardProps, Client, Metrics, AuthFast() (+42 more)
+### Community 30 - "App.tsx"
+Cohesion: 0.18
+Nodes (13): App(), AuthFast(), AuthFastProps, DocRequest, EmployeePortal(), Task, LegalConsentBanner(), LegalConsentModal() (+5 more)
 
 ### Community 31 - "Documentación Permanente de Cambios, Seguridad y Módulo de Cotizaciones (2026)"
 Cohesion: 0.11
 Nodes (17): 1. 🛡️ Seguridad y Aislamiento Multi-Tenant, 2. 🔐 Reglas de Permisos de Empleados en Inventario, 3. 📋 Módulo de Cotizaciones y Prospectos Comerciales (CRM), 4. 🎨 Sistema de Diseño Obsidian Gold & Escalado Tipográfico, 5. ⚙️ Reglas Git y Despliegue Automático en VPS, Componentes y Esquema de Base de Datos, Despliegue Continuo (CI/CD), Documentación Permanente de Cambios, Seguridad y Módulo de Cotizaciones (2026) (+9 more)
 
-### Community 32 - "auditor.py"
-Cohesion: 0.19
-Nodes (18): Any, Tests for the AuditConfig dataclass and YAML loader., test_default_config_has_sane_defaults(), test_load_config_empty_file_returns_defaults(), test_load_config_missing_file_returns_defaults(), test_load_config_none_returns_defaults(), test_load_config_parses_yaml(), _as_str_list() (+10 more)
+### Community 32 - "config.py"
+Cohesion: 0.25
+Nodes (14): Any, Tests for the AuditConfig dataclass and YAML loader., test_default_config_has_sane_defaults(), test_load_config_empty_file_returns_defaults(), test_load_config_missing_file_returns_defaults(), test_load_config_none_returns_defaults(), test_load_config_parses_yaml(), _as_str_list() (+6 more)
 
 ### Community 33 - "2. 🔒 Protección de Memoria en el Navegador (`sessionStorage` + Limpieza Atómica)"
 Cohesion: 0.20
@@ -433,53 +447,53 @@ Nodes (9): 1. 🛡️ Sesión Única por Dispositivo (Single Active Device Sessi
 Cohesion: 0.10
 Nodes (19): Bloque 1 — Seguridad del login, Bloque 2 — Claridad UX en la pantalla de login, Bloque 3 — Corrección de flujo de empleado, Bug actual que está generando la confusión inicial, Bug detectado en lo de Copilot, Causa probable, Estado del sistema al momento del análisis, Estado real observado y diferencias con el plan (+11 more)
 
-### Community 36 - "idor.py"
-Cohesion: 0.48
-Nodes (6): _build_finding(), _fix_steps(), Session, _replication_steps(), test_idor(), _verification_command()
+### Community 36 - "AdminDashboard.tsx"
+Cohesion: 0.15
+Nodes (13): AdminDashboard(), AdminDashboardProps, Client, Metrics, FrantLogo(), FrantLogoProps, SystemAlert, SystemAlertsPanel() (+5 more)
 
 ### Community 37 - "dependencies"
 Cohesion: 0.11
 Nodes (19): @astryxdesign/core, @astryxdesign/theme-neutral, clsx, dependencies, @astryxdesign/core, @astryxdesign/theme-neutral, clsx, framer-motion (+11 more)
 
-### Community 38 - "SaaSErpUsers.tsx"
-Cohesion: 0.29
-Nodes (6): ALL_MODULES, COUNTRIES, ROLE_LABELS, SaaSErpUsers(), SaaSErpUsersProps, TenantUser
+### Community 38 - "SupportAiService"
+Cohesion: 0.32
+Nodes (3): isSameYearMonth(), normalizeInvoiceNumber(), SupportAiService
 
 ### Community 39 - "📐 Metodología y Reglas Maestras de Modularización y Migración"
 Cohesion: 0.20
 Nodes (9): 1. 🎯 Objetivos y Principios Inquebrantables, 2. 🏛️ Jerarquía de Orquestadores de 3 Niveles, 3.1 Detección del Rubro, 3.2 Reglas Inflexibles por Rubro:, 3. 🏪 Regla de Aislamiento por Tipo de Tienda (Vertical Isolation), 4. 🚀 Protocolo Paso a Paso para Migrar un Módulo (Checklist Obligatorio), 5. 🛡️ Guía de Pruebas de Calidad (Zero-Break Protocol), 📐 Metodología y Reglas Maestras de Modularización y Migración (+1 more)
 
-### Community 40 - "drive.ts"
-Cohesion: 0.17
-Nodes (14): createClient(), VectorDatabase, testDriveWriter(), runTest(), createClientFolder(), fetchDocumentsFromDrive(), getDriveClient(), KEY_FILE_PATH (+6 more)
+### Community 40 - "clientsCrud.ts"
+Cohesion: 0.10
+Nodes (27): AIAgent, getClientConfigById(), routeIncomingMessage(), ALLOWED_CLIENT_COLUMNS, createClient(), deleteClient(), getClientById(), listClients() (+19 more)
 
 ### Community 41 - "test_ticketing.py"
 Cohesion: 0.12
 Nodes (22): _findings(), Tests for the ticketing integration: formatter, dedup state, and dry-run…, test_build_backend_rejects_unknown_name(), test_build_tickets_produces_title_body_and_labels(), test_csv_backend_dry_run_does_not_write_file(), test_csv_backend_live_writes_row(), test_filter_by_severity_default_high_excludes_medium_and_info(), test_filter_by_severity_medium_includes_critical_and_medium() (+14 more)
 
 ### Community 42 - "invoiceCalculators.ts"
-Cohesion: 0.16
-Nodes (13): calculateInvoiceTotals(), getDefaultFirstDueDate(), getItemSubtotal(), InvoiceTotalsResult, AnnulInvoiceModal(), AnnulInvoiceModalProps, CreateInvoiceModal(), InvoiceDetailModalProps (+5 more)
+Cohesion: 0.14
+Nodes (15): calculateInvoiceTotals(), getDefaultFirstDueDate(), getItemSubtotal(), InvoiceTotalsCalculationParams, InvoiceTotalsResult, AnnulInvoiceModal(), AnnulInvoiceModalProps, CreateInvoiceModal() (+7 more)
 
 ### Community 43 - "🗺️ Los 7 Módulos del Plan Maestro"
 Cohesion: 0.11
 Nodes (18): 1. 🏷️ Matriz de Variantes de Producto (Colores / Tallas / Presentaciones), 2. 💳 Tarjeta de Fidelización Digital Gratuita (Google Wallet & Apple Wallet), 3. 📦 Notificación por Lote de Trabajos de Laboratorio Terminados (WhatsApp Inteligente), 4. 🔀 Traspaso de Inventario entre Sedes con Guía & Código QR, 5. 💰 Cálculo Automático de Comisiones por Vendedor / Optómetra, 6. 🧾 Facturación Electrónica DIAN Multi-Resolución por Sede, 🌟 6 Funcionalidades de Élite Adicionales Discutidas y Aprobadas, 📅 Estado de Desarrollo y Ejecución (+10 more)
 
-### Community 44 - "3. Relación entre conceptos"
-Cohesion: 0.50
-Nodes (4): 3.1. Usuario global vs negocio, 3.2. Empleado vs usuario, 3.3. Cliente del negocio vs usuario del negocio, 3. Relación entre conceptos
+### Community 44 - "test_awareness_security.py"
+Cohesion: 0.21
+Nodes (12): _make_campaign(), Regression tests for the 5 security fixes in the awareness module: secret…, test_load_secret_reads_sidecar(), test_secret_not_embedded_in_campaign_json(), test_secret_sidecar_file_has_owner_only_permissions(), test_serve_refuses_public_bind_without_tls_or_override(), load_secret(), Recipient (+4 more)
 
 ### Community 46 - "linkCartera.tsx"
-Cohesion: 0.12
-Nodes (34): fetchCreditInvoicesApi(), fetchInstallmentsApi(), generateWhatsAppReminderLink(), registerInstallmentPaymentApi(), RegisterPaymentPayload, calculateCarteraKPIs(), calculateInvoiceInstallmentSummary(), filterActiveCreditInvoices() (+26 more)
+Cohesion: 0.14
+Nodes (31): fetchCreditInvoicesApi(), fetchInstallmentsApi(), generateWhatsAppReminderLink(), registerInstallmentPaymentApi(), RegisterPaymentPayload, calculateCarteraKPIs(), calculateInvoiceInstallmentSummary(), filterActiveCreditInvoices() (+23 more)
 
 ### Community 47 - "orquestadorFinanzas.tsx"
 Cohesion: 0.18
 Nodes (17): LinkContabilidad(), LinkCotizaciones(), LinkGastos(), AccountingInvoiceItem, AccountingModuleProps, AccountingSummary, DailyTrendItem, ExpensesModuleProps (+9 more)
 
 ### Community 48 - "CreateInvoiceModal.tsx"
-Cohesion: 0.16
-Nodes (13): InvoiceTotalsCalculationParams, CreateInvoiceModalProps, QuickCustomerModal(), QuickCustomerModalProps, InvoiceItemInput, OpticaItemFields(), OpticaItemFieldsProps, OpticaItemSummary() (+5 more)
+Cohesion: 0.15
+Nodes (14): CreateInvoiceModalProps, QuickCustomerModal(), QuickCustomerModalProps, InvoiceItemInput, Product, OpticaItemFields(), OpticaItemFieldsProps, OpticaItemSummary() (+6 more)
 
 ### Community 50 - "2. Especificación de Funcionalidades"
 Cohesion: 0.11
@@ -494,8 +508,8 @@ Cohesion: 0.13
 Nodes (14): 1.1. Buscador y Filtros Avanzados, 1.2. Selector Dinámico de Bancos Origen, 1.3. Modal 360° de Detalle Completo & Visor Lightbox Fullscreen, 1.4. Gráfico de Tendencia Diaria de Ventas con Tooltips Flotantes (Módulo Contabilidad), 📌 1. Resumen Ejecutivo y Estado Actual (Fase 1 - Implementado), 🚀 2. Flujo Automatizado de Pagos por Transferencia vía IA en WhatsApp (Fase 2 - Diseño del Plan), 3.1. Modelo de Datos (`invoices` table), 3.2. Endpoints Backend (`server.ts`) (+6 more)
 
 ### Community 53 - "Flujo operativo de laboratorio y domicilios para óptica"
-Cohesion: 0.10
-Nodes (21): 10. Cómo usa el domiciliario el GPS, 11. Diseño funcional recomendado, 12. Conclusión, 1. Regla de negocio principal, 2. Separación de responsabilidades, 3. Flujo correcto del negocio, 4. Estado recomendado para laboratorio, 5. Qué debe ir en la pantalla de “Por asignar” (+13 more)
+Cohesion: 0.12
+Nodes (17): 10. Cómo usa el domiciliario el GPS, 11. Diseño funcional recomendado, 12. Conclusión, 1. Regla de negocio principal, 3. Flujo correcto del negocio, 4. Estado recomendado para laboratorio, 5. Qué debe ir en la pantalla de “Por asignar”, 6. Qué debe ir en la tarea del domiciliario (+9 more)
 
 ### Community 54 - "Flujo correcto: factura con lentes => trabajo de laboratorio"
 Cohesion: 0.14
@@ -518,7 +532,7 @@ Cohesion: 0.15
 Nodes (12): 📌 1. Visión General y Objetivos, 🗄️ 2. Diseño de Base de Datos y Esquemas SQL, 🔍 3. Consulta de Stock Inter-Sedes & Reserva Exprés, 🖼️ 4. Fotografía Opcional de Producto, 5.1. Creación de Nueva Sede (`SaaSErpStoreSettings.tsx`), 5.2. Selector de Sede ("Store Switcher") en `ClientDashboard.tsx`, 5.3. Reubicación / Traslado de Empleados (`SaaSErpEmployees.tsx`), 🖥️ 5. Componentes Frontend & Flujo de Usuario (+4 more)
 
 ### Community 59 - "test_crypto.py"
-Cohesion: 0.21
+Cohesion: 0.23
 Nodes (13): Certificate, Tests for post-quantum cipher classification and TLS audit., test_audit_connection_refused_reports_info(), test_classify_aes256_is_neutral(), test_classify_des_does_not_match_aes(), test_classify_quantum_safe_cipher_is_info(), test_classify_rc4_is_critical(), audit_tls_post_quantum() (+5 more)
 
 ### Community 60 - "🎯 Plan Estratégico: Monetización, Seguridad Zero-Trust y Sistema de Temas Visuales"
@@ -543,19 +557,23 @@ Nodes (9): 🎯 1. Propósito del Módulo, 🛠️ 2. Módulos y Herramientas In
 
 ### Community 65 - "Modelo multi-tenant: usuarios, roles, negocio y CRM"
 Cohesion: 0.14
-Nodes (10): 1. Objetivo, 5. Caso de ejemplo: Óptica Prueba, 6. Qué falta en el proyecto actual, 7. Regla de diseño final, 8. Recomendación concreta para esta app, 9. Resumen corto, escenario, modelado (+2 more)
+Nodes (14): 1. Objetivo, 3.1. Usuario global vs negocio, 3.2. Empleado vs usuario, 3.3. Cliente del negocio vs usuario del negocio, 3. Relación entre conceptos, 5. Caso de ejemplo: Óptica Prueba, 6. Qué falta en el proyecto actual, 7. Regla de diseño final (+6 more)
 
 ### Community 66 - "🏛️ Plan Arquitectónico: Módulo de Finanzas & Planeación Empresarial de Élite + Sistema IA AutoFix & Tickets"
 Cohesion: 0.20
 Nodes (9): 🎯 1. Visión General del Proyecto, 📊 2. Arquitectura de Flujo de Datos Financieros (Sin Redundancia), 🛡️ 3. Especificación Técnica de IA AutoFix, 📅 4. Roadmap de Ejecución, A. Gastos Fijos Operativos (Ubicación: `SaaSErpAccounting.tsx`), B. Inversión Inicial & Préstamos Bancarios (Ubicación: `EnterprisePlanningModule.tsx`), Modelo de Datos (`support_tickets`):, 🏛️ Plan Arquitectónico: Módulo de Finanzas & Planeación Empresarial de Élite + Sistema IA AutoFix & Tickets (+1 more)
 
 ### Community 67 - "authFetch"
-Cohesion: 0.09
-Nodes (23): SaaSErpAiAgentModule(), BankAccount, Category, Employee, Invoice, InvoiceItem, Product, SaaSErpInvoices2() (+15 more)
+Cohesion: 0.15
+Nodes (15): SaaSErpAiAgentModule(), AgentContact, AudioContact, Interaction, LinkAgenteIA(), SaaSErpAiAgentModuleProps, WhatsappStatus, BankAccount (+7 more)
 
 ### Community 68 - "Contexto de Desarrollo - Multi-tenant SaaS ERP"
 Cohesion: 0.20
 Nodes (9): 1. Agenda de Citas (`SaaSErpAppointments.tsx`), 2. Personal y Control de Asistencia (`SaaSErpEmployees.tsx`), 3. CRM e Historial Clínico (`SaaSErpCRM.tsx`), 4. Chat Corporativo (`EmployeePortal.tsx`), 🛠️ Arquitectura General, Contexto de Desarrollo - Multi-tenant SaaS ERP, 🤖 Marco de Agentes Antigravity (`.antigravity/`), 🚀 Módulos y Funcionalidades Activas (+1 more)
+
+### Community 69 - "linkCaja.tsx"
+Cohesion: 0.32
+Nodes (8): AuditExpenseItem, AuditIncomeItem, AuditShiftData, CashEmployee, CashShift, CashShiftsModuleProps, CurrentShiftData, OrquestadorCaja()
 
 ### Community 70 - "🚀 2. Oportunidades de Escalación Vertical con IA"
 Cohesion: 0.22
@@ -610,8 +628,8 @@ Cohesion: 0.15
 Nodes (11): attack_with_screenshot(), BrowserCrawlResult, BrowserEndpoint, capture_screenshot(), crawl_with_browser(), _load_fonts(), PlaywrightBrowser, For XXE/CSRF: navigate to page, show vulnerability info. (+3 more)
 
 ### Community 83 - "whatsapp.ts"
-Cohesion: 0.10
-Nodes (24): updateClient(), alertThrottleMap, logger, LOGS_DIR, notifyOwnerAboutImage(), broadcastSseEvent(), registerSseClient(), sseClients (+16 more)
+Cohesion: 0.07
+Nodes (36): updateClient(), AppError, asyncHandler(), runTest(), STATE_FILE_PATH, stopEscalationService(), alertThrottleMap, logger (+28 more)
 
 ### Community 84 - "10. Fase 8: WhatsApp, IA y automatización"
 Cohesion: 0.40
@@ -654,8 +672,8 @@ Cohesion: 0.40
 Nodes (4): 🎯 1. Objetivos del Módulo, 🏗️ 2. Arquitectura de Base de Datos Propuesta, 🔄 3. Flujo de Facturación Electrónica y Representación Gráfica, 📅 Componentes a Crear / Modificar
 
 ### Community 94 - "campaign.py"
-Cohesion: 0.09
-Nodes (32): _make_campaign(), Regression tests for the 5 security fixes in the awareness module: secret…, test_load_secret_reads_sidecar(), test_secret_not_embedded_in_campaign_json(), test_secret_sidecar_file_has_owner_only_permissions(), test_serve_refuses_public_bind_without_tls_or_override(), cmd_awareness_generate(), cmd_awareness_serve() (+24 more)
+Cohesion: 0.23
+Nodes (14): build_campaign(), _domain_of(), make_token(), Path, Phishing-simulation campaign builder. Safety model (mirrors the consent gate in…, Send (or, if dry_run, simulate sending) the rendered messages. dry_run is the…, Render one message per recipient. Returns (messages, rejected_emails)., save_campaign() (+6 more)
 
 ### Community 95 - "React + TypeScript + Vite"
 Cohesion: 0.50
@@ -665,17 +683,29 @@ Nodes (3): Expanding the Oxlint configuration, React Compiler, React + TypeScrip
 Cohesion: 0.25
 Nodes (8): scripts, build:frontend, dev, dev:api, start, start:api, start:api:ui, start:ui
 
-### Community 99 - "Informe de análisis técnico por fases"
-Cohesion: 0.25
-Nodes (8): 12. Recomendación de optimización por prioridad, 13. Conclusión final, 1. Resumen ejecutivo, 2. Estado verificado antes del análisis, Informe de análisis técnico por fases, Prioridad alta, Prioridad crítica, Prioridad media
+### Community 97 - "PrintRequestHandler"
+Cohesion: 0.23
+Nodes (6): get_installed_printers(), PrintRequestHandler, BaseHTTPRequestHandler, Enumera las impresoras instaladas en Windows, Resuelve inteligentemente la impresora instalada en Windows en este equipo: 1.…, resolve_target_printer()
+
+### Community 98 - "5. Flujo operativo recomendado"
+Cohesion: 0.20
+Nodes (10): 5. Flujo operativo recomendado, Paso 1: venta, Paso 2: creación de orden de laboratorio, Paso 3: asignación de laboratorio, Paso 4: tarea al domiciliario, Paso 5: entrega al laboratorio, Paso 6: recepción del laboratorio, Paso 7: entrega a cliente (+2 more)
+
+### Community 99 - "12. Recomendación de optimización por prioridad"
+Cohesion: 0.50
+Nodes (4): 12. Recomendación de optimización por prioridad, Prioridad alta, Prioridad crítica, Prioridad media
+
+### Community 100 - "SaaSErpInvoices2.tsx"
+Cohesion: 0.22
+Nodes (8): BankAccount, Category, Employee, Invoice, InvoiceItem, Product, SaaSErpInvoices2(), SaaSErpInvoices2Props
 
 ### Community 101 - "linkOrdenesCompra.tsx"
 Cohesion: 0.10
 Nodes (22): DynamicSelect(), DynamicSelectProps, ColorOption, colorOptions, getColorHex(), getColorPreview(), SaaSErpProductFormModal(), SaaSErpProductFormModalProps (+14 more)
 
 ### Community 103 - "linkInventario.tsx"
-Cohesion: 0.13
-Nodes (23): BarcodeSVG(), FieldWrapper(), renderGenderBadge(), InventoryRotationView(), RotationItem, PromoDiscountRow(), VisualColorDropdown(), fetchInventoryProductsApi() (+15 more)
+Cohesion: 0.10
+Nodes (33): AuditLogItem, AuditLogModal(), AuditLogModalProps, LinkCRM(), BarcodeSVG(), FieldWrapper(), renderGenderBadge(), InventoryRotationView() (+25 more)
 
 ### Community 107 - "Detalle de cada Paso del Wizard:"
 Cohesion: 0.13
@@ -703,11 +733,11 @@ Nodes (5): ⚠️ 1. REGLAS INVIOLABLES DE SEGURIDAD (ANTI-PÉRDIDA DE CÓDIGO),
 
 ### Community 115 - "sca.py"
 Cohesion: 0.10
-Nodes (34): Tests for passive exposure checks: secret detection and SCA (dependency…, test_scan_js_content_flags_old_jquery(), test_scan_js_content_ignores_modern_jquery(), test_scan_local_dependencies_walks_directory(), test_scan_package_json_flags_vulnerable_pin(), test_scan_requirements_txt_flags_vulnerable_pin(), test_scan_text_detects_aws_key_and_redacts_evidence(), test_scan_text_ignores_clean_content() (+26 more)
+Nodes (33): Tests for passive exposure checks: secret detection and SCA (dependency…, test_scan_js_content_flags_old_jquery(), test_scan_js_content_ignores_modern_jquery(), test_scan_local_dependencies_walks_directory(), test_scan_package_json_flags_vulnerable_pin(), test_scan_requirements_txt_flags_vulnerable_pin(), test_scan_text_detects_aws_key_and_redacts_evidence(), test_scan_text_ignores_clean_content() (+25 more)
 
 ### Community 116 - "cli.py"
-Cohesion: 0.12
-Nodes (26): ArgumentParser, CLI unit tests — parser wiring, consent gate, and target normalization., test_audit_parser_supports_insecure_and_no_attacks(), test_check_consent_allows_authorized(), test_check_consent_allows_regular_domains(), test_check_consent_blocks_protected_domains(), test_normalize_target_adds_https(), test_parser_has_audit_crawl_report_subcommands() (+18 more)
+Cohesion: 0.11
+Nodes (30): ArgumentParser, CLI unit tests — parser wiring, consent gate, and target normalization., test_audit_parser_supports_insecure_and_no_attacks(), test_check_consent_allows_authorized(), test_check_consent_allows_regular_domains(), test_check_consent_blocks_protected_domains(), test_normalize_target_adds_https(), test_parser_has_audit_crawl_report_subcommands() (+22 more)
 
 ### Community 117 - "📋 2. PLAN DE IMPLEMENTACIÓN PASO A PASO"
 Cohesion: 0.15
@@ -726,12 +756,16 @@ Cohesion: 0.20
 Nodes (9): 1. Problemas Identificados con el Sistema Anterior, 2. Solución Estratégica: Adopción de SKUs Numéricos Puros (Code 128C), 3. Plan de Pruebas y Migración Automática, A. Fallo de Lectura en Pistola de Código de Barras (Omitiendo Guiones), B. Deformación y Fusión de Barras en la Impresión Térmica, Documentación de Diagnóstico y Rediseño: Códigos de Barras y SKUs (Parte 2), Fase 1: Prueba de Concepto en Referencia de Ejemplo (`95921`), Fase 2: Script de Migración Automática para Todo el Stock de la Óptica (+1 more)
 
 ### Community 121 - "server"
-Cohesion: 0.18
-Nodes (6): runValidation(), initDatabase(), resolveProductClientId(), server, FaqMiningService, MetaWhatsAppService
+Cohesion: 0.12
+Nodes (13): isDbConnectionError(), resolveProductClientId(), server, startEscalationService(), FaqMiningService, MetaWhatsAppService, checkAndSendReminders(), delay() (+5 more)
 
 ### Community 122 - "Guía Oficial de Integración: Meta Tech Provider & WhatsApp Business Cloud API"
 Cohesion: 0.20
 Nodes (9): 1. Visión General de Arquitectura Dual, 2. Variables de Entorno Requeridas (`.env`), 3. Endpoints Implementados en el Servidor, 4. Flujo de Embedded Signup para Clientes (Tech Provider Flow), 5. Guía de Aprobación de la App (Meta App Review), 6. Mantenimiento y Control del Repositorio, Guía Oficial de Integración: Meta Tech Provider & WhatsApp Business Cloud API, Permisos a Solicitar en Meta Developers: (+1 more)
+
+### Community 123 - "TrackingHandler"
+Cohesion: 0.39
+Nodes (3): BaseHTTPRequestHandler, Path, TrackingHandler
 
 ### Community 124 - "📜 Guía y Hoja de Ruta: Rediseño Wabi-Sabi Paper (KOI ERP)"
 Cohesion: 0.18
@@ -766,8 +800,8 @@ Cohesion: 0.13
 Nodes (26): fixture, fake_session(), FakeResponse, FakeSession, Shared pytest fixtures and fakes for VPulse tests., A requests.Session stand-in that records calls and returns canned responses., sample_config(), Tests for the attack modules using mocked sessions (no network). (+18 more)
 
 ### Community 132 - "linkEmpleados.tsx"
-Cohesion: 0.09
-Nodes (29): RawMaterial, RawMaterialsInventory(), RawMaterialsInventoryProps, KdsItem, KdsOrder, RestaurantKdsDisplay(), RestaurantKdsDisplayProps, SaaSErpDomicilios() (+21 more)
+Cohesion: 0.08
+Nodes (30): RawMaterial, RawMaterialsInventory(), RawMaterialsInventoryProps, KdsItem, KdsOrder, RestaurantKdsDisplay(), RestaurantKdsDisplayProps, SaaSErpDomicilios() (+22 more)
 
 ### Community 133 - "test_history_and_asm.py"
 Cohesion: 0.15
@@ -793,21 +827,21 @@ Nodes (16): Unified risk score tests — technical + human blending and grading.
 Cohesion: 0.04
 Nodes (55): 10. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 11. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 12. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 13. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 14. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 15. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 16. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0, 17. 🟡 MEDIUM — Vulnerable Dependency (OSV): cryptography 42.0.0 (+47 more)
 
-### Community 141 - "http.py"
-Cohesion: 0.16
-Nodes (14): HTTPAdapter, Tests for the HTTP session builder and rate limiter., test_build_session_applies_headers_cookies_and_verify(), test_build_session_applies_proxy(), test_rate_limit_adapter_no_sleep_when_idle(), test_rate_limit_adapter_sleeps_when_too_soon(), test_rate_limit_adapter_zero_delay_never_sleeps(), build_session() (+6 more)
+### Community 141 - "auditor.py"
+Cohesion: 0.11
+Nodes (21): HTTPAdapter, Tests for the Auditor orchestration and config wiring., test_auditor_accepts_external_session(), test_auditor_builds_session_from_config(), test_auditor_derives_proxy_and_verify_from_config(), Tests for the HTTP session builder and rate limiter., test_build_session_applies_headers_cookies_and_verify(), test_build_session_applies_proxy() (+13 more)
 
 ### Community 142 - "Changelog"
 Cohesion: 0.15
 Nodes (12): [1.0.0] - 2026-08-12, [1.1.0] - 2026-08-12, [1.2.0] - 2026-08-29, [1.3.0] - 2026-08-29, Added, Added, Added, Added (+4 more)
 
 ### Community 143 - "frant_print_agent.py"
-Cohesion: 0.08
-Nodes (30): HTTPServer, DOC_INFO_1, DummyStream, format_cop_currency(), generate_escpos_invoice(), generate_tspl_labels_two_column(), get_installed_printers(), get_tray_icon_image() (+22 more)
+Cohesion: 0.11
+Nodes (24): HTTPServer, DOC_INFO_1, DummyStream, format_cop_currency(), generate_escpos_invoice(), generate_tspl_labels_two_column(), get_tray_icon_image(), handle_protocol_invocation() (+16 more)
 
 ### Community 144 - "send"
-Cohesion: 0.15
-Nodes (21): Response, Issue a request through ``session`` if given, else a bare ``requests`` call.…, send(), _build_finding(), _fix_steps(), Session, _replication_steps(), test_cmdi() (+13 more)
+Cohesion: 0.14
+Nodes (22): Response, Session, Issue a request through ``session`` if given, else a bare ``requests`` call.…, send(), _build_finding(), _fix_steps(), Session, _replication_steps() (+14 more)
 
 ### Community 145 - "Especificación 01: Protocolo de Desarrollo Paso a Paso (Directrices IA)"
 Cohesion: 0.29
@@ -820,6 +854,10 @@ Nodes (7): _build_finding(), _fix_steps(), is_reflected(), Session, _replication
 ### Community 147 - "base.ts"
 Cohesion: 0.09
 Nodes (16): ERPBridgeService, agendarCitaTool, AsignarTareaArgs, asignarTareaTool, ConsultarDomicilioArgs, consultarDomicilioTool, ConsultarEstadoCuentaArgs, consultarEstadoCuentaTool (+8 more)
+
+### Community 148 - "PublicRestaurantMenu.tsx"
+Cohesion: 0.29
+Nodes (6): CartItem, MenuItem, Modifier, PublicRestaurantMenu(), PublicRestaurantMenuProps, RestaurantInfo
 
 ### Community 149 - "SaaSErpAppearanceSettings.tsx"
 Cohesion: 0.22
@@ -849,6 +887,10 @@ Nodes (11): ClientDashboard(), isOpticaCategory(), isRestaurantCategory(), Gener
 Cohesion: 0.33
 Nodes (5): 🔎 Detailed Findings, 📊 Executive Summary, ✅ Remediation Checklist, 📝 Report Metadata, 🔍 VPulse Security Audit Report
 
+### Community 156 - "RestaurantWaiterPortal.tsx"
+Cohesion: 0.29
+Nodes (6): Employee, Product, RestaurantWaiterPortal(), RestaurantWaiterPortalProps, SelectedOrderItem, Table
+
 ### Community 157 - "🔍 VPulse Security Audit Report"
 Cohesion: 0.17
 Nodes (11): 1. ⚪ INFO — Crypto Audit Error, 1. 🔵 LOW — No Apparent Consent Mechanism, 1. 🟡 MEDIUM — Missing Security Headers, COMPLIANCE (1 findings), CONFIG (1 findings), CRYPTO (1 findings), 🔎 Detailed Findings, 📊 Executive Summary (+3 more)
@@ -857,9 +899,17 @@ Nodes (11): 1. ⚪ INFO — Crypto Audit Error, 1. 🔵 LOW — No Apparent Cons
 Cohesion: 0.17
 Nodes (11): 1. ⚪ INFO — Crypto Audit Error, 1. 🔵 LOW — No Apparent Consent Mechanism, 1. 🟡 MEDIUM — Missing Security Headers, COMPLIANCE (1 findings), CONFIG (1 findings), CRYPTO (1 findings), 🔎 Detailed Findings, 📊 Executive Summary (+3 more)
 
+### Community 159 - "sqli.py"
+Cohesion: 0.48
+Nodes (6): _build_finding(), _fix_steps(), Session, _replication_steps(), test_sqli(), _verification_command()
+
 ### Community 161 - "Reglas Obligatorias de Arquitectura Modular Nivel 3 y Despliegue Seguro (Frant ERP)"
 Cohesion: 0.29
 Nodes (6): 1. Arquitectura Modular Nivel 3 (Obligatoria), 2. Regla de Cero Duplicación de Formularios y Modales, 3. Aislamiento Estricto por Vertical, 4. Reglas Operativas Multi-Sede y Datos Reales, 5. Flujo Obligatorio de Cambio, Respaldo y Despliegue al VPS, Reglas Obligatorias de Arquitectura Modular Nivel 3 y Despliegue Seguro (Frant ERP)
+
+### Community 162 - "Login.tsx"
+Cohesion: 0.40
+Nodes (4): COUNTRY_CODES, COUNTRY_LIST, Login(), LoginProps
 
 ### Community 163 - "AGENTE 01: ARQUITECTO DE SOFTWARE (SOFTWARE ARCHITECT)"
 Cohesion: 0.50
@@ -934,8 +984,8 @@ Cohesion: 0.50
 Nodes (3): http, options, req
 
 ### Community 186 - "formatPrice"
-Cohesion: 0.24
-Nodes (10): formatPrice(), Product, RestaurantStep1Fields(), RestaurantStep1FieldsProps, RestaurantTotalsBreakdown(), RestaurantTotalsBreakdownProps, ComandaItem, RestaurantBillingModal() (+2 more)
+Cohesion: 0.29
+Nodes (8): formatPrice(), RestaurantStep1Fields(), RestaurantStep1FieldsProps, RestaurantTotalsBreakdown(), RestaurantTotalsBreakdownProps, ComandaItem, RestaurantBillingModal(), RestaurantBillingTab
 
 ### Community 188 - "AGENTE VERTICAL 01: DATOS DE LA EMPRESA, SEDES & CONFIGURACIÓN IA"
 Cohesion: 0.40
@@ -1021,9 +1071,13 @@ Nodes (6): Branch, CartItem, CatalogData, Product, PublicCatalog(), UI_UX_PRO_MA
 Cohesion: 0.22
 Nodes (15): Reporter unit tests — output generation and HTML escaping (stored-XSS guard)., _sample_result(), test_checklist_is_persisted(), test_checklist_state_is_restored(), test_generate_report_writes_json_md_html(), test_html_report_escapes_payload_and_url(), test_severity_summary_counts(), _esc() (+7 more)
 
+### Community 315 - "2. Separación de responsabilidades"
+Cohesion: 0.50
+Nodes (4): 2. Separación de responsabilidades, A. Fórmulas oftálmicas, B. Laboratorio, C. Domicilios
+
 ### Community 316 - "MobileAdminView.tsx"
 Cohesion: 0.07
-Nodes (46): SystemAlert, SystemAlertsPanel(), SystemAlertsPanelProps, EmployeeHrActionsModal(), EmployeeHrActionsModalProps, HrActionType, FieldOpsDockItem, FieldOpsShell() (+38 more)
+Nodes (42): EmployeeHrActionsModal(), EmployeeHrActionsModalProps, HrActionType, FieldOpsDockItem, FieldOpsShell(), FieldOpsShellProps, MobileRoleRouter(), MobileRoleRouterProps (+34 more)
 
 ### Community 317 - "catalogService.ts"
 Cohesion: 0.38
@@ -1034,26 +1088,38 @@ Cohesion: 0.36
 Nodes (6): cmd_assess(), _esc(), Renders the unified risk assessment (technical + human) to md/html/json., save_assessment(), to_html(), to_markdown()
 
 ### Community 320 - "mediaTranscriptionService.ts"
-Cohesion: 0.12
-Nodes (23): runAutoFixAgent(), TicketFixResult, buildGeminiConfig(), GEMINI_DEFAULT_CHAT_MODEL, GEMINI_LITE_MODELS, GEMINI_LITE_PRIMARY, GEMINI_TRANSCRIPTION_MODELS, devopsFunctionDeclarations (+15 more)
+Cohesion: 0.10
+Nodes (27): runAutoFixAgent(), TicketFixResult, buildGeminiConfig(), GEMINI_DEFAULT_CHAT_MODEL, GEMINI_LITE_MODELS, GEMINI_LITE_PRIMARY, GEMINI_TOOLS_MODELS, GEMINI_TRANSCRIPTION_MODELS (+19 more)
 
 ### Community 321 - "legalConsentService.ts"
 Cohesion: 0.38
 Nodes (5): CURRENT_LEGAL_VERSION, ensureLegalConsentColumns(), EXEMPT_CLIENT_IDS, getLegalConsentStatus(), recordLegalConsent()
 
+### Community 322 - "3. Estados recomendados"
+Cohesion: 0.50
+Nodes (4): 3.1 Estados de laboratorio, 3.2 Estados de entrega, 3.3 Estados de tareas de trabajador, 3. Estados recomendados
+
+### Community 327 - "4. Estructura de datos sugerida"
+Cohesion: 0.50
+Nodes (4): 4.1 Tabla: lab_jobs, 4.2 Tabla: deliveries o invoice_delivery, 4.3 Tabla: employee_tasks, 4. Estructura de datos sugerida
+
+### Community 328 - "Informe de análisis técnico por fases"
+Cohesion: 0.50
+Nodes (4): 13. Conclusión final, 1. Resumen ejecutivo, 2. Estado verificado antes del análisis, Informe de análisis técnico por fases
+
 ## Knowledge Gaps
 - **1271 isolated node(s):** `$schema`, `typescript`, `oxc`, `react/rules-of-hooks`, `warn` (+1266 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **61 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **62 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `react` connect `react` to `linkCaja.tsx`, `barcodePrinter.ts`, `OpticaCockpit.tsx`, `linkEmpleados.tsx`, `modulos/index.ts`, `plugins`, `linkFacturacion.tsx`, `SaaSErpAppearanceSettings.tsx`, `orquestadorClinicaOptica.tsx`, `VerticalRouter.tsx`, `linkCRM.tsx`, `api.ts`, `SaaSErpUsers.tsx`, `invoiceCalculators.ts`, `UpgradePlanModal.tsx`, `linkCartera.tsx`, `orquestadorFinanzas.tsx`, `CreateInvoiceModal.tsx`, `formatPrice`, `MobileAdminView.tsx`, `authFetch`, `GlobalEmailHistoryModal.tsx`, `linkOrdenesCompra.tsx`, `linkInventario.tsx`, `PublicCatalog.tsx`?**
+- **Why does `react` connect `react` to `dateTime.ts`, `barcodePrinter.ts`, `linkEmpleados.tsx`, `linkDomicilios.tsx`, `DiazLabLandingPage.tsx`, `OpticaCockpit.tsx`, `plugins`, `PublicRestaurantMenu.tsx`, `SaaSErpAppearanceSettings.tsx`, `linkFacturacion.tsx`, `modulos/index.ts`, `VerticalRouter.tsx`, `RestaurantWaiterPortal.tsx`, `FrantErpMobileView.tsx`, `App.tsx`, `Login.tsx`, `AdminDashboard.tsx`, `invoiceCalculators.ts`, `UpgradePlanModal.tsx`, `linkCartera.tsx`, `orquestadorFinanzas.tsx`, `CreateInvoiceModal.tsx`, `formatPrice`, `MobileAdminView.tsx`, `authFetch`, `GlobalEmailHistoryModal.tsx`, `linkCaja.tsx`, `PaymentReceiptLightbox.tsx`, `SaaSErpInvoices2.tsx`, `linkOrdenesCompra.tsx`, `linkInventario.tsx`, `PublicCatalog.tsx`?**
   _High betweenness centrality (0.042) - this node is a cross-community bridge._
-- **Why does `Auditor` connect `Auditor` to `auditor.py`, `generate_audit_report`, `test_crypto.py`, `cli.py`?**
-  _High betweenness centrality (0.005) - this node is a cross-community bridge._
-- **Why does `authFetch()` connect `authFetch` to `linkCaja.tsx`, `OpticaCockpit.tsx`, `linkOrdenesCompra.tsx`, `react`, `SaaSErpUsers.tsx`, `linkEmpleados.tsx`, `linkInventario.tsx`, `linkCartera.tsx`, `orquestadorFinanzas.tsx`, `modulos/index.ts`, `linkFacturacion.tsx`, `MobileAdminView.tsx`, `orquestadorClinicaOptica.tsx`, `formatPrice`, `linkCRM.tsx`, `api.ts`?**
+- **Why does `Auditor` connect `Auditor` to `generate_audit_report`, `cli.py`, `auditor.py`?**
+  _High betweenness centrality (0.007) - this node is a cross-community bridge._
+- **Why does `authFetch()` connect `authFetch` to `AdminDashboard.tsx`, `linkOrdenesCompra.tsx`, `react`, `linkInventario.tsx`, `SaaSErpInvoices2.tsx`, `linkCaja.tsx`, `linkDomicilios.tsx`, `linkEmpleados.tsx`, `linkCartera.tsx`, `orquestadorFinanzas.tsx`, `OpticaCockpit.tsx`, `linkFacturacion.tsx`, `MobileAdminView.tsx`, `modulos/index.ts`, `formatPrice`, `FrantErpMobileView.tsx`, `App.tsx`?**
   _High betweenness centrality (0.003) - this node is a cross-community bridge._
 - **What connects `$schema`, `typescript`, `oxc` to the rest of the system?**
   _1271 weakly-connected nodes found - possible documentation gaps or missing edges._
@@ -1062,4 +1128,4 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `dependencies` be split into smaller, more focused modules?**
   _Cohesion score 0.09523809523809523 - nodes in this community are weakly interconnected._
 - **Should `barcodePrinter.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.08985507246376812 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08880666049953746 - nodes in this community are weakly interconnected._
