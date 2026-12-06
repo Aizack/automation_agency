@@ -21,18 +21,18 @@ const PAYMENT_METHOD_MAP: Record<string, PaymentMethodMeta> = {
     className: 'bg-[#EEF3F7] text-[#1E4E79] border-[#B8CEE0]',
   },
   tarjeta_debito: {
-    label: 'T. DÉBITO',
-    shortLabel: 'T. Débito',
+    label: 'T. CRÉDITO / T. DÉBITO',
+    shortLabel: 'T. Crédito/T. Débito',
     className: 'bg-[#FAF8F5] text-[#161616] border-[#E2DFD7]',
   },
   tarjeta_credito: {
-    label: 'T. CRÉDITO',
-    shortLabel: 'T. Crédito',
+    label: 'T. CRÉDITO / T. DÉBITO',
+    shortLabel: 'T. Crédito/T. Débito',
     className: 'bg-[#FAF8F5] text-[#161616] border-[#E2DFD7]',
   },
   tarjeta: {
-    label: 'T. CRÉDITO',
-    shortLabel: 'T. Crédito',
+    label: 'T. CRÉDITO / T. DÉBITO',
+    shortLabel: 'T. Crédito/T. Débito',
     className: 'bg-[#FAF8F5] text-[#161616] border-[#E2DFD7]',
   },
   sistecredito: {
