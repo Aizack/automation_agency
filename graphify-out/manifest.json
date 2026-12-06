@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796410801.177954,
-    "seen": 1796488520.67248,
-    "ast_hash": "959623ca3ce00d26aa6307474b712754",
+    "mtime": 1796583077.7125022,
+    "seen": 1796583207.5824592,
+    "ast_hash": "2f74f427260de7a87569cda69503a2ab",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -3780,9 +3780,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/utils/paymentMethodBadge.ts": {
-    "mtime": 1796321585.2910266,
-    "seen": 1796321679.729841,
-    "ast_hash": "936a6565cf8d394d411fad382bcba247",
+    "mtime": 1796578531.86214,
+    "seen": 1796583207.5636923,
+    "ast_hash": "ea520683dd65932d53d14ac7ba8ee847",
     "semantic_hash": ""
   },
   "src/config/geminiModels.ts": {
@@ -3831,6 +3831,84 @@
     "mtime": 1796487950.8681874,
     "seen": 1796488520.6984892,
     "ast_hash": "81eeee6ecbc99275c662eb8348e22ddb",
+    "semantic_hash": ""
+  },
+  "src/routes/accountingAndFinance.routes.ts": {
+    "mtime": 1796583077.706461,
+    "seen": 1796583207.5783286,
+    "ast_hash": "e1729efced68570c0fb0d066fb02c124",
+    "semantic_hash": ""
+  },
+  "src/routes/billingAndCartera.routes.ts": {
+    "mtime": 1796583156.4864168,
+    "seen": 1796583207.578332,
+    "ast_hash": "d75a9b59720b6c6bb712c597ad95145d",
+    "semantic_hash": ""
+  },
+  "src/routes/branchesAndMeta.routes.ts": {
+    "mtime": 1796583077.7104917,
+    "seen": 1796583207.5783346,
+    "ast_hash": "2dc93d6c672dbb053eb036e7aa94a49e",
+    "semantic_hash": ""
+  },
+  "src/routes/cashShifts.routes.ts": {
+    "mtime": 1796583077.7084897,
+    "seen": 1796583207.5783367,
+    "ast_hash": "611c59e729396a83e1aa40043be382f8",
+    "semantic_hash": ""
+  },
+  "src/routes/clientsAndAuth.routes.ts": {
+    "mtime": 1796583156.7548354,
+    "seen": 1796583207.5783386,
+    "ast_hash": "e7f44d3ae8033101fb5cb52bf513919e",
+    "semantic_hash": ""
+  },
+  "src/routes/clinicalAndAppointments.routes.ts": {
+    "mtime": 1796583077.7001772,
+    "seen": 1796583207.57834,
+    "ast_hash": "1fd3098d29a26c40d852c6be195ee7c2",
+    "semantic_hash": ""
+  },
+  "src/routes/clinicalRecordsAndTickets.routes.ts": {
+    "mtime": 1796583156.6139808,
+    "seen": 1796583207.578342,
+    "ast_hash": "04965c0db7130037f28a5a5a6acccdc7",
+    "semantic_hash": ""
+  },
+  "src/routes/crmMarketingAndAi.routes.ts": {
+    "mtime": 1796583077.7051756,
+    "seen": 1796583207.5783434,
+    "ast_hash": "946b7473b3bee81695cd0d113165c17c",
+    "semantic_hash": ""
+  },
+  "src/routes/hrAndEmployees.routes.ts": {
+    "mtime": 1796583077.7031748,
+    "seen": 1796583207.578345,
+    "ast_hash": "47f4b952db73f59381d2865810155c24",
+    "semantic_hash": ""
+  },
+  "src/routes/inventoryAndPurchasing.routes.ts": {
+    "mtime": 1796583156.9019158,
+    "seen": 1796583207.5783467,
+    "ast_hash": "a2aa3cbc1f20d49bfd45a3943cefe9cc",
+    "semantic_hash": ""
+  },
+  "src/routes/restaurant.routes.ts": {
+    "mtime": 1796583077.7074904,
+    "seen": 1796583207.5783486,
+    "ast_hash": "229d6d72c74df2d321c9cd9b8829a9a3",
+    "semantic_hash": ""
+  },
+  "src/routes/shared.ts": {
+    "mtime": 1796583156.3542407,
+    "seen": 1796583207.5783505,
+    "ast_hash": "f288619bf8fa4bca2f662c549f9f8952",
+    "semantic_hash": ""
+  },
+  "src/routes/supportAi.routes.ts": {
+    "mtime": 1796583077.7104917,
+    "seen": 1796583207.5783527,
+    "ast_hash": "70722f8ab402544ab8ea9e079640c879",
     "semantic_hash": ""
   }
 }
