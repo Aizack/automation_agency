@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "src/database/initDb.ts": {
-    "mtime": 1796362978.3094711,
-    "seen": 1796363067.8124492,
-    "ast_hash": "53d4ad27b9d3c8a438930eb71091ba94",
+    "mtime": 1796755050.5272307,
+    "seen": 1796755123.141259,
+    "ast_hash": "142c78a81b30df1920007045ac90d0ca",
     "semantic_hash": ""
   },
   "src/database/postgres.ts": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796583077.7125022,
-    "seen": 1796583207.5824592,
-    "ast_hash": "2f74f427260de7a87569cda69503a2ab",
+    "mtime": 1796755051.4038866,
+    "seen": 1796755123.1473494,
+    "ast_hash": "c6667e6e979ceaa21c56d8069f7312e3",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -3972,9 +3972,9 @@
     "semantic_hash": ""
   },
   "dashboard/android/variables.gradle": {
-    "mtime": 1796421459.0,
-    "seen": 1796585255.6015491,
-    "ast_hash": "0fd01c50f0914059d27444e19a25d48f",
+    "mtime": 1796622258.5174518,
+    "seen": 1796755123.10054,
+    "ast_hash": "e44f8484afc5933ea1881fdc46f409da",
     "semantic_hash": ""
   },
   "dashboard/capacitor.config.ts": {
@@ -4143,6 +4143,18 @@
     "mtime": 1796421459.0,
     "seen": 1796585255.6882353,
     "ast_hash": "85addb4159ecd3f76f02fbacd5ec86de",
+    "semantic_hash": ""
+  },
+  "src/routes/bold.routes.ts": {
+    "mtime": 1796755050.8595996,
+    "seen": 1796755123.142588,
+    "ast_hash": "22ff9b0b5adf2d0358c5abbc22faea08",
+    "semantic_hash": ""
+  },
+  "src/services/boldService.ts": {
+    "mtime": 1796755050.6983457,
+    "seen": 1796755123.1476078,
+    "ast_hash": "841a79b2dff16ec4a48fc2288ae2d4bb",
     "semantic_hash": ""
   }
 }

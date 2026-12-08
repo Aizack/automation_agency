@@ -26,6 +26,7 @@ import { registerCashShiftsRoutes } from './routes/cashShifts.routes';
 import { registerClinicalRecordsAndTicketsRoutes } from './routes/clinicalRecordsAndTickets.routes';
 import { registerBranchesAndMetaRoutes } from './routes/branchesAndMeta.routes';
 import { registerSupportAiRoutes } from './routes/supportAi.routes';
+import { registerBoldRoutes } from './routes/bold.routes';
 
 export { COUNTRY_PREFIX_MAP };
 
@@ -37,7 +38,13 @@ restoreSystemState();
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 // Middlewares globales y seguridad HTTP Zero-Trust (CASA Tier 2 & OWASP ASVS v4.0.3)
 app.use(correlationIdMiddleware);
@@ -101,6 +108,7 @@ registerCashShiftsRoutes(app);
 registerClinicalRecordsAndTicketsRoutes(app);
 registerBranchesAndMetaRoutes(app);
 registerSupportAiRoutes(app);
+registerBoldRoutes(app);
 
 // Fallback para SPA en React (cualquier ruta no-API sirve index.html)
 app.get(/.*/, (req: Request, res: Response, next: NextFunction) => {

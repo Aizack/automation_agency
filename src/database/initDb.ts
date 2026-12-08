@@ -1656,6 +1656,32 @@ export const initDatabase = async () => {
                 updated_at TIMESTAMP DEFAULT NOW(),
                 PRIMARY KEY (client_id, period)
             );
+
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS bold_identity_key_enc TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS bold_secret_key_enc TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS bold_enabled BOOLEAN DEFAULT FALSE;
+
+            CREATE TABLE IF NOT EXISTS bold_payment_links (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(100) NOT NULL,
+                bold_link_id VARCHAR(120) UNIQUE NOT NULL,
+                payment_url TEXT NOT NULL,
+                target_type VARCHAR(30) NOT NULL DEFAULT 'custom',
+                invoice_id UUID,
+                installment_id UUID,
+                reference_code VARCHAR(120),
+                amount NUMERIC(14, 2) NOT NULL,
+                currency VARCHAR(10) NOT NULL DEFAULT 'COP',
+                description TEXT,
+                status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+                bold_transaction_id VARCHAR(120),
+                payment_method_used VARCHAR(60),
+                webhook_payload JSONB,
+                paid_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_bold_links_client_status
+                ON bold_payment_links(client_id, status, created_at DESC);
         `);
 
         // Sincronización de contact_name a full_name en users para corregir nombres de tienda en accesos
