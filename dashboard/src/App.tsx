@@ -168,6 +168,7 @@ function App() {
       }
 
       // Si está en el dominio comercial diazlab.online en el root / -> Mostrar Landing Page de Diaz Lab aunque tenga token de ERP
+      const host = window.location.hostname.toLowerCase();
       if ((host === 'diazlab.online' || host === 'www.diazlab.online') && (path === '/' || path === '')) {
         setView('landing');
         setLoading(false);
