@@ -32,6 +32,7 @@ public class BankNotificationListenerService extends NotificationListenerService
     private static final String TAG = "FrantBankListener";
 
     private static final Set<String> BANK_PACKAGES = new HashSet<>(Arrays.asList(
+        "co.bold.android",
         "com.nequi.MobileApp",
         "com.bancolombia.personas",
         "com.bancolombia.appnegocios",
@@ -76,6 +77,7 @@ public class BankNotificationListenerService extends NotificationListenerService
         // Si proviene de SMS, exigir remitente bancario oficial (nunca números celulares personales)
         if (isSmsApp) {
             boolean isBankSender =
+                lowerTitle.contains("bold") ||
                 lowerTitle.contains("av villas") ||
                 lowerTitle.contains("avvillas") ||
                 lowerTitle.contains("bancolombia") ||
@@ -91,6 +93,8 @@ public class BankNotificationListenerService extends NotificationListenerService
             lowerText.contains("abono") ||
             lowerText.contains("pago recibido") ||
             lowerText.contains("transferencia recibida") ||
+            lowerText.contains("cashin") ||
+            lowerText.contains("llave") ||
             lowerText.contains("bre-b");
 
         if (!isIncomingPayment) return;
