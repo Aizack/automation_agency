@@ -95,7 +95,7 @@ export const routeIncomingMessage = async (
 
       if (!isSessionActive) {
         // Enlace rápido de re-autenticación por inactividad
-        return `🔒 Tu sesión administrativa se ha suspendido por inactividad. Toca este enlace rápido para reanudar con tu huella digital o PIN:\n🔗 https://app.diazlab.online/auth-fast?phone=${senderPhone}`;
+        return `🔒 Tu sesión administrativa se ha suspendido por inactividad. Toca este enlace rápido para reanudar con tu huella digital o PIN:\n🔗 https://frant.app/auth-fast?phone=${senderPhone}`;
       }
 
       // 2. Renovar la sesión por 20 minutos

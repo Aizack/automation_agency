@@ -129,6 +129,6 @@ if ($RemoteSha -ne $ExpectedPrintAgentSha) {
   Write-Host "  OK: FrantPrintAgent.exe intacto ($RemoteSha)." -ForegroundColor Green
 }
 
-$LiveStatus = curl.exe -sI https://app.diazlab.online | Select-Object -First 1
-Write-Host "  OK: https://app.diazlab.online -> $LiveStatus" -ForegroundColor Green
+$LiveStatus = curl.exe -sI https://frant.app | Select-Object -First 1
+Write-Host "  OK: https://frant.app -> $LiveStatus" -ForegroundColor Green
 Write-Host "`nDeploy completado con exito." -ForegroundColor Green

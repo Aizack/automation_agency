@@ -99,7 +99,7 @@ export async function saveTenantBoldCredentials(
  */
 export async function getBoldPublicConfig(clientId: string) {
   const creds = await getBoldCredentials(clientId);
-  const baseUrl = (process.env.PUBLIC_APP_URL || 'https://app.diazlab.online').replace(/\/$/, '');
+  const baseUrl = (process.env.PUBLIC_APP_URL || 'https://frant.app').replace(/\/$/, '');
   if (!creds) {
     return {
       configured: false,

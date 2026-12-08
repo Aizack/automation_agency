@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 /**
  * Configuración Hardened de Capacitor Android para Frant ERP (Astryx Field Ops)
- * - Zero-Secret en dispositivo: la app carga siempre contra HTTPS TLS 1.3 en app.diazlab.online
+ * - Zero-Secret en dispositivo: la app carga siempre contra HTTPS TLS 1.3 en frant.app
  *   (sin contraseñas almacenadas localmente; sesiones validadas en servidor).
  * - Cleartext HTTP estrictamente deshabilitado.
  */
@@ -11,10 +11,10 @@ const config: CapacitorConfig = {
   appName: 'Frant ERP',
   webDir: 'dist',
   server: {
-    url: 'https://app.diazlab.online',
+    url: 'https://frant.app/login',
     cleartext: false,
     androidScheme: 'https',
-    allowNavigation: ['app.diazlab.online'],
+    allowNavigation: ['frant.app', 'diazlab.online'],
   },
   android: {
     allowMixedContent: false,

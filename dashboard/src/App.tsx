@@ -33,10 +33,8 @@ function App() {
       return 'menu';
     }
 
-    const host = window.location.hostname.toLowerCase();
-
-    // Si la ruta es explícitamente /login o subdominio app.diazlab.online -> Mostrar Login directo
-    if (path === '/login' || urlView === 'login' || host === 'app.diazlab.online') {
+    // Si la ruta es explícitamente /login -> Mostrar Login directo
+    if (path === '/login' || urlView === 'login') {
       return 'login';
     }
 
@@ -156,12 +154,10 @@ function App() {
         return;
       }
 
-      const host = window.location.hostname.toLowerCase();
-
       // 2. Verificar si existe token en almacenamiento
       const token = getStoredToken();
       if (!token) {
-        if (host === 'app.diazlab.online') {
+        if (path === '/login') {
           setView('login');
         } else {
           // En frant.app y diazlab.online sin token en / -> Mostrar Landing Page pública sin Login Wall
@@ -275,7 +271,7 @@ function App() {
           }
         } else {
           clearAllSessionData();
-          if (host === 'app.diazlab.online' || path === '/login') {
+          if (path === '/login') {
             setView('login');
             window.history.pushState({}, '', '/login');
           } else {
@@ -286,7 +282,7 @@ function App() {
       } catch (err) {
         console.error("[Auth App] Error validando sesión:", err);
         clearAllSessionData();
-        if (host === 'app.diazlab.online' || path === '/login') {
+        if (path === '/login') {
           setView('login');
           window.history.pushState({}, '', '/login');
         } else {
