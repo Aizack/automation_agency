@@ -310,6 +310,14 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({ onLoginClick
                   <span>Inspeccionar Consola 3D</span>
                   <span className="text-[#C89D54]">↓</span>
                 </a>
+                <a
+                  href="/FrantERP.apk"
+                  download="FrantERP.apk"
+                  className="px-6 py-4 rounded-2xl bg-[#14171D] hover:bg-[#1d212b] border border-[#10B981]/35 text-white font-mono text-xs uppercase tracking-[0.12em] flex items-center justify-center gap-2 frant-btn-tactile no-underline"
+                >
+                  <span className="material-symbols-outlined text-[18px] text-[#34D399]">android</span>
+                  <span>App Android</span>
+                </a>
               </div>
 
               {/* Industrial Telemetry Bar */}

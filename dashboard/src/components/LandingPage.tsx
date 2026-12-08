@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FrantLandingPage } from './FrantLandingPage';
 import { DiazLabLandingPage } from './DiazLabLandingPage';
+import { MobileFrantLanding } from '../mobile/views/landing/MobileFrantLanding';
+import { MobileDiazLabLanding } from '../mobile/views/landing/MobileDiazLabLanding';
 
 interface LandingPageProps {
   onLoginClick: () => void;
@@ -21,11 +23,38 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLoginClick, forcedSi
     return 'frant';
   });
 
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   if (site === 'diazlab') {
+    if (isMobile) {
+      return (
+        <MobileDiazLabLanding
+          onLoginClick={onLoginClick}
+          onGoToFrant={() => setSite('frant')}
+        />
+      );
+    }
     return (
       <DiazLabLandingPage
         onLoginClick={onLoginClick}
         onGoToFrant={() => setSite('frant')}
+      />
+    );
+  }
+
+  if (isMobile) {
+    return (
+      <MobileFrantLanding
+        onLoginClick={onLoginClick}
+        onGoToDiazLab={() => setSite('diazlab')}
       />
     );
   }

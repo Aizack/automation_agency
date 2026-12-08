@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/App.tsx": {
-    "mtime": 1796410831.928754,
-    "seen": 1796488520.627777,
-    "ast_hash": "0f91cb5e958bc3444f4856f280533d25",
+    "mtime": 1796755850.7245252,
+    "seen": 1796756759.8260598,
+    "ast_hash": "52e9dbdbc847a9765d54f0af3b9c11f8",
     "semantic_hash": ""
   },
   "dashboard/src/components/ActivateAccount.tsx": {
@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/LandingPage.tsx": {
-    "mtime": 1792808077.5041997,
-    "seen": 1793203793.3457153,
-    "ast_hash": "8923778557e8c67639ab4b797a9eb486",
+    "mtime": 1796756697.439113,
+    "seen": 1796756759.8279092,
+    "ast_hash": "59a7fd836e125f6b3a3409436d3fe8e6",
     "semantic_hash": ""
   },
   "dashboard/src/components/LegalDocsModal.tsx": {
@@ -270,9 +270,9 @@
     "semantic_hash": ""
   },
   "src/core/router.ts": {
-    "mtime": 1794618841.2717237,
-    "seen": 1795741304.9124053,
-    "ast_hash": "e8e60fd9b01d31351b2fdef6b77dd72c",
+    "mtime": 1796755850.8824084,
+    "seen": 1796756759.8652272,
+    "ast_hash": "1b0e0d09bc3e0984afe0191f88b2c622",
     "semantic_hash": ""
   },
   "src/database/clientsCrud.ts": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796755051.4038866,
-    "seen": 1796755123.1473494,
-    "ast_hash": "c6667e6e979ceaa21c56d8069f7312e3",
+    "mtime": 1796755851.3177116,
+    "seen": 1796756759.8721035,
+    "ast_hash": "d2bd2c0d96bf4a0593b377741888c5d8",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -2058,9 +2058,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/FrantLandingPage.tsx": {
-    "mtime": 1792866018.077278,
-    "seen": 1793203793.3457038,
-    "ast_hash": "e15dd111dc9b310c190b6e230f93d10a",
+    "mtime": 1796756697.5814705,
+    "seen": 1796756759.8275206,
+    "ast_hash": "c58cbea3b9e8e3bb4c05fe9f15fd4a11",
     "semantic_hash": ""
   },
   "dashboard/src/components/SaaSErpAppearanceSettings.tsx": {
@@ -3810,9 +3810,9 @@
     "semantic_hash": ""
   },
   "scripts/deploy.ps1": {
-    "mtime": 1796490798.131853,
-    "seen": 1796501925.411996,
-    "ast_hash": "32c14dba3f29d1225918febf3e98f0cc",
+    "mtime": 1796755851.1729095,
+    "seen": 1796756759.8622656,
+    "ast_hash": "0aaa48a95731224f084af80deac2420b",
     "semantic_hash": ""
   },
   "src/services/legalConsentService.ts": {
@@ -3918,8 +3918,8 @@
     "semantic_hash": ""
   },
   "dashboard/android/app/capacitor.build.gradle": {
-    "mtime": 1796585227.0080895,
-    "seen": 1796585255.601532,
+    "mtime": 1796755877.2066312,
+    "seen": 1796756759.824707,
     "ast_hash": "ba5645207e1834e069089e3a4f8c415c",
     "semantic_hash": ""
   },
@@ -3930,9 +3930,9 @@
     "semantic_hash": ""
   },
   "dashboard/android/app/src/main/java/online/diazlab/franterp/BankNotificationListenerService.java": {
-    "mtime": 1796585180.771962,
-    "seen": 1796585255.601537,
-    "ast_hash": "a1d76f871f779194f6777a18280e6169",
+    "mtime": 1796755454.3616729,
+    "seen": 1796756759.8248754,
+    "ast_hash": "dd3110681542b55b36897be1de9c3f21",
     "semantic_hash": ""
   },
   "dashboard/android/app/src/main/java/online/diazlab/franterp/MainActivity.java": {
@@ -3954,8 +3954,8 @@
     "semantic_hash": ""
   },
   "dashboard/android/capacitor.settings.gradle": {
-    "mtime": 1796585227.0080895,
-    "seen": 1796585255.6015441,
+    "mtime": 1796755877.2066312,
+    "seen": 1796756759.8253353,
     "ast_hash": "a9564c5c30eb152abaa5bbf95fe53c40",
     "semantic_hash": ""
   },
@@ -3978,9 +3978,9 @@
     "semantic_hash": ""
   },
   "dashboard/capacitor.config.ts": {
-    "mtime": 1796585117.4636545,
-    "seen": 1796585255.6015506,
-    "ast_hash": "4683a8844a662eedc083f689122eebea",
+    "mtime": 1796755850.1041305,
+    "seen": 1796756759.8258598,
+    "ast_hash": "8087bd7a1adbbba58b64b7259f34d082",
     "semantic_hash": ""
   },
   ".github/workflows/build-android-apk.yml": {
@@ -4152,9 +4152,21 @@
     "semantic_hash": ""
   },
   "src/services/boldService.ts": {
-    "mtime": 1796755050.6983457,
-    "seen": 1796755123.1476078,
-    "ast_hash": "841a79b2dff16ec4a48fc2288ae2d4bb",
+    "mtime": 1796755851.0309842,
+    "seen": 1796756759.8725705,
+    "ast_hash": "f6c8842430bcb89547a7a5428c93275f",
+    "semantic_hash": ""
+  },
+  "dashboard/src/mobile/views/landing/MobileDiazLabLanding.tsx": {
+    "mtime": 1796756697.2857957,
+    "seen": 1796756759.835155,
+    "ast_hash": "648c0eb0e99f563e409701fd9b105df3",
+    "semantic_hash": ""
+  },
+  "dashboard/src/mobile/views/landing/MobileFrantLanding.tsx": {
+    "mtime": 1796756697.140015,
+    "seen": 1796756759.8351574,
+    "ast_hash": "31b7ce155b5bb3c69817c60cdf56a978",
     "semantic_hash": ""
   }
 }
