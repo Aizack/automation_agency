@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { authFetch as fetch } from '../../utils/api';
 import { SaaSErpAppearanceSettings } from '../../components/SaaSErpAppearanceSettings';
-import { SaaSErpPrintingSettings } from '../../components/SaaSErpPrintingSettings';
+import { SaaSErpPrintingSettings } from '../Impresion/linkImpresion';
 
 interface StoreSettingsProps {
   clientId: string;

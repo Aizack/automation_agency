@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { authFetch as fetch } from '../../../utils/api';
 import type { Product } from '../../Inventario/types/inventory.types';
-import { SaaSErpInvoicePrintModal } from '../../../components/SaaSErpInvoicePrintModal';
+import { SaaSErpInvoicePrintModal } from '../../Impresion/modals/InvoicePrintModal';
 
 export interface CockpitCartItem {
   product: Product;

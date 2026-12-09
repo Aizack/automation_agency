@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/utils/barcodePrinter.ts": {
-    "mtime": 1795466181.435045,
-    "seen": 1795715640.4465656,
-    "ast_hash": "f9ef294889ae6f9ed0f8e515a90f5888",
+    "mtime": 1796847247.2976723,
+    "seen": 1796847292.0390651,
+    "ast_hash": "cee7eeb302b545f7de1f1fb9535c603e",
     "semantic_hash": ""
   },
   "dashboard/src/utils/errorHandler.ts": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "src/server.ts": {
-    "mtime": 1796755851.3177116,
-    "seen": 1796756759.8721035,
-    "ast_hash": "d2bd2c0d96bf4a0593b377741888c5d8",
+    "mtime": 1796845163.2702947,
+    "seen": 1796847292.0592027,
+    "ast_hash": "ef65417fdc657ac676b2942effd48963",
     "semantic_hash": ""
   },
   "src/services/auditService.ts": {
@@ -2238,9 +2238,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/linkFacturacion.tsx": {
-    "mtime": 1796160956.5331142,
-    "seen": 1796161028.2669418,
-    "ast_hash": "ae68b8a7ff6926243107178f5123b38a",
+    "mtime": 1796847248.262083,
+    "seen": 1796847292.0304449,
+    "ast_hash": "c4e48508585c65ff562dae63a73b9715",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Facturacion/modals/AnnulInvoiceModal.tsx": {
@@ -2490,9 +2490,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/FrantBarcodePrintDialog.tsx": {
-    "mtime": 1795467211.7680912,
-    "seen": 1795715640.4267602,
-    "ast_hash": "6cdfbb3923cfb8e9dbd7ce4b06d92181",
+    "mtime": 1796847246.8195074,
+    "seen": 1796847292.0154176,
+    "ast_hash": "5632f9138e317db817b3af17110dad5d",
     "semantic_hash": ""
   },
   "dashboard/src/components/ProcessInstallmentPaymentModal.tsx": {
@@ -2502,15 +2502,15 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/SaaSErpInvoicePrintModal.tsx": {
-    "mtime": 1794432888.2466226,
-    "seen": 1795715640.4343252,
-    "ast_hash": "2cd13a508cca57e088e76571a1be51ba",
+    "mtime": 1796847246.9800994,
+    "seen": 1796847292.0201151,
+    "ast_hash": "2a669bf4444e8c40b9b0e0ad2586317c",
     "semantic_hash": ""
   },
   "dashboard/src/components/SaaSErpPrintingSettings.tsx": {
-    "mtime": 1794370516.422672,
-    "seen": 1795715640.435047,
-    "ast_hash": "00f69118c4bfee29669daa648c3dd45d",
+    "mtime": 1796847247.141501,
+    "seen": 1796847292.020644,
+    "ast_hash": "e2e8328bda6dadba48daee4968cdd400",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Domicilios/components/DeliveryStopCard.tsx": {
@@ -2622,9 +2622,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Inventario/linkInventario.tsx": {
-    "mtime": 1795715578.323551,
-    "seen": 1795715640.4460125,
-    "ast_hash": "f5ea3d74f8066f2a6091fb3ecb7c36d2",
+    "mtime": 1796847247.624936,
+    "seen": 1796847292.0357919,
+    "ast_hash": "1a639b28133dabb3a52f5aa1f413708f",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Inventario/types/inventory.types.ts": {
@@ -2640,9 +2640,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/index.ts": {
-    "mtime": 1796141453.1460514,
-    "seen": 1796141653.8639903,
-    "ast_hash": "dc985461498419b289c5ec766f8bc88a",
+    "mtime": 1796847246.628023,
+    "seen": 1796847292.0370944,
+    "ast_hash": "52c5226bb322e16cdddfd2f8c535ba9e",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/orquestadorDomicilios.tsx": {
@@ -2664,9 +2664,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/utils/frantPrintClient.ts": {
-    "mtime": 1794946977.705864,
-    "seen": 1795760122.2309983,
-    "ast_hash": "15ff59de0c148a8f2fd7f6f6c712bcbb",
+    "mtime": 1796847247.4837902,
+    "seen": 1796847292.0394588,
+    "ast_hash": "48026deafb8fc2369e652d3d6f4c5190",
     "semantic_hash": ""
   },
   "dashboard/src/utils/invoicePrintGenerator.ts": {
@@ -2676,9 +2676,9 @@
     "semantic_hash": ""
   },
   "print-agent/frant_print_agent.py": {
-    "mtime": 1795469844.2119198,
-    "seen": 1795760122.232576,
-    "ast_hash": "484ed5259f8a178d75dc51e6ffe3dafa",
+    "mtime": 1796845229.913629,
+    "seen": 1796847292.0412872,
+    "ast_hash": "207a5d70906f822565cf8942d0b8770d",
     "semantic_hash": ""
   },
   "scratch/add_gris_variant_l9381.py": {
@@ -3504,9 +3504,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Configuracion/linkConfiguracionTienda.tsx": {
-    "mtime": 1795717433.457915,
-    "seen": 1795717503.5270655,
-    "ast_hash": "121638e3b4f4618c8b213de3d3e511db",
+    "mtime": 1796847248.0992355,
+    "seen": 1796847292.0281243,
+    "ast_hash": "95e0bc89a95750ba251880e1dfa6bf1f",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Empleados/components/CustomDatePicker.tsx": {
@@ -3576,9 +3576,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Operaciones/linkOrdenesCompra.tsx": {
-    "mtime": 1795727948.721455,
-    "seen": 1795741304.8969557,
-    "ast_hash": "ee2e27ccadc94a9f69b86e1f9b971cc3",
+    "mtime": 1796847247.7762504,
+    "seen": 1796847292.0362368,
+    "ast_hash": "fab46c98a3bdf2f3a3d80aad1cd98a6e",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Operaciones/linkProveedores.tsx": {
@@ -3654,9 +3654,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Cockpit/widgets/QuickPosCheckoutWidget.tsx": {
-    "mtime": 1796160959.6405694,
-    "seen": 1796161028.2635713,
-    "ast_hash": "80ccf6a009f8ba7cc67dcb547968b961",
+    "mtime": 1796847247.9394393,
+    "seen": 1796847292.0278525,
+    "ast_hash": "3efe9bb9fe396db322dcda534d72d6eb",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/orquestadorCockpit.tsx": {
@@ -3726,9 +3726,9 @@
     "semantic_hash": ""
   },
   ".agents/rules/erp_modular_architecture.md": {
-    "mtime": 1795809932.048612,
-    "seen": 1795810126.74348,
-    "ast_hash": "3e43eb654316492aa07cf3377d087c29",
+    "mtime": 1796847262.6885004,
+    "seen": 1796847292.0757787,
+    "ast_hash": "1946b57ddca91b9d0452d156af68cb3f",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Empleados/modals/EmployeeScheduleModal.tsx": {
@@ -3810,9 +3810,9 @@
     "semantic_hash": ""
   },
   "scripts/deploy.ps1": {
-    "mtime": 1796755851.1729095,
-    "seen": 1796756759.8622656,
-    "ast_hash": "0aaa48a95731224f084af80deac2420b",
+    "mtime": 1796846008.4347785,
+    "seen": 1796847292.0495057,
+    "ast_hash": "5bd9b1f4a5cec9408ca0dbfe4821c40d",
     "semantic_hash": ""
   },
   "src/services/legalConsentService.ts": {
@@ -3822,9 +3822,9 @@
     "semantic_hash": ""
   },
   ".agents/rules/deploy_and_vps_safety.md": {
-    "mtime": 1796483744.5317729,
-    "seen": 1796488520.689474,
-    "ast_hash": "3e5b46b5c696669f62409e2fb4424782",
+    "mtime": 1796846008.573645,
+    "seen": 1796847292.0757754,
+    "ast_hash": "2cd256580e678d24f51d31b39c922564",
     "semantic_hash": ""
   },
   "dashboard/public/proposals/propuesta_mobile_fieldops_admin_superadmin.html": {
@@ -4161,6 +4161,66 @@
     "mtime": 1796756697.140015,
     "seen": 1796756759.8351574,
     "ast_hash": "31b7ce155b5bb3c69817c60cdf56a978",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/functions/barcodePrinter.ts": {
+    "mtime": 1796847165.7209115,
+    "seen": 1796847292.0345397,
+    "ast_hash": "f9893ee5d303f39b57bd1f30145bffd0",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/functions/frantPrintClient.ts": {
+    "mtime": 1796847165.8779945,
+    "seen": 1796847292.0345418,
+    "ast_hash": "4db010e175a91ed0ffa75d9edbc8f72f",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/index.ts": {
+    "mtime": 1796847218.7055626,
+    "seen": 1796847292.0345442,
+    "ast_hash": "0d97594e998fba78750038dfc1af6b18",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/linkImpresion.tsx": {
+    "mtime": 1796847218.5463545,
+    "seen": 1796847292.0345461,
+    "ast_hash": "b8533bf7d9e6fc103526ae4997ab69fc",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/modals/BarcodePrintDialog.tsx": {
+    "mtime": 1796847218.2461257,
+    "seen": 1796847292.0345483,
+    "ast_hash": "e79043b1df0644ec54f4f9e6fa77e33a",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/modals/InvoicePrintModal.tsx": {
+    "mtime": 1796847218.3943038,
+    "seen": 1796847292.03455,
+    "ast_hash": "d9538bc50a52a381dc40a5fbde30d032",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/Impresion/types/printing.types.ts": {
+    "mtime": 1796847165.5553734,
+    "seen": 1796847292.0345523,
+    "ast_hash": "72fe39c9d0c4cdd2e77d4ab1dd179896",
+    "semantic_hash": ""
+  },
+  "dashboard/src/modulos/orquestadorImpresion.tsx": {
+    "mtime": 1796847218.8659298,
+    "seen": 1796847292.0385368,
+    "ast_hash": "f39e329e9601f43193773ec6e80834bb",
+    "semantic_hash": ""
+  },
+  "src/routes/printAgent.routes.ts": {
+    "mtime": 1796845386.6132412,
+    "seen": 1796847292.0554307,
+    "ast_hash": "eebc6d68cb2d07c2f86fee505168666d",
+    "semantic_hash": ""
+  },
+  "src/services/printAgentService.ts": {
+    "mtime": 1796845162.977643,
+    "seen": 1796847292.0620015,
+    "ast_hash": "029ccf3836cff47194e343cb10d3b950",
     "semantic_hash": ""
   }
 }

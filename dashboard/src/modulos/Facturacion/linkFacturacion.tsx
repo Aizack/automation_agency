@@ -39,7 +39,7 @@ import { CreateInvoiceModal } from './modals/CreateInvoiceModal';
 // Modales externos compartidos
 import { AuditLogModal } from '../../components/AuditLogModal';
 import { HistoricalInvoicesModal } from '../../components/HistoricalInvoicesModal';
-import { SaaSErpInvoicePrintModal } from '../../components/SaaSErpInvoicePrintModal';
+import { SaaSErpInvoicePrintModal } from '../Impresion/modals/InvoicePrintModal';
 import { ProcessInstallmentPaymentModal } from '../../components/ProcessInstallmentPaymentModal';
 import { formatLocalDate, formatLocalTime } from '../../utils/dateTime';
 

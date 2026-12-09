@@ -83,3 +83,14 @@ export { QuickPosCheckoutWidget } from './Cockpit/widgets/QuickPosCheckoutWidget
 // Módulo 12: Soporte Operativo IA In-App
 export { OrquestadorSoporteIA } from './orquestadorSoporteIA';
 export { LinkSoporteIA, ChangeRequestCard } from './SoporteIA';
+
+// Módulo 13: Impresión Térmica & Etiquetas
+export { OrquestadorImpresion } from './orquestadorImpresion';
+export {
+  LinkImpresion,
+  BarcodePrintDialog,
+  InvoicePrintModal,
+  FrantBarcodePrintDialog,
+  SaaSErpInvoicePrintModal,
+  SaaSErpPrintingSettings,
+} from './Impresion';

@@ -34,5 +34,5 @@ Estas reglas aplican de forma **inflexible** a cualquier cambio futuro en este r
 4. **Despliegue quirúrgico automático al VPS (`209.145.50.230`):**
    - Subir **únicamente** los archivos activos cambiados (`src/server.ts` solo si cambió, `dashboard/dist/index.html`, y los 2 archivos activos `index-*.js` / `index-*.css`). Limpiar hashes viejos en `dist/assets/`.
    - **PROHIBIDO** tocar, migrar destructivamente o borrar datos de la base de datos en el VPS.
-   - **PROHIBIDO** sobrescribir o borrar `FrantPrintAgent.exe` en el VPS (`fec832f434b9`, calibración térmica del 23-nov).
+   - **PROHIBIDO** sobrescribir o borrar `FrantPrintAgent.exe` en el VPS (`03b60663275cf2df1382f9cebce6e0c911f35102118fafa439d50dbb3e81e833`, v1.1.0 Nuitka Ed25519 + calibración +1mm top).
    - **Verificación real:** Para validar binarios o estado en producción, verificar directamente en el VPS (hash SHA-256, `pm2 list`), nunca asumir comparando solo carpetas locales.

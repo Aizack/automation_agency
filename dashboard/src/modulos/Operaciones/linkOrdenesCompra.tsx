@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
-import { printBarcodes } from '../../utils/barcodePrinter';
+import { printBarcodes } from '../Impresion/functions/barcodePrinter';
 import { SaaSErpProductFormModal } from '../../components/SaaSErpProductFormModal';
 
 interface Supplier {

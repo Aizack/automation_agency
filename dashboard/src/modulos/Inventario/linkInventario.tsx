@@ -1,10 +1,10 @@
 ﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
-import { printBarcodes } from '../../utils/barcodePrinter';
+import { printBarcodes } from '../Impresion/functions/barcodePrinter';
 import { AuditLogModal } from '../../components/AuditLogModal';
 import { SaaSErpProductFormModal } from '../../components/SaaSErpProductFormModal';
-import { FrantBarcodePrintDialog } from '../../components/FrantBarcodePrintDialog';
+import { FrantBarcodePrintDialog } from '../Impresion/modals/BarcodePrintDialog';
 import { exportDataToCSV, exportDataToExcel, getAvailableMonths, extractYearMonth, formatCurrencyNumber } from '../../utils/exportUtils';
 import type { Product, InventoryModuleProps, ColorOption } from './types/inventory.types';
 import { colorOptions, getColorPreview, getProductGender } from './functions/inventoryHelpers';
