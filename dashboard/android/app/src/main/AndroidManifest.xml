@@ -35,18 +35,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
-
-        <!-- Puente Opcional de Alertas Bancarias ($0 comisión Bre-B / AV Villas / Nequi / Daviplata).
-             Inactivo por defecto hasta que el dueño habilite Acceso a Notificaciones manualmente. -->
-        <service
-            android:name=".BankNotificationListenerService"
-            android:label="Frant ERP Conciliador Bancario"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
     </application>
 
     <!-- Permissions -->
