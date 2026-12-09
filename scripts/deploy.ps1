@@ -22,7 +22,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$ExpectedPrintAgentSha = "fec832f434b9cd6a5d40d3c1535b5febf876259d9db5d9d89ff1b5905784e7d8"
+$ExpectedPrintAgentSha = "03b60663275cf2df1382f9cebce6e0c911f35102118fafa439d50dbb3e81e833"
 
 if (-not $Frontend -and $BackendFiles.Count -eq 0) {
   Write-Host "Uso: .\scripts\deploy.ps1 [-Frontend] [-BackendFiles @('src/...')] [-RestartPm2]" -ForegroundColor Yellow

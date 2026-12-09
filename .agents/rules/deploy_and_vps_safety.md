@@ -10,7 +10,7 @@
 
 3. **Script Oficial de Despliegue Obligatorio:**
    - Todo despliegue a producción debe hacerse mediante `scripts/deploy.ps1` (que valida TypeScript, verifica que el bundle incluya los módulos críticos `Centro de Correcciones`, `Soporte IA`, `LegalConsent`, `Sistecrédito`, respalda `index.html` en `/root/backups/dist-history/` y protege `FrantPrintAgent.exe`).
-   - **NUNCA** sobrescribir ni borrar `/app/agency-bot/dashboard/dist/FrantPrintAgent.exe` (SHA256 esperado: `fec832f434b9cd6a5d40d3c1535b5febf876259d9db5d9d89ff1b5905784e7d8`).
+   - **NUNCA** sobrescribir ni borrar `/app/agency-bot/dashboard/dist/FrantPrintAgent.exe` (SHA256 esperado: `03b60663275cf2df1382f9cebce6e0c911f35102118fafa439d50dbb3e81e833`).
 
 4. **Autorización y Control de Conversaciones Cruzadas:**
    - Nunca ejecutar cambios ni despliegues a producción sin orden explícita del usuario cuando este solo haya pedido una explicación o diagnóstico.

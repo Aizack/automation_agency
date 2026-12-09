@@ -8,7 +8,8 @@ import {
     type PrintItem 
 } from '../utils/barcodePrinter';
 import { 
-    triggerProtocolPrint,
+    printDirectLabelsViaAgent,
+    printTestLabelViaAgent,
 } from '../utils/frantPrintClient';
 
 interface ProductVariantItem {
@@ -97,10 +98,18 @@ export const FrantBarcodePrintDialog: React.FC<FrantBarcodePrintDialogProps> = (
     // Generar el HTML 100% exacto para el preview y para la impresión física
     const labelHtml = buildBarcodePrintHtml(printItems, profile, false);
 
-    const handleTestPrint = () => {
-        triggerProtocolPrint('test', null, '');
-        setPrintStatus('✓ Etiqueta de prueba enviada (auto-detectando en Windows)');
-        setTimeout(() => setPrintStatus(null), 3000);
+    const handleTestPrint = async () => {
+        setIsPrinting(true);
+        setPrintStatus('✓ Firmando en servidor y enviando prueba...');
+        try {
+            const res = await printTestLabelViaAgent(undefined, false);
+            setPrintStatus(res.success ? `✓ ${res.message}` : `✗ ${res.message}`);
+        } catch (err: any) {
+            setPrintStatus(`✗ ${err?.message || 'Error enviando etiqueta de prueba.'}`);
+        } finally {
+            setIsPrinting(false);
+            setTimeout(() => setPrintStatus(null), 3500);
+        }
     };
 
     const handleBrowserNativePrint = () => {
@@ -118,17 +127,18 @@ export const FrantBarcodePrintDialog: React.FC<FrantBarcodePrintDialogProps> = (
         }
     };
 
-    const handleExecuteAgentPrint = () => {
+    const handleExecuteAgentPrint = async () => {
         setIsPrinting(true);
-        setPrintStatus('✓ Enviando al agente local en segundo plano...');
+        setPrintStatus('✓ Firmando orden en VPS y enviando al cabezal...');
         try {
-            // El agente de Windows auto-detecta la impresora térmica en este equipo
-            triggerProtocolPrint('print', { items: printItems, density: 8, speed: 3 }, '');
-            setPrintStatus('✓ Orden enviada al agente Frant (auto-detectando en Windows)');
+            const res = await printDirectLabelsViaAgent(printItems);
+            setPrintStatus(`✓ ${res.message}`);
             setTimeout(() => {
                 onClose();
             }, 1200);
-        } catch {
+        } catch (err: any) {
+            console.error('Error en impresión firmada:', err);
+            setPrintStatus(`✗ ${err?.message || 'Error firmando impresión. Abriendo diálogo Windows...'}`);
             printBarcodeDocumentNatively(printItems, profile);
         } finally {
             setIsPrinting(false);

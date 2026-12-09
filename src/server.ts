@@ -27,6 +27,7 @@ import { registerClinicalRecordsAndTicketsRoutes } from './routes/clinicalRecord
 import { registerBranchesAndMetaRoutes } from './routes/branchesAndMeta.routes';
 import { registerSupportAiRoutes } from './routes/supportAi.routes';
 import { registerBoldRoutes } from './routes/bold.routes';
+import { registerPrintAgentRoutes } from './routes/printAgent.routes';
 
 export { COUNTRY_PREFIX_MAP };
 
@@ -112,6 +113,7 @@ registerClinicalRecordsAndTicketsRoutes(app);
 registerBranchesAndMetaRoutes(app);
 registerSupportAiRoutes(app);
 registerBoldRoutes(app);
+registerPrintAgentRoutes(app);
 
 // Fallback para SPA en React (cualquier ruta no-API sirve index.html)
 app.get(/.*/, (req: Request, res: Response, next: NextFunction) => {

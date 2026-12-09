@@ -262,7 +262,7 @@ export const buildBarcodePrintHtml = (
             height: ${settings.rowHeightMm}mm;
             max-height: ${settings.rowHeightMm}mm;
             box-sizing: border-box;
-            padding: 1mm 1.5mm;
+            padding: 2mm 1.5mm 1mm 1.5mm;
             display: flex;
             flex-direction: column;
             align-items: center;

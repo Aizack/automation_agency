@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { 
     checkPrintAgentStatus, 
     printTestLabelViaAgent, 
-    triggerProtocolPrint,
     getSavedThermalPrinter, 
     setSavedThermalPrinter, 
     AGENT_DOWNLOAD_URL, 
@@ -66,8 +65,17 @@ export const SaaSErpPrintingSettings: React.FC = () => {
         localStorage.setItem('frant_receipt_printer_name', name);
     };
 
-    const handleDirectProtocolTest = () => {
-        triggerProtocolPrint('test', null, selectedLabelPrinter);
+    const handleDirectProtocolTest = async () => {
+        setTestingLabel(true);
+        setTestResult(null);
+        try {
+            const res = await printTestLabelViaAgent(selectedLabelPrinter, true);
+            setTestResult(res);
+        } catch (err: any) {
+            setTestResult({ success: false, message: err?.message || 'No se pudo firmar o enviar la prueba.' });
+        } finally {
+            setTestingLabel(false);
+        }
     };
 
     const handleTestPrint = async () => {
@@ -81,7 +89,7 @@ export const SaaSErpPrintingSettings: React.FC = () => {
             const res = await printTestLabelViaAgent(selectedLabelPrinter);
             setTestResult(res);
         } catch (err: any) {
-            setTestResult({ success: false, message: 'No se pudo enviar la prueba al agente.' });
+            setTestResult({ success: false, message: err?.message || 'No se pudo enviar la prueba al agente.' });
         } finally {
             setTestingLabel(false);
         }
@@ -148,7 +156,7 @@ export const SaaSErpPrintingSettings: React.FC = () => {
                                 Software Oficial Windows
                             </span>
                             <span className="text-xs text-[#6B6862] font-mono">
-                                64-bit • v1.0.0 • 8.6 MB
+                                64-bit • v1.1.0 • Ed25519 Blindado
                             </span>
                         </div>
                         <h3 className="text-lg font-bold text-[#161616] font-mono">

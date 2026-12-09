@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { generateInvoiceHtml } from '../utils/invoicePrintGenerator';
 import type { InvoicePrintFormat, InvoicePrintData, InvoicePrintStore } from '../utils/invoicePrintGenerator';
-import { triggerProtocolPrint } from '../utils/frantPrintClient';
+import { printInvoiceViaAgent } from '../utils/frantPrintClient';
 
 interface SaaSErpInvoicePrintModalProps {
     isOpen: boolean;
@@ -131,16 +131,14 @@ export const SaaSErpInvoicePrintModal: React.FC<SaaSErpInvoicePrintModalProps> =
         }, 350);
     };
 
-    // Impresión directa por Agente Windows (solo cuando sea POS térmico)
-    const handlePrintDirectAgent = () => {
+    // Impresión directa por Agente Windows (solo cuando sea POS térmico, firmada desde VPS)
+    const handlePrintDirectAgent = async () => {
         if (!fullInvoiceData) return;
-        triggerProtocolPrint('print', {
-            type: 'invoice',
-            format: 'pos_80',
-            invoice: fullInvoiceData,
-            store,
-            copies
-        });
+        try {
+            await printInvoiceViaAgent(fullInvoiceData, store, copies);
+        } catch (err: any) {
+            alert(err?.message || 'No se pudo enviar la factura al agente local.');
+        }
     };
 
     if (!isOpen || !invoice) return null;
