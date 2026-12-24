@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Protección estricta del servidor de producción VPS, binario FrantPrintAgent.exe y uso obligatorio de scripts/deploy.ps1 desde Bot multi-tenant-modulado.
+---
+
 # Reglas Inflexibles de Despliegue y Protección de Producción (VPS)
 
 1. **Repositorio Único de Producción:**

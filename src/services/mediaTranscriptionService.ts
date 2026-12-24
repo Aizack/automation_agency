@@ -97,13 +97,20 @@ export async function transcribeVoiceNote(
     if (audio.length > getAudioMaxBytes()) return { ok: false, reason: 'too_long' };
 
     try {
-      const used = await getMonthlyUsage(clientId);
-      if (used >= getMonthlyCap()) {
-        console.warn(`[Media Transcription] ⚠️ Tenant ${clientId} alcanzó el tope mensual de audios (${used}).`);
+      const { checkAudioQuotaEligibility } = await import('./aiQuotaService');
+      const quotaCheck = await checkAudioQuotaEligibility(clientId);
+      if (!quotaCheck.allowed) {
+        console.warn(`[Media Transcription] ⚠️ Tenant ${clientId} bloqueado por cupo (${quotaCheck.reason}: ${quotaCheck.usedAudios}/${quotaCheck.limitAudios} audios, ${quotaCheck.usedTurns}/${quotaCheck.limitTurns} turnos IA).`);
         return { ok: false, reason: 'cap_reached' };
       }
     } catch (usageErr: any) {
-      // Si falla el contador no bloqueamos la atención al cliente
+      // Fallback al contador local de media si la tabla nueva aún está inicializando
+      try {
+        const used = await getMonthlyUsage(clientId);
+        if (used >= getMonthlyCap()) {
+          return { ok: false, reason: 'cap_reached' };
+        }
+      } catch {}
       console.warn('[Media Transcription] No se pudo leer el consumo mensual:', usageErr?.message);
     }
 
@@ -150,6 +157,8 @@ export async function transcribeVoiceNote(
 
     try {
       await registerUsage(clientId, inputTokens);
+      const { recordAiQuotaConsumption } = await import('./aiQuotaService');
+      await recordAiQuotaConsumption(clientId, { isAudio: true, countTurn: true });
     } catch (regErr: any) {
       console.warn('[Media Transcription] No se pudo registrar el consumo:', regErr?.message);
     }

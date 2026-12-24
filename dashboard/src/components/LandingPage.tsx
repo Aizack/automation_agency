@@ -6,10 +6,11 @@ import { MobileDiazLabLanding } from '../mobile/views/landing/MobileDiazLabLandi
 
 interface LandingPageProps {
   onLoginClick: () => void;
+  onOpenLearnClick?: () => void;
   forcedSite?: 'frant' | 'diazlab';
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onLoginClick, forcedSite }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onLoginClick, onOpenLearnClick, forcedSite }) => {
   const [site, setSite] = useState<'frant' | 'diazlab'>(() => {
     if (forcedSite) return forcedSite;
     const host = window.location.hostname.toLowerCase();
@@ -54,6 +55,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLoginClick, forcedSi
     return (
       <MobileFrantLanding
         onLoginClick={onLoginClick}
+        onOpenLearnClick={onOpenLearnClick}
         onGoToDiazLab={() => setSite('diazlab')}
       />
     );
@@ -62,6 +64,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLoginClick, forcedSi
   return (
     <FrantLandingPage
       onLoginClick={onLoginClick}
+      onOpenLearnClick={onOpenLearnClick}
       onGoToDiazLab={() => setSite('diazlab')}
     />
   );

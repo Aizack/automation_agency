@@ -1,5 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { authFetch as fetch } from '../utils/api';
+import {
+  AlegraOptionsFields,
+  DispatchRuleSelector,
+  fetchAlegraResourcesApi,
+  fetchElectronicInvoicingConfigApi,
+  saveElectronicInvoicingConfigApi,
+  testElectronicInvoicingConnectionApi,
+  type AlegraCatalogsState,
+  type ElectronicInvoicingCredentials,
+  type ElectronicInvoicingSettings,
+} from '../modulos/Configuracion';
 
 interface DianHabilitacionProps {
   clientId: string;
@@ -31,6 +42,17 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
   // Estado Credenciales Alegra
   const [alegraEmail, setAlegraEmail] = useState<string>('');
   const [alegraToken, setAlegraToken] = useState<string>('');
+  const [autoSendOnSale, setAutoSendOnSale] = useState<boolean>(false);
+  const [alegraStampActive, setAlegraStampActive] = useState<boolean>(true);
+  const [alegraNumberTemplateId, setAlegraNumberTemplateId] = useState<string>('');
+  const [alegraBankAccountId, setAlegraBankAccountId] = useState<string>('');
+  const [alegraCatalogs, setAlegraCatalogs] = useState<AlegraCatalogsState>({
+    company: null,
+    numberTemplates: [],
+    bankAccounts: [],
+    taxes: [],
+  });
+  const [alegraLoadingCatalogs, setAlegraLoadingCatalogs] = useState<boolean>(false);
   const [alegraTesting, setAlegraTesting] = useState<boolean>(false);
   const [alegraTestResult, setAlegraTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
@@ -45,23 +67,47 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const loadAlegraCatalogs = async () => {
+    setAlegraLoadingCatalogs(true);
+    try {
+      const cat = await fetchAlegraResourcesApi(clientId);
+      if (cat.success) {
+        setAlegraCatalogs({
+          company: cat.company || null,
+          numberTemplates: cat.numberTemplates || [],
+          bankAccounts: cat.bankAccounts || [],
+          taxes: cat.taxes || [],
+        });
+      }
+    } catch {
+      // Silencioso si aún no hay credenciales guardadas
+    } finally {
+      setAlegraLoadingCatalogs(false);
+    }
+  };
+
   // Cargar configuración de la tienda al iniciar
   useEffect(() => {
-    fetch(`/api/clients/${clientId}/electronic-invoicing/config`)
-      .then((res) => res.json())
+    fetchElectronicInvoicingConfigApi(clientId)
       .then((json) => {
-        if (json.success) {
-          const prov = (json.feProvider || 'factus').toLowerCase();
-          if (prov === 'alegra' || prov === 'siigo' || prov === 'factus') {
-            setActiveProvider(prov as ProviderType);
-          }
-          const creds = json.feCredentials || {};
-          if (creds.email) setAlegraEmail(creds.email);
-          if (creds.token) setAlegraToken(creds.token);
-          if (creds.username) setSiigoUsername(creds.username);
-          if (creds.access_key) setSiigoAccessKey(creds.access_key);
-          if (creds.partner_id) setSiigoPartnerId(creds.partner_id);
-          if (json.feSettings?.documentTypeId) setSiigoDocumentTypeId(json.feSettings.documentTypeId);
+        if (!json.success) return;
+        const prov = (json.feProvider || 'factus').toLowerCase();
+        if (prov === 'alegra' || prov === 'siigo' || prov === 'factus') {
+          setActiveProvider(prov as ProviderType);
+        }
+        const creds = json.feCredentials || {};
+        if (creds.email) setAlegraEmail(creds.email);
+        if (creds.token) setAlegraToken(creds.token);
+        if (creds.username) setSiigoUsername(creds.username);
+        if (creds.access_key) setSiigoAccessKey(creds.access_key);
+        if (creds.partner_id) setSiigoPartnerId(creds.partner_id);
+        if (json.feSettings?.documentTypeId) setSiigoDocumentTypeId(json.feSettings.documentTypeId);
+        setAutoSendOnSale(prov === 'factus' ? json.feSettings?.autoSendOnSale !== false : Boolean(json.feSettings?.autoSendOnSale));
+        setAlegraStampActive(json.feSettings?.stampActive !== false);
+        setAlegraNumberTemplateId(String(json.feSettings?.numberTemplateId || ''));
+        setAlegraBankAccountId(String(json.feSettings?.defaultBankAccountId || ''));
+        if (prov === 'alegra' && creds.email) {
+          loadAlegraCatalogs();
         }
       })
       .catch((err) => console.error('Error al cargar configuración FE:', err));
@@ -105,14 +151,17 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
   };
 
   // Guardar configuración del proveedor en backend
-  const saveProviderConfig = async (provider: ProviderType, credentials: any, settings: any = {}) => {
+  const saveProviderConfig = async (
+    provider: ProviderType,
+    credentials: ElectronicInvoicingCredentials,
+    settings: ElectronicInvoicingSettings = {}
+  ) => {
     try {
-      const res = await fetch(`/api/clients/${clientId}/electronic-invoicing/config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ feProvider: provider, feCredentials: credentials, feSettings: settings }),
+      const json = await saveElectronicInvoicingConfigApi(clientId, {
+        feProvider: provider,
+        feCredentials: credentials,
+        feSettings: settings,
       });
-      const json = await res.json();
       return json.success;
     } catch (err) {
       console.error('Error guardando proveedor:', err);
@@ -151,7 +200,7 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
 
       const json = await res.json();
       if (json.success) {
-        await saveProviderConfig('factus', {});
+        await saveProviderConfig('factus', {}, { autoSendOnSale });
         setTimeout(() => {
           setIsRunningTests(false);
           setDianStatus('habilitado');
@@ -180,13 +229,10 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
     setErrorMessage(null);
 
     try {
-      const res = await fetch(`/api/clients/${clientId}/electronic-invoicing/test-connection`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'alegra', credentials: { email: alegraEmail, token: alegraToken } }),
+      const json = await testElectronicInvoicingConnectionApi(clientId, 'alegra', {
+        email: alegraEmail,
+        token: alegraToken,
       });
-
-      const json = await res.json();
       setAlegraTestResult({
         success: json.success,
         message: json.message || (json.success ? 'Conexión exitosa con Alegra.' : 'Error de autenticación.'),
@@ -194,19 +240,35 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
 
       if (json.success) {
         setSuccessMessage('¡Conexión verificada exitosamente con la API de Alegra!');
+        setAlegraCatalogs({
+          company: json.company || null,
+          numberTemplates: json.numberTemplates || [],
+          bankAccounts: json.bankAccounts || [],
+          taxes: json.taxes || [],
+        });
       } else {
         setErrorMessage(json.message || 'No se pudo verificar las credenciales de Alegra.');
       }
-    } catch (err: any) {
-      setAlegraTestResult({ success: false, message: `Error de conexión: ${err.message}` });
-      setErrorMessage(`Error de conexión con Alegra: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAlegraTestResult({ success: false, message: `Error de conexión: ${msg}` });
+      setErrorMessage(`Error de conexión con Alegra: ${msg}`);
     } finally {
       setAlegraTesting(false);
     }
   };
 
   const handleSaveAlegraConfig = async () => {
-    const ok = await saveProviderConfig('alegra', { email: alegraEmail, token: alegraToken });
+    const ok = await saveProviderConfig(
+      'alegra',
+      { email: alegraEmail, token: alegraToken },
+      {
+        autoSendOnSale,
+        stampActive: alegraStampActive,
+        numberTemplateId: alegraNumberTemplateId || undefined,
+        defaultBankAccountId: alegraBankAccountId || undefined,
+      }
+    );
     if (ok) {
       setSuccessMessage('¡Alegra guardado como tu proveedor de Facturación Electrónica activo!');
       setCurrentStep(5);
@@ -259,7 +321,7 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
     const ok = await saveProviderConfig(
       'siigo',
       { username: siigoUsername, access_key: siigoAccessKey, partner_id: siigoPartnerId },
-      { documentTypeId: siigoDocumentTypeId }
+      { documentTypeId: siigoDocumentTypeId, autoSendOnSale }
     );
     if (ok) {
       setSuccessMessage('¡Siigo Nube guardado como tu proveedor de Facturación Electrónica activo!');
@@ -339,7 +401,7 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
         <span className="text-[10px] font-bold text-[#D9381E] uppercase tracking-[0.2em] block mb-2">
           Selecciona tu Proveedor de Facturación Electrónica
         </span>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div data-tour="panel-dian-providers" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Pestaña Factus */}
           <button
             type="button"
@@ -957,6 +1019,7 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
                       </button>
                     </div>
                   </div>
+                  <DispatchRuleSelector autoSendOnSale={autoSendOnSale} onChange={setAutoSendOnSale} />
                 </>
               )}
 
@@ -964,15 +1027,25 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
                 <>
                   <div>
                     <h3 className="text-xl font-serif text-[#161616]" style={{ fontFamily: '"Instrument Serif", serif' }}>
-                      Configuración de Numeración en Alegra
+                      Configuración de Numeración y Despacho en Alegra
                     </h3>
-                    <p className="text-xs text-[#6B6862]">El ERP utilizará la plantilla y numeración activa configurada en tu panel de Alegra.</p>
-                  </div>
-                  <div className="bg-[#F6F4EE] p-5 rounded-[4px] border border-[#E2DFD7] space-y-3 text-xs text-[#161616]">
-                    <p className="font-bold text-[#D9381E]">✓ Sincronización Automática Activada</p>
-                    <p className="leading-relaxed">
-                      Cada factura emitida desde el ERP heredará el prefijo, número consecutivo y la firma DIAN habilitada en tu cuenta de Alegra.
+                    <p className="text-xs text-[#6B6862]">
+                      Por defecto el despacho a Alegra es manual (tú eliges qué factura transmitir). Puedes activar el envío automático si lo prefieres.
                     </p>
+                  </div>
+                  <div className="space-y-4">
+                    <AlegraOptionsFields
+                      catalogs={alegraCatalogs}
+                      numberTemplateId={alegraNumberTemplateId}
+                      defaultBankAccountId={alegraBankAccountId}
+                      stampActive={alegraStampActive}
+                      loadingCatalogs={alegraLoadingCatalogs}
+                      onChangeNumberTemplate={setAlegraNumberTemplateId}
+                      onChangeBankAccount={setAlegraBankAccountId}
+                      onChangeStampActive={setAlegraStampActive}
+                      onReloadCatalogs={loadAlegraCatalogs}
+                    />
+                    <DispatchRuleSelector autoSendOnSale={autoSendOnSale} onChange={setAutoSendOnSale} />
                     <div className="pt-2 flex justify-end">
                       <button
                         type="button"
@@ -1005,6 +1078,7 @@ export const SaaSErpHabilitacionDian: React.FC<DianHabilitacionProps> = ({ clien
                       />
                       <p className="text-[11px] text-[#6B6862]">Por defecto en Siigo es el ID 24416 para Factura Electrónica.</p>
                     </div>
+                    <DispatchRuleSelector autoSendOnSale={autoSendOnSale} onChange={setAutoSendOnSale} />
                     <div className="pt-2 flex justify-end">
                       <button
                         type="button"

@@ -34,6 +34,14 @@ if (-not (Test-Path (Join-Path $RepoRoot "dashboard\src\modulos\SoporteIA\linkSo
   throw "[ABORTADO] Este script solo puede ejecutarse desde Bot multi-tenant-modulado (falta dashboard/src/modulos/SoporteIA)."
 }
 
+# 0. Guardia modular obligatoria antes de cualquier compilacion o despliegue
+Write-Host "`n[0/4] Validando estandar modular (npm run check:modular)..." -ForegroundColor Cyan
+Push-Location $RepoRoot
+try {
+  npm run check:modular
+  if ($LASTEXITCODE -ne 0) { throw "[ABORTADO] Fallo check:modular. Corrige la modularizacion antes de desplegar." }
+} finally { Pop-Location }
+
 # 1. Validación TypeScript del backend si hay archivos backend
 if ($BackendFiles.Count -gt 0) {
   Write-Host "`n[1/4] Verificando TypeScript backend (npx tsc --noEmit)..." -ForegroundColor Cyan
@@ -90,11 +98,36 @@ if ($Frontend) {
   if ($LASTEXITCODE -ne 0) { throw "No se pudo respaldar index.html en el VPS." }
 
   # Subida quirurgica (NUNCA toca FrantPrintAgent.exe)
-  Write-Host "  Subiendo $JsFile, $CssFile e index.html al VPS..." -ForegroundColor Cyan
+  Write-Host "  Subiendo $JsFile, $CssFile, index.html y archivos PWA (manifest, sw.js, brand) al VPS..." -ForegroundColor Cyan
   scp -o BatchMode=yes $JsPath $CssPath "${VpsHost}:${RemoteRoot}/dashboard/dist/assets/"
   if ($LASTEXITCODE -ne 0) { throw "Error subiendo assets al VPS." }
   scp -o BatchMode=yes (Join-Path $DistDir "index.html") "${VpsHost}:${RemoteRoot}/dashboard/dist/index.html"
   if ($LASTEXITCODE -ne 0) { throw "Error subiendo index.html al VPS." }
+
+  $ManifestPath = Join-Path $DistDir "manifest.webmanifest"
+  $SwPath = Join-Path $DistDir "sw.js"
+  if ((Test-Path $ManifestPath) -and (Test-Path $SwPath)) {
+    scp -o BatchMode=yes $ManifestPath $SwPath "${VpsHost}:${RemoteRoot}/dashboard/dist/"
+    if ($LASTEXITCODE -ne 0) { throw "Error subiendo manifest.webmanifest / sw.js al VPS." }
+  }
+  $BrandDir = Join-Path $DistDir "brand"
+  if (Test-Path $BrandDir) {
+    ssh -o BatchMode=yes $VpsHost "mkdir -p $RemoteRoot/dashboard/dist/brand"
+    scp -r -o BatchMode=yes "$BrandDir\*" "${VpsHost}:${RemoteRoot}/dashboard/dist/brand/"
+    if ($LASTEXITCODE -ne 0) { throw "Error subiendo brand/ al VPS." }
+  }
+  $ProposalsAssetsDir = Join-Path $DistDir "proposals\assets"
+  if (Test-Path $ProposalsAssetsDir) {
+    ssh -o BatchMode=yes $VpsHost "mkdir -p $RemoteRoot/dashboard/dist/proposals/assets"
+    scp -r -o BatchMode=yes "$ProposalsAssetsDir\*" "${VpsHost}:${RemoteRoot}/dashboard/dist/proposals/assets/"
+    if ($LASTEXITCODE -ne 0) { throw "Error subiendo proposals/assets/ al VPS." }
+  }
+  $VideosDir = Join-Path $DistDir "videos"
+  if (Test-Path $VideosDir) {
+    ssh -o BatchMode=yes $VpsHost "mkdir -p $RemoteRoot/dashboard/dist/videos"
+    scp -r -o BatchMode=yes "$VideosDir\*" "${VpsHost}:${RemoteRoot}/dashboard/dist/videos/"
+    if ($LASTEXITCODE -ne 0) { throw "Error subiendo videos/ al VPS." }
+  }
 }
 
 # 3. Subida quirurgica de archivos backend

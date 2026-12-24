@@ -523,11 +523,16 @@ export const connectWhatsApp = async (clientId?: string, options: { isAutoRestor
     }
 
     const activeClient = initializeWhatsAppClient(key, { isAutoRestore: options.isAutoRestore });
+    if (!activeClient) {
+        state.status = 'DISCONNECTED';
+        notifyStatusChange(key);
+        return;
+    }
 
     try {
         await activeClient.initialize();
     } catch (err: any) {
-        if ((activeClient as any)._isAutoRestoreAborted) {
+        if ((activeClient as any)?._isAutoRestoreAborted) {
             console.log(`[WhatsApp Multi-Tenant] Auto-restauración finalizada limpiamente para ${key} (sesión expirada).`);
             return;
         }
@@ -631,6 +636,7 @@ export const sendWhatsAppTextMessage = async (phone: string, text: string, clien
             );
 
             const metaConfig = clientRes.rows[0];
+            const hasTenantMetaCreds = Boolean(metaConfig?.meta_phone_number_id && metaConfig?.meta_wa_token);
             const metaPhoneId = metaConfig?.meta_phone_number_id || process.env.META_PHONE_NUMBER_ID;
             const metaToken = metaConfig?.meta_wa_token || process.env.META_WA_TOKEN;
 
@@ -640,9 +646,15 @@ export const sendWhatsAppTextMessage = async (phone: string, text: string, clien
                 if (metaResult.success) {
                     console.log(`[WhatsApp Sender - Meta Cloud API - ${clientId}] ✅ Mensaje enviado exitosamente a +${cleanPhone}`);
                     return true;
-                } else {
-                    console.warn(`[WhatsApp Sender - Meta Cloud API - ${clientId}] ⚠️ Error con Meta API, intentando fallback QR:`, metaResult.error);
                 }
+                console.warn(`[WhatsApp Sender - Meta Cloud API - ${clientId}] ❌ Error enviando por Meta API:`, metaResult.error);
+                // Regla estricta: cuentas con Meta Cloud API o servidor sin ENABLE_PUPPETEER_QR jamás hacen fallback a Puppeteer
+                if (hasTenantMetaCreds || !ENABLE_PUPPETEER_QR) {
+                    return false;
+                }
+            } else if (!ENABLE_PUPPETEER_QR) {
+                console.warn(`[WhatsApp Sender - ${clientId}] Sin credenciales Meta Cloud API y Puppeteer deshabilitado.`);
+                return false;
             }
         } catch (metaErr: any) {
             console.warn(`[WhatsApp Sender] Error verificando credenciales de Meta para ${clientId}:`, metaErr?.message || metaErr);
@@ -684,17 +696,28 @@ export const sendWhatsAppOtpMessage = async (phone: string, code: string, client
             );
 
             const metaConfig = clientRes.rows[0];
+            const hasTenantMetaCreds = Boolean(metaConfig?.meta_phone_number_id && metaConfig?.meta_wa_token);
             const metaPhoneId = metaConfig?.meta_phone_number_id || process.env.META_PHONE_NUMBER_ID;
             const metaToken = metaConfig?.meta_wa_token || process.env.META_WA_TOKEN;
 
             if (metaPhoneId && metaToken) {
                 const { MetaWhatsAppService } = await import('./metaWhatsAppService');
+                const templateRes = await MetaWhatsAppService.sendMetaAuthOtpTemplate(metaPhoneId, cleanPhone, code, metaToken);
+                if (templateRes.success) {
+                    console.log(`[WhatsApp OTP Sender - ${clientId}] ✅ Plantilla Auth OTP enviada a +${cleanPhone}`);
+                    return true;
+                }
                 const textMessage = `🛡️ Tu código de verificación de 2 pasos para Frant ERP es: *${code}*\n\nEste código expira en 10 minutos. No lo compartas con nadie.`;
                 const textResult = await MetaWhatsAppService.sendMetaTextMessage(metaPhoneId, cleanPhone, textMessage, metaToken);
                 if (textResult.success) {
                     console.log(`[WhatsApp OTP Sender - ${clientId}] ✅ Código OTP enviado exitosamente a +${cleanPhone}`);
                     return true;
                 }
+                if (hasTenantMetaCreds || !ENABLE_PUPPETEER_QR) {
+                    return false;
+                }
+            } else if (!ENABLE_PUPPETEER_QR) {
+                return false;
             }
         } catch (metaErr: any) {
             console.warn(`[WhatsApp OTP Sender] Error con Meta Cloud API para ${clientId}:`, metaErr?.message || metaErr);

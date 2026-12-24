@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { LegalDocsModal } from '../../../components/LegalDocsModal';
+import { PwaInstallButton } from '../../components/PwaInstallButton';
 
 interface MobileDiazLabLandingProps {
   onLoginClick: () => void;
@@ -112,14 +113,7 @@ export const MobileDiazLabLanding: React.FC<MobileDiazLabLandingProps> = ({
           >
             Cotizar Plan ↓
           </a>
-          <a
-            href="https://frant.app/FrantERP.apk"
-            download="FrantERP.apk"
-            className="py-3 px-3 rounded-xl bg-[#181B22] border border-white/15 text-white text-xs font-bold text-center no-underline flex items-center justify-center gap-1.5"
-          >
-            <span className="material-symbols-outlined text-[16px] text-[#34D399]">android</span>
-            <span>App APK</span>
-          </a>
+          <PwaInstallButton variant="hero-diazlab" />
         </div>
       </section>
 

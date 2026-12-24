@@ -1,0 +1,517 @@
+/* Scoped Wabi-Sabi & Glassmorphism styles for frant.app Landing & /login (Desktop + Mobile) */
+
+.frant-scope {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+
+.frant-scope .font-serif {
+  font-family: 'Instrument Serif', Georgia, serif;
+}
+
+.frant-scope .font-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.frant-scope .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===========================
+   FRANT.APP DESKTOP STYLES
+   =========================== */
+.frant-desktop-root {
+  background-color: #F6F4EE;
+  color: #161616;
+  overflow-x: clip;
+}
+
+.navbar-fixed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  background-color: rgba(20, 18, 16, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hero-grad-x {
+  background: linear-gradient(90deg, rgba(16, 14, 13, 0.96) 0%, rgba(16, 14, 13, 0.88) 46%, rgba(16, 14, 13, 0.18) 100%);
+}
+
+.hero-grad-y {
+  background: linear-gradient(0deg, rgba(16, 14, 13, 0.92) 0%, rgba(16, 14, 13, 0.12) 45%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+.hero-pill-badge {
+  background-color: rgba(20, 18, 16, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #F8F5EE;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.hero-btn-wa {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.hero-btn-wa:hover {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.hero-chat-card {
+  background-color: rgba(22, 22, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.hero-reply-bubble {
+  background-color: rgba(217, 56, 30, 0.28);
+  border: 1px solid rgba(255, 120, 90, 0.50);
+}
+
+.pain-bg-section {
+  background-color: #1A1614;
+  color: #FFFFFF;
+}
+
+.pain-bg-img {
+  opacity: 1;
+  filter: blur(2px) brightness(0.88);
+  transform: scale(1.03);
+}
+
+.pain-bg-overlay {
+  background: rgba(16, 13, 11, 0.26);
+}
+
+.pain-text-glass {
+  background-color: rgba(18, 15, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.pain-eyebrow-pill {
+  background-color: rgba(217, 56, 30, 0.30);
+  border: 1px solid rgba(255, 130, 102, 0.58);
+  color: #FFD6CC;
+}
+
+.relief-eyebrow-pill {
+  background-color: #DCFCE7;
+  border: 1px solid #BBF7D0;
+  color: #14532D;
+}
+
+.caption-grad {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.90) 0%, rgba(0, 0, 0, 0.45) 58%, transparent 100%);
+}
+
+.wa-avatar-badge,
+.wa-online-pill {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.dian-ok-pill {
+  background-color: #DCFCE7;
+  color: #15803D;
+}
+
+.pricing-header-glass {
+  background-color: rgba(255, 253, 249, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 42px rgba(20, 16, 12, 0.14);
+}
+
+.pricing-card-glass {
+  background-color: rgba(255, 253, 249, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 22px 52px rgba(20, 16, 12, 0.18);
+}
+
+.pricing-card-glass-featured {
+  background-color: rgba(255, 254, 251, 0.76);
+  border: 2px solid #D9381E;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 26px 60px rgba(20, 16, 12, 0.22);
+}
+
+.pricing-detail-glass {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(22, 22, 22, 0.12);
+}
+
+.pricing-toggle-shell {
+  background-color: rgba(20, 18, 16, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.pricing-nodian-pill {
+  background-color: rgba(20, 18, 16, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.conditions-box {
+  background-color: rgba(20, 18, 16, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #F4F1EA;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.footer-cta-wa {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+}
+
+.footer-cta-wa:hover {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Laptop 14" to 16" viewport calibration (1024px-1560px with Windows 125%-150% DPI scaling) */
+@media (min-width: 1024px) and (max-width: 1560px) {
+  .laptop-hero-grid {
+    padding-top: 2.25rem;
+    padding-bottom: 2.25rem;
+    gap: 1.5rem;
+    min-height: 550px;
+  }
+  .laptop-hero-title {
+    font-size: 3.15rem;
+    line-height: 1.04;
+  }
+  .laptop-deck-section {
+    padding-top: 3.75rem;
+    padding-bottom: 3.75rem;
+  }
+  .laptop-deck-stage {
+    height: 555px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 820px) {
+  .laptop-hero-grid {
+    padding-top: 1.75rem;
+    padding-bottom: 1.75rem;
+    min-height: 520px;
+  }
+}
+
+/* Hero animations & scroll reveal */
+@keyframes frantHeroFadeUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes frantFloatGentle {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.hero-enter-1 {
+  animation: frantHeroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-enter-2 {
+  opacity: 0;
+  animation: frantHeroFadeUp 0.75s 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-float {
+  animation: frantFloatGentle 5.5s ease-in-out infinite;
+}
+
+.reveal-left {
+  opacity: 0;
+  transform: translateX(-48px);
+  transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-right {
+  opacity: 0;
+  transform: translateX(48px);
+  transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-up {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.is-visible {
+  opacity: 1 !important;
+  transform: translate(0, 0) !important;
+}
+
+.yugioh-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transition:
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.5s ease,
+    filter 0.45s ease,
+    border-color 0.35s ease;
+  transform-origin: center center;
+}
+
+.frant-scope details summary::-webkit-details-marker {
+  display: none;
+}
+
+.frant-scope details[open] summary .chev {
+  transform: rotate(180deg);
+}
+
+/* ===========================
+   FRANT.APP MOBILE STYLES (<768px)
+   =========================== */
+.frant-mobile-root {
+  background-color: #F6F4EE;
+  color: #161616;
+  overflow-x: clip;
+}
+
+.m-navbar-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background-color: rgba(20, 18, 16, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.m-hero-grad {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.16) 0%, rgba(20, 18, 16, 0.10) 45%, #141210 100%);
+}
+
+.m-hero-pill {
+  background-color: rgba(20, 18, 16, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.m-hero-wa-btn {
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.m-pain-section {
+  background-color: #1A1614;
+  color: #FFFFFF;
+}
+
+.m-pain-bg-img {
+  opacity: 1;
+  filter: blur(2px) brightness(0.88);
+  transform: scale(1.03);
+}
+
+.m-pain-overlay {
+  background: rgba(16, 13, 11, 0.25);
+}
+
+.m-pain-text-glass {
+  background-color: rgba(18, 15, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.m-pain-pill {
+  background-color: rgba(217, 56, 30, 0.30);
+  border: 1px solid rgba(255, 130, 102, 0.58);
+  color: #FFD6CC;
+}
+
+.m-relief-pill {
+  background-color: #DCFCE7;
+  border: 1px solid #BBF7D0;
+  color: #14532D;
+}
+
+.m-caption-grad {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.35) 60%, transparent 100%);
+}
+
+.m-dian-pill {
+  background-color: #DCFCE7;
+  color: #15803D;
+}
+
+.m-pricing-header-glass {
+  background-color: rgba(255, 253, 249, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.m-plan-card-glass {
+  background-color: rgba(255, 254, 251, 0.74);
+  border: 2px solid #D9381E;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.m-toggle-shell {
+  background-color: rgba(20, 18, 16, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.m-nodian-pill {
+  background-color: rgba(16, 14, 13, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.m-conditions-box {
+  background-color: rgba(20, 18, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #EFECE5;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.m-yu-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), width 0.5s ease, box-shadow 0.45s ease, opacity 0.4s ease;
+  transform-origin: center center;
+}
+
+.m-reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.m-reveal.in-view {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ===========================
+   /LOGIN DESKTOP & MOBILE STYLES
+   =========================== */
+.frant-login-desktop {
+  background-color: #1D1A17;
+  color: #161616;
+}
+
+.bg-editorial-photo {
+  filter: blur(8px) brightness(0.68) saturate(1.05);
+  transform: scale(1.06);
+}
+
+.bg-editorial-scrim {
+  background: radial-gradient(circle at 50% 45%, rgba(28, 22, 18, 0.25) 0%, rgba(16, 13, 11, 0.62) 100%);
+}
+
+.login-shell {
+  width: 100%;
+  max-width: 1040px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 36px 90px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  background-color: #FAF8F3;
+}
+
+.left-glass-panel {
+  background-color: rgba(20, 17, 15, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.left-grad {
+  background: linear-gradient(180deg, rgba(16, 14, 13, 0.14) 0%, rgba(16, 14, 13, 0.00) 38%, rgba(16, 14, 13, 0.84) 100%);
+}
+
+.status-pill-live {
+  background-color: rgba(20, 17, 15, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.portal-badge-soft {
+  background-color: rgba(217, 56, 30, 0.12);
+  color: #B82B14;
+  border: 1px solid rgba(217, 56, 30, 0.22);
+}
+
+.modal-backdrop-glass {
+  background-color: rgba(16, 14, 13, 0.68);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+@media (min-width: 1024px) and (max-height: 820px) {
+  .laptop-stage-pad {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+  .laptop-panel-pad {
+    padding: 1.75rem 2rem;
+  }
+}
+
+.m-top-grad {
+  background: linear-gradient(180deg, rgba(16, 14, 13, 0.45) 0%, rgba(16, 14, 13, 0.18) 45%, rgba(16, 14, 13, 0.85) 100%);
+}
+
+.m-pill-top {
+  background-color: rgba(20, 17, 15, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.m-card-sheet {
+  background-color: rgba(250, 248, 243, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top-left-radius: 28px;
+  border-top-right-radius: 28px;
+}
+
+.m-portal-pill {
+  background-color: rgba(217, 56, 30, 0.12);
+  color: #B82B14;
+}
+
+.frant-scope input:-webkit-autofill,
+.frant-scope input:-webkit-autofill:hover,
+.frant-scope input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0px 1000px #FFFFFF inset !important;
+  -webkit-text-fill-color: #161616 !important;
+  transition: background-color 5000s ease-in-out 0s;
+}

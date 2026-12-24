@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Plan Maestro Oficial — Modo Guía Videojuego, UX &amp; Gamificación Frant ERP</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 13mm 14mm 15mm 14mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #F6F4EE;
+      color: #161616;
+      font-family: 'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 10.5px;
+      line-height: 1.48;
+    }
+    .page-container {
+      width: 100%;
+    }
+    .cover {
+      background: #121417;
+      color: #FAF8F3;
+      border-radius: 16px;
+      padding: 26px 28px;
+      margin-bottom: 16px;
+      border: 2px solid #161616;
+      position: relative;
+      overflow: hidden;
+    }
+    .cover-accent {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 180px;
+      height: 180px;
+      background: radial-gradient(circle, rgba(217,56,30,0.28) 0%, rgba(217,56,30,0) 72%);
+      pointer-events: none;
+    }
+    .eyebrow {
+      font-family: 'Consolas', 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #FF8C73;
+      display: block;
+      margin-bottom: 6px;
+    }
+    h1.doc-title {
+      font-family: Georgia, 'Instrument Serif', serif;
+      font-size: 26px;
+      font-weight: 700;
+      margin: 0 0 8px 0;
+      line-height: 1.15;
+      color: #FFFFFF;
+    }
+    .cover-sub {
+      font-size: 11.5px;
+      color: #DDD9CF;
+      margin: 0 0 14px 0;
+      max-width: 92%;
+    }
+    .meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .meta-pill {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: 'Consolas', monospace;
+      font-size: 9px;
+      font-weight: 700;
+      color: #FAF8F3;
+    }
+    .section {
+      background: #FFFFFF;
+      border: 1.5px solid #E2DFD7;
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
+      break-inside: avoid;
+    }
+    .section-allow-split {
+      background: #FFFFFF;
+      border: 1.5px solid #E2DFD7;
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
+    }
+    .page-break {
+      page-break-before: always;
+      break-before: page;
+    }
+    h2 {
+      font-family: Georgia, 'Instrument Serif', serif;
+      font-size: 17px;
+      margin: 0 0 6px 0;
+      color: #161616;
+      border-bottom: 1.5px solid #E2DFD7;
+      padding-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h2 .sec-tag {
+      font-family: 'Consolas', monospace;
+      font-size: 9px;
+      text-transform: uppercase;
+      color: #D9381E;
+      letter-spacing: 0.1em;
+    }
+    h3 {
+      font-size: 12px;
+      font-weight: 800;
+      margin: 10px 0 5px 0;
+      color: #161616;
+    }
+    p {
+      margin: 0 0 7px 0;
+      color: #2F2D29;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 9px;
+    }
+    .card-soft {
+      background: #FAF8F3;
+      border: 1px solid #E2DFD7;
+      border-radius: 10px;
+      padding: 10px 12px;
+      break-inside: avoid;
+    }
+    .swatch-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .swatch {
+      border: 1px solid #D4CFC5;
+      border-radius: 8px;
+      padding: 5px 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #FAF8F3;
+      font-family: 'Consolas', monospace;
+      font-size: 9px;
+    }
+    .swatch-box {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1px solid rgba(0,0,0,0.2);
+      flex-shrink: 0;
+    }
+
+    /* Wireframe UI Mockup */
+    .wireframe-shell {
+      background: #F2F0EA;
+      border: 2px solid #161616;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-top: 8px;
+      break-inside: avoid;
+    }
+    .wf-topbar {
+      background: #141210;
+      color: #FFFFFF;
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .wf-xpbar {
+      background: #FFFFFF;
+      border-bottom: 1px solid #E2DFD7;
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9px;
+    }
+    .wf-body {
+      display: grid;
+      grid-template-columns: 155px 1fr;
+      gap: 10px;
+      padding: 10px;
+    }
+    .wf-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .wf-chap {
+      background: #FFFFFF;
+      border: 1px solid #E2DFD7;
+      border-radius: 7px;
+      padding: 5px 7px;
+      font-size: 8.5px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+    }
+    .wf-chap.active {
+      background: #161616;
+      color: #FFFFFF;
+      border-color: #161616;
+    }
+    .wf-chap.done {
+      border-color: #10B981;
+      background: #ECFDF5;
+      color: #065F46;
+    }
+    .wf-stage {
+      background: #FFFFFF;
+      border: 1.5px solid #D4CFC5;
+      border-radius: 10px;
+      padding: 10px;
+      position: relative;
+    }
+    .wf-btn {
+      background: #FAF8F3;
+      border: 1px solid #D4CFC5;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 8.5px;
+      font-weight: 700;
+      position: relative;
+    }
+    .wf-btn.glow {
+      border: 2px solid #D9381E;
+      background: #FFF5F3;
+      box-shadow: 0 0 0 3px rgba(217,56,30,0.22);
+    }
+    .wf-pointer {
+      position: absolute;
+      top: -11px;
+      right: 4px;
+      background: #161616;
+      color: #FDE047;
+      font-family: 'Consolas', monospace;
+      font-size: 7px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 999px;
+      white-space: nowrap;
+      z-index: 2;
+    }
+    .wf-xp-pop {
+      position: absolute;
+      bottom: -9px;
+      right: 6px;
+      background: #15803D;
+      color: #FFFFFF;
+      font-family: 'Consolas', monospace;
+      font-size: 7.5px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 999px;
+      white-space: nowrap;
+      z-index: 2;
+    }
+    .wf-rpg-box {
+      background: #121417;
+      color: #FAF8F3;
+      border-radius: 10px;
+      padding: 9px 11px;
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: 1.5px solid #D9381E;
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 9.2px;
+    }
+    th {
+      background: #161616;
+      color: #FAF8F3;
+      text-align: left;
+      padding: 6px 8px;
+      font-family: 'Consolas', monospace;
+      font-size: 8.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    td {
+      padding: 5.5px 8px;
+      border-bottom: 1px solid #E2DFD7;
+      vertical-align: top;
+      color: #161616;
+    }
+    tr:nth-child(even) td {
+      background: #FAF8F3;
+    }
+    tr {
+      break-inside: avoid;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1.5px 6px;
+      border-radius: 5px;
+      font-family: 'Consolas', monospace;
+      font-size: 8px;
+      font-weight: 700;
+    }
+    .badge-red { background: #FEE2E2; color: #B91C1C; }
+    .badge-green { background: #DCFCE7; color: #15803D; }
+    .badge-amber { background: #FEF3C7; color: #92400E; }
+    .badge-dark { background: #161616; color: #FAF8F3; }
+
+    .chapter-card {
+      background: #FAF8F3;
+      border: 1.2px solid #D4CFC5;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 9px;
+      break-inside: avoid;
+    }
+    .chapter-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px dashed #D4CFC5;
+      padding-bottom: 5px;
+      margin-bottom: 6px;
+    }
+    .checklist-box {
+      background: #FFFBEB;
+      border: 1.5px solid #F59E0B;
+      border-radius: 12px;
+      padding: 12px 14px;
+      break-inside: avoid;
+    }
+    .mono {
+      font-family: 'Consolas', 'JetBrains Mono', monospace;
+    }
+  </style>
+</head>
+<body>
+<div class="page-container">
+
+  <!-- PORTADA EJECUTIVA -->
+  <div class="cover">
+    <div class="cover-accent"></div>
+    <span class="eyebrow">ESPECIFICACIÓN DE DISEÑO UI/UX, ANIMACIÓN, AUDIO Y GAMIFICACIÓN · FRANT ERP</span>
+    <h1 class="doc-title">Plan Maestro: Modo Guía Interactivo Tipo Videojuego (Demo Space + /aprende)</h1>
+    <p class="cover-sub">
+      Blueprint completo para aprobación previa del propietario antes de ejecutar ajustes finales: arquitectura visual en PC y Celular, personaje animado <strong>FrantBot</strong> con voz retro sintética (<em>&ldquo;trrr turrrr turrrr&rdquo;</em>), detección real de clics sobre pantallas realistas del ERP, sistema de XP por acción, títulos coleccionables, confeti y hoja de ruta posterior del Botón Circular Asistente.
+    </p>
+    <div class="meta-pills">
+      <span class="meta-pill">ESTÉTICA: WABI-SABI + RPG NINTENDO/DUOLINGO</span>
+      <span class="meta-pill">8 CAPÍTULOS · 1.000 XP TOTALES</span>
+      <span class="meta-pill">CERO CAMBIOS REALES EN BD / DIAN / IA</span>
+      <span class="meta-pill">FECHA: 2026-12-22</span>
+    </div>
+  </div>
+
+  <!-- SECCIÓN 1: DIAGNÓSTICO DE LO ACTUAL VS EL NUEVO ESTÁNDAR -->
+  <div class="section">
+    <h2>
+      <span>1. Diagnóstico Honesto: Por qué el diseño anterior se sentía estático vs. Lo que vamos a lograr</span>
+      <span class="sec-tag">Principio rector</span>
+    </h2>
+    <div class="grid-2">
+      <div class="card-soft" style="border-left: 4px solid #D9381E;">
+        <h3>❌ Problema detectado en la versión anterior (Captura enviada)</h3>
+        <p>• <strong>4 cajones rectangulares planos</strong> en cada módulo que parecían un formulario frío, no una pantalla viva del ERP.</p>
+        <p>• El usuario tenía que leer tarjetas largas de <em>&ldquo;¿Para qué sirve? / ¿Cuándo se usa?&rdquo;</em> sin sensación de juego ni recompensa.</p>
+        <p>• No había mascota hablando letra por letra con boca móvil ni sonido <em>trrr turrrr</em> estilo videojuego.</p>
+        <p>• No brillaban los controles objetivos con flecha animada ni estallaban puntos <strong>+XP</strong> / títulos graciosos + confeti al cumplir la misión.</p>
+      </div>
+      <div class="card-soft" style="border-left: 4px solid #15803D;">
+        <h3>✅ Estándar Videojuego RPG Interactivo (Objetivo de este Plan)</h3>
+        <p>• <strong>Réplica realista interactiva</strong> de las pantallas de Frant (POS con carrito y lentes, Caja con gaveta y consignación, Chat WhatsApp con cliente real).</p>
+        <p>• <strong>FrantBot vivo:</strong> personaje SVG que parpadea, mueve la boca sincronizado con efecto máquina de escribir + sonido retro <em>&ldquo;trrr turrrr turrrr&rdquo;</em>.</p>
+        <p>• <strong>Flujo conversacional en 5 actos por capítulo:</strong> Saludo (<em>&ldquo;¿Estás listo?&rdquo;</em>) → Recorrido guiado con botones brillantes → Reto (<em>&ldquo;¡Ahora hazlo tú!&rdquo;</em>) → Detección de clics + puntos <strong>+XP</strong> flotantes → Confeti y <strong>Título Desbloqueado</strong>.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECCIÓN 2: WIREFRAME VISUAL UI (PC + CELULAR) -->
+  <div class="section">
+    <h2>
+      <span>2. Diseño Visual Exacto (UI Wireframe Desktop &amp; Celular + Paleta Oficial)</span>
+      <span class="sec-tag">Arquitectura visual</span>
+    </h2>
+    <div class="swatch-row">
+      <div class="swatch"><div class="swatch-box" style="background:#F6F4EE"></div><span>Paper #F6F4EE (Fondo)</span></div>
+      <div class="swatch"><div class="swatch-box" style="background:#FAF8F3"></div><span>Cream #FAF8F3 (Tarjetas)</span></div>
+      <div class="swatch"><div class="swatch-box" style="background:#121417"></div><span>Kuro #121417 (Caja RPG)</span></div>
+      <div class="swatch"><div class="swatch-box" style="background:#D9381E"></div><span>Vermilion #D9381E (Brillo/Foco)</span></div>
+      <div class="swatch"><div class="swatch-box" style="background:#15803D"></div><span>Emerald #15803D (+XP/Éxito)</span></div>
+      <div class="swatch"><div class="swatch-box" style="background:#FDE047"></div><span>Gold #FDE047 (Títulos/Flecha)</span></div>
+    </div>
+
+    <div class="grid-2" style="margin-top:10px; align-items:start;">
+      <!-- WIREFRAME DESKTOP -->
+      <div>
+        <h3>A. Vista Escritorio (1024px – 1440px+)</h3>
+        <div class="wireframe-shell">
+          <div class="wf-topbar">
+            <span><strong>Frant</strong> · Academia /aprende</span>
+            <span>[Instalar App] [Volver] [14 días gratis]</span>
+          </div>
+          <div class="wf-xpbar">
+            <span><strong>NIV 2 · 230 XP</strong> · <span class="badge badge-amber">🏆 ¡Pero qué listo!</span></span>
+            <span>[Óptica] [Restaurante] [Moda]</span>
+          </div>
+          <div class="wf-body">
+            <div class="wf-sidebar">
+              <div class="wf-chap done"><span>1. Primeros Pasos</span><span>✓</span></div>
+              <div class="wf-chap active"><span>2. Facturación POS</span><span>▶</span></div>
+              <div class="wf-chap"><span>3. Caja &amp; Banco</span><span>110</span></div>
+              <div class="wf-chap"><span>4. Gastos &amp; CUDS</span><span>100</span></div>
+              <div class="wf-chap"><span>5. Inventario OC</span><span>100</span></div>
+              <div class="wf-chap"><span>6. CRM &amp; Sector</span><span>100</span></div>
+              <div class="wf-chap"><span>7. PUC &amp; Exógena</span><span>120</span></div>
+              <div class="wf-chap"><span>8. WhatsApp &amp; IA</span><span>140</span></div>
+            </div>
+            <div>
+              <div class="wf-stage">
+                <div style="display:flex;justify-content:space-between;font-size:8px;font-weight:800;margin-bottom:6px;border-bottom:1px solid #E2DFD7;padding-bottom:4px;">
+                  <span>MOSTRADOR POS #FV-1009</span>
+                  <span class="mono">Caja: $50.000 · Stock: 12</span>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 8px;padding-top:6px;">
+                  <div class="wf-btn">1. Cliente: Consumidor Final</div>
+                  <div class="wf-btn glow">
+                    <span class="wf-pointer">👇 ¡Tu turno!</span>
+                    <span class="wf-xp-pop">+35 XP!</span>
+                    2. + Montura &amp; Lentes
+                  </div>
+                  <div class="wf-btn">3. Pago: Efectivo / Banco</div>
+                  <div class="wf-btn" style="background:#D9381E;color:#fff;border-color:#D9381E;">4. Emitir Factura →</div>
+                </div>
+              </div>
+              <!-- CAJA DE DIALOGO RPG -->
+              <div class="wf-rpg-box">
+                <div style="width:38px;height:38px;border-radius:10px;background:#FAF8F3;border:2px solid #D9381E;display:flex;align-items:center;justify-content:center;color:#161616;font-weight:900;font-size:10px;flex-shrink:0;">BOT</div>
+                <div style="flex:1;">
+                  <div style="font-size:8px;color:#FF8C73;font-weight:800;">FRANTBOT · 🔊 Sonido trrr turrrr</div>
+                  <div style="font-size:9px;margin:2px 0;">&ldquo;¡Muy bien! Ahora toca el botón brillante para sumar el lente al carrito...&rdquo;</div>
+                  <div style="display:flex;gap:5px;margin-top:4px;">
+                    <span class="badge badge-amber">💡 Pista</span>
+                    <span class="badge badge-red">Reto 2/4</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- WIREFRAME CELULAR -->
+      <div>
+        <h3>B. Vista Exclusiva Celular (&lt; 768px)</h3>
+        <div class="wireframe-shell" style="max-width:255px;margin:8px auto 0 auto;">
+          <div class="wf-topbar">
+            <span><strong>Frant</strong> · Guía</span>
+            <span>[🔊 ON] [Salir]</span>
+          </div>
+          <div class="wf-xpbar">
+            <span><strong>NIV 2 · 🏆 ¡Pero qué listo!</strong></span>
+            <span>2/8</span>
+          </div>
+          <div style="padding:8px;display:flex;flex-direction:column;gap:7px;">
+            <div class="wf-chap active" style="justify-content:space-between;">
+              <span>Cap. 2: Facturación POS ▾ (Cambiar)</span>
+              <span>25%</span>
+            </div>
+            <!-- Bot fijo arriba en móvil para que no tape teclado/dedos -->
+            <div class="wf-rpg-box" style="margin-top:0;">
+              <div style="width:32px;height:32px;border-radius:8px;background:#FAF8F3;color:#161616;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:9px;flex-shrink:0;">BOT</div>
+              <div style="font-size:8.5px;line-height:1.3;">
+                <strong style="color:#FF8C73;display:block;">FRANTBOT · Reto 2/4</strong>
+                &ldquo;Toca el botón que brilla para agregar el producto.&rdquo;
+              </div>
+            </div>
+            <div class="wf-stage" style="padding:8px;">
+              <div style="display:flex;flex-direction:column;gap:9px;">
+                <div class="wf-btn">✓ 1. Consumidor Final cargado</div>
+                <div class="wf-btn glow" style="margin-top:3px;">
+                  <span class="wf-pointer">👇 Toca aquí</span>
+                  2. + Agregar Montura &amp; Lentes
+                </div>
+                <div class="wf-btn">3. Cobrar en Efectivo</div>
+                <div class="wf-btn" style="background:#D9381E;color:#fff;text-align:center;">Emitir Factura →</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECCIÓN 3: PERSONAJE FRANTBOT + SONIDO + ANIMACIONES -->
+  <div class="section page-break">
+    <h2>
+      <span>3. Personaje Animado FrantBot, Síntesis de Sonido Retro y Catálogo de Animaciones</span>
+      <span class="sec-tag">Motor sensorial</span>
+    </h2>
+
+    <h3>A. Los 4 Estados Animados del Muñequito SVG (FrantBot)</h3>
+    <div class="grid-4">
+      <div class="card-soft" style="text-align:center;">
+        <svg viewBox="0 0 80 80" width="54" height="54">
+          <line x1="40" y1="8" x2="40" y2="18" stroke="#161616" stroke-width="3.5" stroke-linecap="round"/>
+          <circle cx="40" cy="7" r="5" fill="#10B981" stroke="#161616" stroke-width="2.5"/>
+          <rect x="13" y="17" width="54" height="50" rx="16" fill="#FAF8F3" stroke="#161616" stroke-width="3.5"/>
+          <rect x="20" y="24" width="40" height="20" rx="9" fill="#161616"/>
+          <circle cx="30" cy="34" r="4" fill="#34D399"/><circle cx="50" cy="34" r="4" fill="#34D399"/>
+          <path d="M32 52 Q40 58 48 52" fill="none" stroke="#161616" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <strong style="display:block;font-size:10px;">1. Idle / Esperando</strong>
+        <span style="font-size:8.5px;color:#6B6862;">Flota suavemente (2.4s) y parpadea cada 3.4s. Antena verde.</span>
+      </div>
+
+      <div class="card-soft" style="text-align:center;">
+        <svg viewBox="0 0 80 80" width="54" height="54">
+          <line x1="40" y1="8" x2="40" y2="18" stroke="#161616" stroke-width="3.5" stroke-linecap="round"/>
+          <circle cx="40" cy="7" r="5" fill="#D9381E" stroke="#161616" stroke-width="2.5"/>
+          <rect x="13" y="17" width="54" height="50" rx="16" fill="#FAF8F3" stroke="#161616" stroke-width="3.5"/>
+          <rect x="20" y="24" width="40" height="20" rx="9" fill="#161616"/>
+          <circle cx="30" cy="34" r="4" fill="#34D399"/><circle cx="50" cy="34" r="4" fill="#34D399"/>
+          <ellipse cx="40" cy="54" rx="8" ry="5" fill="#D9381E" stroke="#161616" stroke-width="2.5"/>
+        </svg>
+        <strong style="display:block;font-size:10px;">2. Hablando (Boca Móvil)</strong>
+        <span style="font-size:8.5px;color:#6B6862;">Cicla 3 bocas cada 95ms junto al texto + sonido <em>trrr turrrr</em>.</span>
+      </div>
+
+      <div class="card-soft" style="text-align:center;">
+        <svg viewBox="0 0 80 80" width="54" height="54">
+          <line x1="40" y1="8" x2="40" y2="18" stroke="#161616" stroke-width="3.5" stroke-linecap="round"/>
+          <circle cx="40" cy="7" r="5" fill="#F59E0B" stroke="#161616" stroke-width="2.5"/>
+          <rect x="13" y="17" width="54" height="50" rx="16" fill="#FAF8F3" stroke="#161616" stroke-width="3.5"/>
+          <rect x="20" y="24" width="40" height="20" rx="9" fill="#161616"/>
+          <path d="M26 35 Q30 29 34 35" fill="none" stroke="#34D399" stroke-width="3" stroke-linecap="round"/>
+          <path d="M46 35 Q50 29 54 35" fill="none" stroke="#34D399" stroke-width="3" stroke-linecap="round"/>
+          <path d="M31 51 Q40 60 49 51 Z" fill="#D9381E" stroke="#161616" stroke-width="2.2"/>
+        </svg>
+        <strong style="display:block;font-size:10px;">3. Celebrando / Victoria</strong>
+        <span style="font-size:8.5px;color:#6B6862;">Ojos felices (^ ^), mejillas cálidas, estrellas y confeti.</span>
+      </div>
+
+      <div class="card-soft" style="text-align:center;">
+        <svg viewBox="0 0 80 80" width="54" height="54">
+          <line x1="40" y1="8" x2="40" y2="18" stroke="#161616" stroke-width="3.5" stroke-linecap="round"/>
+          <circle cx="40" cy="7" r="5" fill="#D9381E" stroke="#161616" stroke-width="2.5"/>
+          <rect x="13" y="17" width="54" height="50" rx="16" fill="#FAF8F3" stroke="#161616" stroke-width="3.5"/>
+          <rect x="20" y="24" width="40" height="20" rx="9" fill="#161616"/>
+          <circle cx="30" cy="34" r="4" fill="#FDE047"/><circle cx="50" cy="34" r="4" fill="#FDE047"/>
+          <circle cx="40" cy="54" r="3.5" fill="#161616"/>
+        </svg>
+        <strong style="display:block;font-size:10px;">4. Pista / Clic Erróneo</strong>
+        <span style="font-size:8.5px;color:#6B6862;">Ojos ámbar de guía, ilumina el botón correcto sin frustrar.</span>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:10px;">
+      <div>
+        <h3>B. Motor de Sonido Retro (Web Audio API · 0 ms latencia)</h3>
+        <table>
+          <thead><tr><th>Evento</th><th>Síntesis / Frecuencia</th><th>Duración</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Voz NPC (trrr turrrr)</strong></td><td>Oscilador <code>triangle</code> en rango 220–345 Hz c/2 letras</td><td>55 ms/pulso</td></tr>
+            <tr><td><strong>Clic correcto / +XP</strong></td><td>Arpegio ascendente Do5 → Mi5 → Sol5 (<code>sine</code>)</td><td>180 ms</td></tr>
+            <tr><td><strong>Clic equivocado</strong></td><td>Tono grave suave 175 Hz → 120 Hz (<code>sawtooth</code> bajo)</td><td>160 ms</td></tr>
+            <tr><td><strong>Fin de Capítulo</strong></td><td>Fanfarria 4 notas (523, 659, 784, 1046 Hz)</td><td>450 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h3>C. Catálogo Exacto de Animaciones Visuales</h3>
+        <table>
+          <thead><tr><th>Nombre</th><th>Efecto Visual en Pantalla</th><th>Disparador</th></tr></thead>
+          <tbody>
+            <tr><td><code>frantTargetGlow</code></td><td>Halo pulsante vermilion + elevación (-2px) sobre botón</td><td>Explicación &amp; Reto</td></tr>
+            <tr><td><code>frantPointerBob</code></td><td>Etiqueta flotante <code>👇 Tócame / Tu turno</code> rebotando</td><td>Control activo</td></tr>
+            <tr><td><code>frantXpFloat</code></td><td>Texto <code>+35 XP!</code> verde subiendo desde el clic</td><td>Cada paso cumplido</td></tr>
+            <tr><td><code>ConfettiBurst</code></td><td>85 partículas multicolor en Canvas con gravedad real</td><td>Fin de capítulo</td></tr>
+            <tr><td><code>frantTitleUnlock</code></td><td>Entrada elástica de la tarjeta de Título Ganado</td><td>Al ganar medalla</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECCIÓN 4: SISTEMA DE GAMIFICACIÓN, NIVELES Y TÍTULOS -->
+  <div class="section">
+    <h2>
+      <span>4. Sistema de Puntos (XP), Niveles y Títulos Desbloqueables</span>
+      <span class="sec-tag">Progreso y Recompensa</span>
+    </h2>
+    <p>Cada micro-acción dentro de un reto otorga XP inmediato (sube la barra superior en vivo). Al completar todas las tareas del capítulo se desbloquea el <strong>Título oficial</strong> y su medalla permanente (guardado en PostgreSQL para usuarios con sesión y en <code>localStorage</code> en <code>frant.app/aprende</code>).</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Cap.</th>
+          <th>Módulo / Tema</th>
+          <th>Pasos del Reto y Puntos</th>
+          <th>Total XP</th>
+          <th>Título Desbloqueado</th>
+          <th>Medalla</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>1</td><td>Primeros Pasos &amp; Sede</td><td>Régimen (30) + Banco (35) + Contador Gratis (35)</td><td><strong>100 XP</strong></td><td><span class="badge badge-amber">Novato en Ascenso</span></td><td>Arquitecto Inicial</td></tr>
+        <tr><td>2</td><td>Facturación POS &amp; Offline</td><td>Cons. Final (25) + Ítem/Lente (35) + Pago (30) + Emitir (40)</td><td><strong>130 XP</strong></td><td><span class="badge badge-amber">¡Pero qué listo!</span></td><td>Maestro Mostrador</td></tr>
+        <tr><td>3</td><td>Arqueo Caja &amp; Bancos</td><td>Abrir Caja (30) + Consignar Sin Gasto (40) + Cerrar (40)</td><td><strong>110 XP</strong></td><td><span class="badge badge-amber">Maestro del Cuadre</span></td><td>Cajero Exacto</td></tr>
+        <tr><td>4</td><td>Gastos &amp; Doc. Soporte CUDS</td><td>Registrar Gasto PUC (50) + Transmitir CUDS (50)</td><td><strong>100 XP</strong></td><td><span class="badge badge-amber">Cazador de Soportes</span></td><td>Control de Egresos</td></tr>
+        <tr><td>5</td><td>Inventario &amp; Compras</td><td>Recibir OC +5 stock (50) + Etiquetas 4BARCODE (50)</td><td><strong>100 XP</strong></td><td><span class="badge badge-amber">Señor del Stock</span></td><td>Guardián del Stock</td></tr>
+        <tr><td>6</td><td>CRM, Sector &amp; Domicilios</td><td>Orden Lab / Cocina KDS (50) + Despacho Móvil (50)</td><td><strong>100 XP</strong></td><td><span class="badge badge-amber">Crack de Servicio</span></td><td>Especialista Sector</td></tr>
+        <tr><td>7</td><td>Cartera, PUC &amp; IA CFO</td><td>Abono 1305 (40) + Libro PUC/1001 (40) + Liquidez 30/60/90 (40)</td><td><strong>120 XP</strong></td><td><span class="badge badge-amber">Tiburón Financiero</span></td><td>Director Financiero</td></tr>
+        <tr><td>8</td><td>WhatsApp $0 &amp; Modo Dueño</td><td>FastPath Stock $0 IA (60) + Aprobar Ajuste Modo Dueño (80)</td><td><strong>140 XP</strong></td><td><span class="badge badge-green">Leyenda de Frant ERP</span></td><td>Domador de IA</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:6px;"><strong>Total Academia: 1.000 XP · 5 Rangos Globales:</strong> Niv. 1 (0–199 XP) → Niv. 2 (200–399 XP) → Niv. 3 (400–649 XP) → Niv. 4 (650–859 XP) → Niv. 5 <em>Gran Maestro Frant</em> (860–1.000 XP).</p>
+  </div>
+
+  <!-- SECCIÓN 5: GUION PASO A PASO DE CADA CAPÍTULO -->
+  <div class="section-allow-split page-break">
+    <h2>
+      <span>5. Guion Paso a Paso por Capítulo (Diálogo de FrantBot + Detección de Clics + Efecto Real)</span>
+      <span class="sec-tag">Script completo</span>
+    </h2>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 1: Bienvenida &amp; Configuración de Sede</strong>
+        <span class="badge badge-dark">Título: Novato en Ascenso · 100 XP</span>
+      </div>
+      <p><strong>1. Saludo FrantBot:</strong> <em>&ldquo;¡Hola! Soy FrantBot. Hoy vamos a dejar tu negocio afinado en 1 minuto para que cobres sin errores. ¿Estás listo para arrancar el Capítulo 1?&rdquo;</em> → Botón: <code>¡Sí, estoy listo! ▶</code></p>
+      <p><strong>2. Tour guiado (brillan controles):</strong> Explica uno a uno (1) <em>Régimen Tributario Real</em>, (2) <em>+ Agregar Cuenta Bancaria</em>, (3) <em>Impresora POS 80mm</em>, (4) <em>Usuarios &amp; 1 Contador Gratis</em>.</p>
+      <p><strong>3. Transición:</strong> <em>&ldquo;¿Listo para el reto? ¡Ahora hazlo tú mismo y gana tu primer título: Novato en Ascenso!&rdquo;</em></p>
+      <p><strong>4. Clics detectados en reto:</strong> Paso 1 clic en Régimen (+30 XP, cambia de 19% legado a Régimen Real) → Paso 2 clic en + Cuenta Bancaria (+35 XP, agrega Bancolombia •••• 4521) → Paso 3 clic en Usuarios &amp; Contador Gratis (+35 XP, activa rol solo lectura $0) → <strong>Confeti + Fanfarria + Título</strong>.</p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 2: Facturación POS, DIAN (FV) &amp; Modo Offline</strong>
+        <span class="badge badge-dark">Título: ¡Pero qué listo! · 130 XP</span>
+      </div>
+      <p><strong>1. Saludo FrantBot:</strong> <em>&ldquo;¡Capítulo 2! Aquí vive el corazón del mostrador: vender en 10 segundos y hasta sin internet. ¿Listo?&rdquo;</em></p>
+      <p><strong>2. Tour guiado realista:</strong> Simula Mostrador POS #FV-1009 adaptado al giro elegido (<strong>Óptica:</strong> Montura + Lente AR-Blue | <strong>Restaurante:</strong> Bandeja + Jugo | <strong>Moda:</strong> Tenis talla 40). Explica Consumidor Final 222222222222, Carrito/Escáner, Medios de Pago y Cola Offline IndexedDB.</p>
+      <p><strong>3. Clics detectados en reto:</strong> Paso 1 clic en <code>Consumidor Final</code> (+25 XP) → Paso 2 clic en <code>+ Agregar Ítem / Servicio</code> (+35 XP, total sube a $280.000, stock baja 12→11) → Paso 3 clic en <code>Cobrar en Efectivo</code> (+30 XP) → Paso 4 clic en <code>Emitir Factura</code> (+40 XP, Caja sube $50k→$330k) → <strong>Confeti + Título ¡Pero qué listo!</strong></p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 3: Arqueo de Caja &amp; Consignaciones (Tesorería)</strong>
+        <span class="badge badge-dark">Título: Maestro del Cuadre · 110 XP</span>
+      </div>
+      <p><strong>1. Objetivo crítico:</strong> Enseñar a no meter consignaciones al banco como gastos operativos.</p>
+      <p><strong>2. Clics detectados en reto:</strong> Paso 1 <code>Abrir Caja $50.000</code> (+30 XP) → Paso 2 <code>Consignar $40.000 a Banco</code> (+40 XP: Caja $50k→$10k, Banco $1.20M→$1.24M, <strong>Gastos queda en $0</strong>) → Paso 3 <code>Cerrar &amp; Cuadrar Gaveta</code> (+40 XP, diferencia $0) → <strong>Confeti + Título Maestro del Cuadre</strong>.</p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 4: Gastos Operativos &amp; Documento Soporte (CUDS)</strong>
+        <span class="badge badge-dark">Título: Cazador de Soportes · 100 XP</span>
+      </div>
+      <p><strong>Clics detectados:</strong> Paso 1 <code>Registrar Gasto Operativo</code> (+50 XP: Gastos sube a $35.000, Caja baja -$35k) → Paso 2 <code>Transmitir CUDS DIAN</code> (+50 XP: legaliza proveedor sin factura electrónica y resta 1 cupo FE/DS sin duplicar asiento) → <strong>Confeti + Título</strong>.</p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 5: Inventario, Variantes &amp; Órdenes de Compra</strong>
+        <span class="badge badge-dark">Título: Señor del Stock · 100 XP</span>
+      </div>
+      <p><strong>Clics detectados:</strong> Paso 1 <code>Recibir Orden de Compra</code> (+50 XP: stock sube 12→17 und., genera CxP 2205) → Paso 2 <code>Imprimir Etiquetas 4BARCODE</code> (+50 XP) → <strong>Confeti + Título</strong>.</p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 6: CRM, Flujo por Sector &amp; Domicilios Móvil</strong>
+        <span class="badge badge-dark">Título: Crack de Servicio · 100 XP</span>
+      </div>
+      <p><strong>Clics detectados:</strong> Paso 1 <code>Enviar a Laboratorio / Cocina KDS</code> (+50 XP) → Paso 2 <code>Despachar a Domicilio Móvil</code> (+50 XP: entrega ruta y saldo al repartidor) → <strong>Confeti + Título</strong>.</p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 7: Cartera 1305, Libro PUC, Exógena &amp; IA CFO</strong>
+        <span class="badge badge-dark">Título: Tiburón Financiero · 120 XP</span>
+      </div>
+      <p><strong>Clics detectados:</strong> Paso 1 <code>Cobrar Cuota Cartera / Bold</code> (+40 XP: Banco +$120.000) → Paso 2 <code>Ver Libro PUC &amp; Exógena 1001</code> (+40 XP: partida doble DB=CR) → Paso 3 <code>Simular Liquidez 30/60/90</code> (+40 XP) → <strong>Confeti + Título</strong>.</p>
+    </div>
+
+    <div class="chapter-card">
+      <div class="chapter-head">
+        <strong>Capítulo 8 (Final): Bot WhatsApp $0 &amp; Modo Dueño</strong>
+        <span class="badge badge-green">Título: Leyenda de Frant ERP · 140 XP</span>
+      </div>
+      <p><strong>Clics detectados:</strong> Paso 1 <code>Responder Stock por WhatsApp ($0 IA)</code> (+60 XP: burbuja verde en chat WhatsApp simulado sin gastar cuota Gemini) → Paso 2 <code>Aprobar Ajuste en Modo Dueño (SÍ)</code> (+80 XP: tarjeta aprobada en bitácora) → <strong>Gran Final Confeti + Diploma Leyenda</strong>.</p>
+    </div>
+  </div>
+
+  <!-- SECCIÓN 6: HOJA DE RUTA Y DECISIONES POR CONFIRMAR -->
+  <div class="section">
+    <h2>
+      <span>6. Reglas de Despliegue, Próximo Botón Circular Asistente &amp; Checklist de Aprobación</span>
+      <span class="sec-tag">Antes de modificar código</span>
+    </h2>
+
+    <div class="grid-2">
+      <div class="card-soft">
+        <h3>📱 Activación, Primer Ingreso &amp; Conversión en frant.app</h3>
+        <p>• <strong>Dentro del ERP (primer ingreso real):</strong> solo se abre automático si es cuenta/empleado nuevo sin facturas previas (para nunca interrumpir tiendas ya operativas como la óptica). Siempre incluye botón <code>Omitir e ir directo a mi negocio</code>.</p>
+        <p>• <strong>Acceso permanente:</strong> botón <code>Modo Guía</code> en barra superior y menú lateral + ayuda contextual <code>¿Qué hace cada botón?</code>.</p>
+        <p>• <strong>En web pública (<code>frant.app/aprende</code>):</strong> 100% en memoria (0 consumo BD/DIAN/Gemini). Al completar títulos muestra CTA de conversión a prueba 14 días.</p>
+      </div>
+      <div class="card-soft">
+        <h3>⭕ Fase Posterior (Pendiente de conversar tras aprobar Guía/PWA)</h3>
+        <p>• <strong>Botón Circular Asistente en la Barra Superior:</strong> acceso rápido tipo comando/asistente flotante siempre disponible en el ERP real para:</p>
+        <p>1) Crear factura guiada paso a paso o por voz/texto rápido.</p>
+        <p>2) Ingresar inventario / recepción rápida de referencia.</p>
+        <p>3) Pedir asistencia contextual o escalar a Soporte IA.</p>
+        <p><em>*No se implementará hasta cerrar esta revisión contigo.*</em></p>
+      </div>
+    </div>
+
+    <div class="checklist-box" style="margin-top:10px;">
+      <h3>⚠️ Puntos a confirmar contigo antes de hacer cualquier ajuste adicional en código:</h3>
+      <p>1. <strong>Nivel de realismo en los retos de la guía:</strong> ¿Dejamos interacción por <strong>clics guiados</strong> (ideal tanto para PC como para dedo en celular sin escribir mucho) o quieres que en algunos pasos el usuario también tenga que <strong>escribir un número/texto</strong> (ej. digitar $50.000 en la base de caja)?</p>
+      <p>2. <strong>Voz de FrantBot:</strong> ¿Mantenemos únicamente el sonido clásico de videojuego (<strong><em>&ldquo;trrr turrrr turrrr&rdquo;</em></strong> letra por letra) + botón de silencio, o deseas también opción opcional de voz hablada en español (SpeechSynthesis)?</p>
+      <p>3. <strong>Posición del diálogo RPG en PC:</strong> En el wireframe superior la caja de FrantBot vive <strong>debajo del simulador</strong> (estilo juego RPG clásico donde ves los botones brillar arriba y al bot hablando abajo) — o ¿prefieres la caja del bot arriba del escenario como en celular?</p>
+      <p>4. <strong>Títulos y tono:</strong> ¿Apruebas la escala (<code>Novato en Ascenso</code>, <code>¡Pero qué listo!</code>, <code>Maestro del Cuadre</code>, <code>Cazador de Soportes</code>, <code>Señor del Stock</code>, <code>Crack de Servicio</code>, <code>Tiburón Financiero</code>, <code>Leyenda de Frant ERP</code>) o quieres personalizar algún nombre?</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

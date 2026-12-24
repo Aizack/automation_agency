@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { FrantLogo } from './FrantLogo';
 import { authFetch as fetch, clearAllSessionData } from '../utils/api';
+import { getStoredSessionAccess, hasModulePermission, getDefaultSessionTab } from '../utils/roleAccess';
 import { SaaSErpInventory } from './SaaSErpInventory';
 import { SaaSErpInvoices } from './SaaSErpInvoices';
 import { SaaSErpInvoices2 } from './SaaSErpInvoices2';
@@ -36,8 +37,21 @@ import { SaaSErpAiAgentModule } from './SaaSErpAiAgentModule';
 import { SaaSErpEmployeeProfile } from './SaaSErpEmployeeProfile';
 import { NotificationBell } from './NotificationBell';
 import { MobileRoleRouter } from '../mobile/router/MobileRoleRouter';
+import { ShiftClockLabel } from './ShiftClockLabel';
+import {
+  shouldRenderMobileWorkspace,
+  isPhoneTouchHardware,
+  getErpViewModeOverride,
+  setErpViewModeOverride,
+  VIEW_MODE_EVENT,
+} from '../mobile/utils/deviceViewport';
 import { OrquestadorCockpit } from '../modulos/orquestadorCockpit';
-import { OrquestadorSoporteIA } from '../modulos/orquestadorSoporteIA';
+import {
+  OrquestadorSoporteIA,
+  TopBarCopilot,
+  type CopilotDrawerTab,
+} from '../modulos/orquestadorSoporteIA';
+import { FrantBotMascot } from '../modulos/ModoRecorrido/components/FrantBotMascot';
 import { SaaSErpECommerceWizard } from './SaaSErpECommerceWizard';
 
 interface Client {
@@ -102,6 +116,9 @@ interface ClientDashboardProps {
   clientId: string;
   onBack: () => void;
   category?: string;
+  isTutorialMode?: boolean;
+  tutorialSidebarPinned?: boolean;
+  tutorialInitialTab?: string;
 }
 
 const isRestaurantCategory = (cat?: string) => {
@@ -116,55 +133,45 @@ const isOpticaCategory = (cat?: string) => {
   return lower === 'optica' || lower.includes('optic') || lower.includes('salud');
 };
 
-export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawClientId, onBack }) => {
+export const ClientDashboard: React.FC<ClientDashboardProps> = ({
+  clientId: rawClientId,
+  onBack,
+  category: propCategory,
+  isTutorialMode = false,
+  tutorialSidebarPinned = false,
+  tutorialInitialTab,
+}) => {
   const clientId = (rawClientId && rawClientId !== 'undefined')
     ? rawClientId
     : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
   const [clientData, setClientData] = useState<Client | null>(null);
+  const effectiveTutorialMode = Boolean(isTutorialMode || clientId === 'tutorial');
 
-  // Permisos de sesión de empleado (colaboradores de tienda)
-  const sessionRole = localStorage.getItem('session_role');
-  const hasEmpData = !!(localStorage.getItem('emp_id') || localStorage.getItem('employee_role') || localStorage.getItem('employee_permissions'));
-  const isEmployeeSession = sessionRole === 'employee' || (sessionRole !== 'superadmin' && hasEmpData);
-  const employeePermissions: string[] = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('employee_permissions') || '[]');
-    } catch {
-      return [];
-    }
-  })();
+  // Permisos de sesión de empleado (colaboradores de tienda) o usuario tenant con rol restringido (ej. contabilidad)
+  const rawSessionAccess = getStoredSessionAccess();
+  const sessionAccess = effectiveTutorialMode
+    ? {
+        ...rawSessionAccess,
+        isEmployeeSession: false,
+        isRestrictedTenantRole: false,
+        tenantRole: 'admin',
+        employeeAllowedBranches: [] as string[],
+      }
+    : rawSessionAccess;
+  const { isEmployeeSession, employeeAllowedBranches } = sessionAccess;
 
-  const employeeAllowedBranches: string[] = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('employee_allowed_branches') || '[]');
-    } catch {
-      return [];
-    }
-  })();
-
-  const hasPermission = (moduleKey: string) => {
-    if (!isEmployeeSession) return true; // Únicamente Super Admin y cuentas de plataforma ven todo
-    return employeePermissions.includes(moduleKey);
-  };
+  const hasPermission = (moduleKey: string) =>
+    effectiveTutorialMode ? true : hasModulePermission(sessionAccess, moduleKey);
 
   // Calcular la pestaña por defecto al iniciar sesión
-  const getDefaultTab = () => {
-    const rawRoleLower = (localStorage.getItem('session_role') || localStorage.getItem('emp_role') || localStorage.getItem('employee_role') || '').toLowerCase().trim();
-    if (isEmployeeSession) {
-      if (['cocinero', 'kitchen', 'bartender', 'bar_kds', 'chef'].includes(rawRoleLower)) {
-        return 'restaurante_kds';
-      }
-      if (['mesero', 'waiter', 'capitan_meseros'].includes(rawRoleLower)) {
-        return 'restaurante_mesas';
-      }
-      return 'cockpit';
-    }
-    return 'cockpit';
-  };
+  const getDefaultTab = () => getDefaultSessionTab(sessionAccess);
 
-  const [activeTab, setActiveTab] = useState<'cockpit' | 'soporte_ia' | 'employee_profile' | 'resumen' | 'inventario' | 'facturacion' | 'dian_habilitacion' | 'nueva_sede' | 'cotizaciones' | 'facturacion2' | 'contabilidad' | 'registro_gastos' | 'cartera' | 'documentos_soporte' | 'arqueo_caja' | 'domicilios' | 'formulas' | 'lab_jobs' | 'agenda' | 'empleados' | 'usuarios' | 'clientes' | 'campanias' | 'marketing' | 'metas_ventas' | 'logs' | 'configuracion' | 'trazabilidad' | 'restaurante_mesas' | 'restaurante_kds' | 'restaurante_menu' | 'planeacion_empresarial' | 'inventario_insumos'>(() => {
+  const [activeTab, setActiveTab] = useState<'cockpit' | 'soporte_ia' | 'demo_space' | 'employee_profile' | 'resumen' | 'inventario' | 'facturacion' | 'dian_habilitacion' | 'nueva_sede' | 'cotizaciones' | 'facturacion2' | 'contabilidad' | 'registro_gastos' | 'cartera' | 'documentos_soporte' | 'arqueo_caja' | 'domicilios' | 'formulas' | 'lab_jobs' | 'agenda' | 'empleados' | 'usuarios' | 'clientes' | 'campanias' | 'marketing' | 'metas_ventas' | 'logs' | 'configuracion' | 'trazabilidad' | 'restaurante_mesas' | 'restaurante_kds' | 'restaurante_menu' | 'planeacion_empresarial' | 'inventario_insumos'>(() => {
+    if (effectiveTutorialMode) {
+      return (tutorialInitialTab as any) || 'configuracion';
+    }
     const saved = localStorage.getItem('client_active_tab');
-    if (saved) return saved as any;
+    if (saved && saved !== 'demo_space') return saved as any;
     return getDefaultTab();
   });
 
@@ -214,30 +221,89 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
   }, [activeTab]);
 
   const [inventorySubTab, setInventorySubTab] = useState<'catalog' | 'purchase-orders' | 'suppliers'>('catalog');
-  const [storeSettingsSubTab, setStoreSettingsSubTab] = useState<'profile' | 'security' | 'email' | 'appearance' | 'printing'>('profile');
+  const [storeSettingsSubTab, setStoreSettingsSubTab] = useState<'profile' | 'security' | 'email' | 'appearance' | 'printing' | 'subscription'>('profile');
+
+  useEffect(() => {
+    const onOpenSub = () => {
+      setStoreSettingsSubTab('subscription');
+      setActiveTab('configuracion');
+    };
+    window.addEventListener('frant:open-subscription-tab', onOpenSub);
+    return () => window.removeEventListener('frant:open-subscription-tab', onOpenSub);
+  }, []);
+
+  useEffect(() => {
+    if (effectiveTutorialMode || typeof window === 'undefined') return;
+    if (window.sessionStorage.getItem('frant_pending_plan_intent')) {
+      setStoreSettingsSubTab('subscription');
+      setActiveTab('configuracion');
+    }
+  }, [effectiveTutorialMode]);
+
+  useEffect(() => {
+    if (!effectiveTutorialMode) return;
+    const handleOpenSubMenu = (e: Event) => {
+      const sub = (e as CustomEvent)?.detail?.subMenu;
+      if (sub && typeof sub === 'string') {
+        setOpenSubMenus((prev) => ({ ...prev, [sub]: true }));
+      }
+    };
+    const handleNavigateTab = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.subMenu) {
+        setOpenSubMenus((prev) => ({ ...prev, [detail.subMenu]: true }));
+      }
+      if (detail?.tab) {
+        setActiveTab(detail.tab);
+      }
+      if (detail?.storeSubTab) {
+        setStoreSettingsSubTab(detail.storeSubTab);
+      }
+      if (detail?.inventorySubTab) {
+        setInventorySubTab(detail.inventorySubTab);
+      }
+    };
+    window.addEventListener('frant:tutorial-open-submenu', handleOpenSubMenu);
+    window.addEventListener('frant:tutorial-navigate-tab', handleNavigateTab);
+    return () => {
+      window.removeEventListener('frant:tutorial-open-submenu', handleOpenSubMenu);
+      window.removeEventListener('frant:tutorial-navigate-tab', handleNavigateTab);
+    };
+  }, [effectiveTutorialMode]);
   const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Sistema de Diseño Wabi-Sabi Paper (Exclusivo Frant ERP)
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
-  // Detección Responsiva para Vista Exclusiva Celular (< 768px)
-  const [isMobile, setIsMobile] = useState<boolean>(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  // Detección inteligente Móvil vs PC (cubre también Chrome "Sitio para computadora" ~980px en celulares)
+  const [rawIsMobile, setRawIsMobile] = useState<boolean>(() => shouldRenderMobileWorkspace());
+  const isMobile = effectiveTutorialMode ? false : rawIsMobile;
+  const [showReturnToMobileBtn, setShowReturnToMobileBtn] = useState<boolean>(
+    () => typeof window !== 'undefined' && (isPhoneTouchHardware() || getErpViewModeOverride() === 'desktop')
+  );
 
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
+    const syncViewportMode = () => {
+      setRawIsMobile(shouldRenderMobileWorkspace());
+      setShowReturnToMobileBtn(isPhoneTouchHardware() || getErpViewModeOverride() === 'desktop');
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    window.addEventListener('resize', syncViewportMode);
+    window.addEventListener('orientationchange', syncViewportMode);
+    window.addEventListener(VIEW_MODE_EVENT, syncViewportMode);
+    return () => {
+      window.removeEventListener('resize', syncViewportMode);
+      window.removeEventListener('orientationchange', syncViewportMode);
+      window.removeEventListener(VIEW_MODE_EVENT, syncViewportMode);
+    };
   }, []);
 
   // Estados para Reloj de Turno en la Barra Superior / Sidebar PC
   const [shiftStatus, setShiftStatus] = useState<'no_started' | 'working' | 'lunch' | 'finished'>('no_started');
-  const [shiftTimer, setShiftTimer] = useState('00:00:00');
   const [shiftStartTs, setShiftStartTs] = useState<number | null>(null);
 
   const fetchGlobalShiftStatus = async () => {
+    if (effectiveTutorialMode) return;
     const empId = localStorage.getItem('emp_id') || localStorage.getItem('user_id');
     const empToken = localStorage.getItem('emp_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
     if (!clientId || !empId) return;
@@ -282,22 +348,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
   }, [clientId]);
 
   useEffect(() => {
-    let interval: any = null;
-    if ((shiftStatus === 'working' || shiftStatus === 'lunch') && shiftStartTs) {
-      interval = setInterval(() => {
-        const elapsedMs = Date.now() - shiftStartTs;
-        const secs = Math.floor((elapsedMs / 1000) % 60);
-        const mins = Math.floor((elapsedMs / (1000 * 60)) % 60);
-        const hours = Math.floor((elapsedMs / (1000 * 60 * 60)) % 24);
-        setShiftTimer(`${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
-      }, 1000);
-    } else {
-      setShiftTimer('00:00:00');
-    }
-    return () => { if (interval) clearInterval(interval); };
-  }, [shiftStatus, shiftStartTs]);
-
-  useEffect(() => {
     const rawTheme = localStorage.getItem('frant_erp_theme') || 'wabi-titanium';
     const savedTheme = rawTheme === 'obsidian-precision' ? 'obsidian-pro' : rawTheme === 'swiss-daylight' ? 'swiss-platinum' : rawTheme;
     const savedScale = localStorage.getItem('frant_erp_scale') || 'comfort';
@@ -313,20 +363,88 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
   }, []);
 
   useEffect(() => {
-    if (activeTab) {
+    if (activeTab && !effectiveTutorialMode && activeTab !== 'demo_space') {
       localStorage.setItem('client_active_tab', activeTab);
     }
-  }, [activeTab]);
+  }, [activeTab, effectiveTutorialMode]);
 
-  // Soporte Operativo IA In-App: contexto de factura desde InvoiceDetailModal y badge de pendientes
+  // Modo Guía / Recorrido en Pestaña Aparte (banner no intrusivo en cuentas nuevas)
+  const [showFirstEntryTourBanner, setShowFirstEntryTourBanner] = useState(false);
+
+  const openTutorialTab = (topicId?: string, navKey?: string) => {
+    const qs = new URLSearchParams();
+    qs.set('fromErp', '1');
+    if (clientId && clientId !== 'tutorial') qs.set('erpClientId', clientId);
+    const activeCat = clientData?.category || category;
+    if (activeCat) qs.set('category', activeCat);
+    if (topicId) qs.set('topic', topicId);
+    if (navKey) qs.set('nav', navKey);
+    window.open(`/aprende?${qs.toString()}`, '_blank', 'noopener');
+  };
+
+  const dismissFirstEntryTourBanner = (launchTour: boolean, topicId?: string) => {
+    setShowFirstEntryTourBanner(false);
+    if (clientId && !effectiveTutorialMode) {
+      fetch(`/api/clients/${clientId}/onboarding-guide`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markSeen: true }),
+      }).catch(() => undefined);
+    }
+    if (launchTour) {
+      openTutorialTab(topicId);
+    }
+  };
+
+  useEffect(() => {
+    const rawSessionRole = (sessionStorage.getItem('session_role') || localStorage.getItem('session_role') || '').toLowerCase();
+    const isSuperAdminRole = rawSessionRole === 'admin' || rawSessionRole === 'superadmin';
+    if (!clientId || isSuperAdminRole || effectiveTutorialMode) return;
+    let active = true;
+    fetch(`/api/clients/${clientId}/onboarding-guide`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!active || !json?.success) return;
+        if (json.shouldAutoOpenOnFirstEntry) {
+          setShowFirstEntryTourBanner(true);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [clientId, effectiveTutorialMode]);
+
+  // Soporte Operativo IA In-App + Copiloto Superior: contexto de factura desde InvoiceDetailModal y badge de pendientes
   const [supportAiContextInvoice, setSupportAiContextInvoice] = useState<string | null>(null);
   const [supportPendingCount, setSupportPendingCount] = useState<number>(0);
+  const [copilotOpenRequest, setCopilotOpenRequest] = useState<{
+    nonce: number;
+    tab?: CopilotDrawerTab;
+    invoiceNumber?: string | null;
+  } | null>(null);
+
+  const refreshSupportPendingCount = () => {
+    if (!clientId) return;
+    fetch(`/api/clients/${clientId}/support-ai/requests?status=pending`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success) {
+          setSupportPendingCount(Number(json.pendingCount || 0));
+        }
+      })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
     const handler = (e: Event) => {
       const invNum = (e as CustomEvent)?.detail?.invoiceNumber;
       if (invNum) setSupportAiContextInvoice(String(invNum));
-      setActiveTab('soporte_ia');
+      setCopilotOpenRequest({
+        nonce: Date.now(),
+        tab: 'chat',
+        invoiceNumber: invNum ? String(invNum) : null,
+      });
     };
     window.addEventListener('frant:open-support-ai', handler);
     return () => window.removeEventListener('frant:open-support-ai', handler);
@@ -366,7 +484,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
   const [agentPhone, setAgentPhone] = useState('');
   const [driveFolderId, setDriveFolderId] = useState('');
   const [toneOfVoice, setToneOfVoice] = useState('Friendly');
-  const [category, setCategory] = useState('optica');
+  const [category, setCategory] = useState(propCategory || 'optica');
   const [saveSuccess, setSaveSuccess] = useState(false);
   
   // Estados para edición en caliente del teléfono del Bot
@@ -750,10 +868,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         setAgentPhone(clientJson.data.agentPhone || '');
         setDriveFolderId(clientJson.data.driveFolderId || '');
         setCategory(clientJson.data.category || 'optica');
-        if (clientJson.data.country) {
+        if (!effectiveTutorialMode && clientJson.data.country) {
           localStorage.setItem('client_country', clientJson.data.country);
         }
-        if (clientJson.data.timezone) {
+        if (!effectiveTutorialMode && clientJson.data.timezone) {
           localStorage.setItem('client_timezone', clientJson.data.timezone);
         }
         
@@ -1123,8 +1241,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         activeUserName={activeUserName}
         activeUserRole={activeUserRole}
         shiftStatus={shiftStatus}
-        shiftTimer={shiftTimer}
+        shiftTimer="00:00:00"
+        shiftStartTs={shiftStartTs}
         onBack={onBack}
+        onSwitchToPc={() => setErpViewModeOverride('desktop')}
         hasPermission={hasPermission}
         onLogout={clearAllSessionData}
         onConnectWhatsApp={handleConnectWhatsApp}
@@ -1133,10 +1253,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F6F4EE] text-[#161616] font-sans">
+    <div className={`flex min-h-screen bg-[#F6F4EE] text-[#161616] font-sans ${effectiveTutorialMode ? 'tutorial-erp-shell' : ''}`}>
       {/* Sidebar Expandable Wabi-Sabi (Oculto para personal operativo de cocina y meseros) */}
       {!isOperationalStaff && (
-        <aside className="sidebar-expandable" id="sidebarExpandable">
+        <aside className={`sidebar-expandable ${effectiveTutorialMode && tutorialSidebarPinned ? 'tutorial-sidebar-pinned' : ''}`} id="sidebarExpandable">
         <div className="sidebar-brand cursor-pointer" onClick={triggerSidebarLogoUpload} title="Haz clic para cambiar el logotipo">
           <input 
             type="file" 
@@ -1175,6 +1295,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {/* #1 PRINCIPAL: Mostrador 360° (Todo-en-Uno) siempre por encima de todo */}
           <div className="nav-item">
             <button 
+              data-tour="nav-cockpit"
               className={`nav-item-btn ${activeTab === 'cockpit' ? 'active' : ''}`}
               onClick={() => setActiveTab('cockpit')}
             >
@@ -1186,6 +1307,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </span>
             </button>
           </div>
+
+          {/* #1.5 MODO GUÍA & PRÁCTICA (Se abre en pestaña aparte /aprende) */}
+          {!effectiveTutorialMode && (
+            <div className="nav-item">
+              <button
+                className="nav-item-btn"
+                onClick={() => openTutorialTab()}
+                title="Abrir recorrido interactivo en pestaña aparte"
+              >
+                <span className="nav-icon flex items-center justify-center">
+                  <FrantBotMascot size={20} animateFloat={false} />
+                </span>
+                <span className="nav-text">
+                  <span className="font-bold text-[#FDE047]">Modo Guía · FrantBot</span>
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* 0. Mi Perfil & Jornada (Solo para Colaboradores / Empleados) */}
           {isEmployeeSession && (
@@ -1209,6 +1348,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {hasPermission('settings') && (
             <div className="nav-item">
               <button 
+                data-tour="nav-empresa"
                 className={`nav-item-btn ${['configuracion', 'dian_habilitacion', 'nueva_sede'].includes(activeTab) ? 'active' : ''}`} 
                 onClick={() => toggleSubMenu('empresa')}
               >
@@ -1223,6 +1363,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               <ul className={`sub-menu ${openSubMenus.empresa ? 'open' : ''}`}>
                 <li>
                   <button 
+                    data-tour="nav-empresa-perfil"
                     onClick={() => { setStoreSettingsSubTab('profile'); setActiveTab('configuracion'); }} 
                     className={activeTab === 'configuracion' && storeSettingsSubTab === 'profile' ? 'active-link' : ''}
                   >
@@ -1258,6 +1399,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 </li>
                 <li>
                   <button 
+                    data-tour="nav-empresa-impresion"
                     onClick={() => { setStoreSettingsSubTab('printing'); setActiveTab('configuracion'); }} 
                     className={`flex items-center gap-2 ${activeTab === 'configuracion' && storeSettingsSubTab === 'printing' ? 'active-link font-bold text-[#D9381E]' : ''}`}
                   >
@@ -1266,7 +1408,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                   </button>
                 </li>
                 <li>
+                  <button
+                    data-tour="nav-empresa-plan"
+                    onClick={() => { setStoreSettingsSubTab('subscription'); setActiveTab('configuracion'); }}
+                    className={`flex items-center gap-2 ${activeTab === 'configuracion' && storeSettingsSubTab === 'subscription' ? 'active-link font-bold text-[#D9381E]' : ''}`}
+                  >
+                    <span className="material-symbols-outlined text-[15px] opacity-80">credit_card</span>
+                    <span>Plan & Suscripción</span>
+                  </button>
+                </li>
+                <li>
                   <button 
+                    data-tour="nav-empresa-ecommerce"
                     onClick={() => setActiveTab('tienda_web' as any)} 
                     className={activeTab === ('tienda_web' as any) ? 'active-link font-bold' : ''}
                   >
@@ -1276,6 +1429,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('billing') && (
                   <li>
                     <button 
+                      data-tour="nav-empresa-dian"
                       onClick={() => setActiveTab('dian_habilitacion')} 
                       className={activeTab === 'dian_habilitacion' ? 'active-link' : ''}
                     >
@@ -1285,6 +1439,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 )}
                 <li>
                   <button 
+                    data-tour="nav-empresa-nueva-sede"
                     onClick={() => setActiveTab('nueva_sede')} 
                     className={activeTab === 'nueva_sede' ? 'active-link font-bold text-[#D9381E]' : 'text-[#D9381E] font-bold'}
                   >
@@ -1299,6 +1454,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {hasPermission('settings') && (
             <div className="nav-item">
               <button 
+                data-tour="nav-agente-ia"
                 className={`nav-item-btn ${activeTab === 'resumen' ? 'active' : ''}`}
                 onClick={() => setActiveTab('resumen')}
               >
@@ -1319,6 +1475,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {isRestaurantCategory(clientData?.category || category) && (
             <div className="nav-item">
               <button 
+                data-tour="nav-gastronomia"
                 className={`nav-item-btn ${['restaurante_menu', 'inventario_insumos', 'restaurante_mesas', 'restaurante_kds'].includes(activeTab) ? 'active' : ''}`} 
                 onClick={() => toggleSubMenu('gastronomia')}
               >
@@ -1337,6 +1494,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               <ul className={`sub-menu ${openSubMenus.gastronomia ? 'open' : ''}`}>
                 <li>
                   <button 
+                    data-tour="nav-restaurante-menu"
                     onClick={() => setActiveTab('restaurante_menu')} 
                     className={activeTab === 'restaurante_menu' ? 'active-link' : ''}
                   >
@@ -1345,6 +1503,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 </li>
                 <li>
                   <button 
+                    data-tour="nav-inventario-insumos"
                     onClick={() => setActiveTab('inventario_insumos')} 
                     className={activeTab === 'inventario_insumos' ? 'active-link' : ''}
                   >
@@ -1353,6 +1512,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 </li>
                 <li>
                   <button 
+                    data-tour="nav-restaurante-mesas"
                     onClick={() => setActiveTab('restaurante_mesas')} 
                     className={activeTab === 'restaurante_mesas' ? 'active-link' : ''}
                   >
@@ -1361,6 +1521,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 </li>
                 <li>
                   <button 
+                    data-tour="nav-restaurante-kds"
                     onClick={() => setActiveTab('restaurante_kds')} 
                     className={activeTab === 'restaurante_kds' ? 'active-link' : ''}
                   >
@@ -1375,6 +1536,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {(hasPermission('inventory') || hasPermission('lab') || hasPermission('domicilios')) && (
             <div className="nav-item">
               <button 
+                data-tour="nav-logistica"
                 className={`nav-item-btn ${['inventario', 'lab_jobs', 'domicilios'].includes(activeTab) ? 'active' : ''}`} 
                 onClick={() => toggleSubMenu('logistica')}
               >
@@ -1388,6 +1550,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('inventory') && clientData?.enabledModules?.inventory !== false && !isRestaurantCategory(clientData?.category || category) && (
                   <li>
                     <button 
+                      data-tour="nav-inventario"
                       onClick={() => setActiveTab('inventario')} 
                       className={activeTab === 'inventario' ? 'active-link' : ''}
                     >
@@ -1398,6 +1561,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('lab') && isOpticaCategory(clientData?.category || category) && (
                   <li>
                     <button 
+                      data-tour="nav-lab"
                       onClick={() => setActiveTab('lab_jobs')} 
                       className={activeTab === 'lab_jobs' ? 'active-link' : ''}
                     >
@@ -1408,6 +1572,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('domicilios') && clientData?.enabledModules?.billing !== false && (
                   <li>
                     <button 
+                      data-tour="nav-domicilios"
                       onClick={() => setActiveTab('domicilios')} 
                       className={activeTab === 'domicilios' ? 'active-link' : ''}
                     >
@@ -1420,9 +1585,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           )}
 
           {/* 4. Facturación */}
-          {(hasPermission('billing') || hasPermission('cartera') || hasPermission('cotizaciones') || hasPermission('documentos_soporte') || hasPermission('arqueo_caja')) && (
+          {(hasPermission('billing') || hasPermission('billing_reports') || hasPermission('cartera') || hasPermission('cotizaciones') || hasPermission('documentos_soporte') || hasPermission('arqueo_caja')) && (
             <div className="nav-item">
               <button 
+                data-tour="nav-facturacion"
                 className={`nav-item-btn ${['facturacion', 'facturacion2', 'cotizaciones', 'documentos_soporte', 'arqueo_caja', 'cartera'].includes(activeTab) ? 'active' : ''}`} 
                 onClick={() => toggleSubMenu('facturacion')}
               >
@@ -1433,9 +1599,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 </span>
               </button>
               <ul className={`sub-menu ${openSubMenus.facturacion ? 'open' : ''}`}>
-                {hasPermission('billing') && clientData?.enabledModules?.billing !== false && (
+                {(hasPermission('billing') || hasPermission('billing_reports')) && clientData?.enabledModules?.billing !== false && (
                   <li>
                     <button 
+                      data-tour="nav-facturacion-pos"
                       onClick={() => setActiveTab('facturacion')} 
                       className={activeTab === 'facturacion' ? 'active-link' : ''}
                     >
@@ -1456,6 +1623,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('cotizaciones') && (
                   <li>
                     <button 
+                      data-tour="nav-cotizaciones"
                       onClick={() => setActiveTab('cotizaciones')} 
                       className={activeTab === 'cotizaciones' ? 'active-link' : ''}
                     >
@@ -1466,6 +1634,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('documentos_soporte') && (
                   <li>
                     <button 
+                      data-tour="nav-doc-soporte"
                       onClick={() => setActiveTab('documentos_soporte')} 
                       className={activeTab === 'documentos_soporte' ? 'active-link' : ''}
                     >
@@ -1476,6 +1645,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('arqueo_caja') && (
                   <li>
                     <button 
+                      data-tour="nav-caja"
                       onClick={() => setActiveTab('arqueo_caja')} 
                       className={activeTab === 'arqueo_caja' ? 'active-link' : ''}
                     >
@@ -1486,6 +1656,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('cartera') && (
                   <li>
                     <button 
+                      data-tour="nav-cartera"
                       onClick={() => setActiveTab('cartera')} 
                       className={activeTab === 'cartera' ? 'active-link' : ''}
                     >
@@ -1501,6 +1672,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {(hasPermission('contabilidad') || hasPermission('registro_gastos') || hasPermission('settings')) && (
             <div className="nav-item">
               <button 
+                data-tour="nav-finanzas"
                 className={`nav-item-btn ${['contabilidad', 'registro_gastos', 'planeacion_empresarial'].includes(activeTab) ? 'active' : ''}`} 
                 onClick={() => toggleSubMenu('finanzas')}
               >
@@ -1518,6 +1690,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('contabilidad') && (
                   <li>
                     <button 
+                      data-tour="nav-contabilidad"
                       onClick={() => setActiveTab('contabilidad')} 
                       className={activeTab === 'contabilidad' ? 'active-link' : ''}
                     >
@@ -1528,6 +1701,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('registro_gastos') && (
                   <li>
                     <button 
+                      data-tour="nav-gastos"
                       onClick={() => setActiveTab('registro_gastos')} 
                       className={activeTab === 'registro_gastos' ? 'active-link font-bold text-[#D9381E]' : ''}
                     >
@@ -1535,24 +1709,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                     </button>
                   </li>
                 )}
-                <li>
-                  <button className="opacity-70 cursor-not-allowed">
-                    Nómina Electrónica <span className="text-[#D9381E] font-bold">⚡</span>
-                  </button>
-                </li>
-                <li>
-                  <button className="opacity-70 cursor-not-allowed">
-                    Exógena & Form 350
-                  </button>
-                </li>
-                <li>
-                  <button className="opacity-70 cursor-not-allowed">
-                    Conciliación Bancaria
-                  </button>
-                </li>
                 {hasPermission('settings') && (
                   <li>
                     <button 
+                      data-tour="nav-planeacion"
                       onClick={() => setActiveTab('planeacion_empresarial')} 
                       className={activeTab === 'planeacion_empresarial' ? 'active-link' : ''}
                     >
@@ -1581,6 +1741,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('crm') && clientData?.enabledModules?.crm !== false && (
                   <li>
                     <button 
+                      data-tour="nav-clientes"
                       onClick={() => setActiveTab('clientes')} 
                       className={activeTab === 'clientes' ? 'active-link' : ''}
                     >
@@ -1601,6 +1762,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('marketing') && clientData?.enabledModules?.marketing !== false && (
                   <li>
                     <button 
+                      data-tour="nav-marketing"
                       onClick={() => setActiveTab('marketing')} 
                       className={activeTab === 'marketing' ? 'active-link' : ''}
                     >
@@ -1642,6 +1804,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('appointments') && clientData?.enabledModules?.appointments !== false && (
                   <li>
                     <button 
+                      data-tour="nav-agenda"
                       onClick={() => setActiveTab('agenda')} 
                       className={activeTab === 'agenda' ? 'active-link' : ''}
                     >
@@ -1653,6 +1816,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('formulas') && isOpticaCategory(clientData?.category || category) && (
                   <li>
                     <button 
+                      data-tour="nav-formulas"
                       onClick={() => setActiveTab('formulas')} 
                       className={activeTab === 'formulas' ? 'active-link' : ''}
                     >
@@ -1668,6 +1832,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           {(hasPermission('employees') || hasPermission('trazabilidad') || hasPermission('system_status')) && (
             <div className="nav-item">
               <button 
+                data-tour="nav-personal"
                 className={`nav-item-btn ${['empleados', 'usuarios', 'trazabilidad', 'logs'].includes(activeTab) ? 'active' : ''}`} 
                 onClick={() => toggleSubMenu('personal')}
               >
@@ -1681,6 +1846,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('employees') && clientData?.enabledModules?.employees !== false && (
                   <li>
                     <button 
+                      data-tour="nav-empleados"
                       onClick={() => setActiveTab('empleados')} 
                       className={activeTab === 'empleados' ? 'active-link' : ''}
                     >
@@ -1691,6 +1857,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('employees') && (
                   <li>
                     <button 
+                      data-tour="nav-usuarios"
                       onClick={() => setActiveTab('usuarios')} 
                       className={activeTab === 'usuarios' ? 'active-link' : ''}
                     >
@@ -1701,6 +1868,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 {hasPermission('trazabilidad') && (
                   <li>
                     <button 
+                      data-tour="nav-trazabilidad"
                       onClick={() => setActiveTab('trazabilidad')} 
                       className={activeTab === 'trazabilidad' ? 'active-link' : ''}
                     >
@@ -1721,28 +1889,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </ul>
             </div>
           )}
-
-          {/* 9. Soporte Operativo IA In-App */}
-          <div className="nav-item">
-            <button
-              className={`nav-item-btn ${activeTab === 'soporte_ia' ? 'active' : ''}`}
-              onClick={() => setActiveTab('soporte_ia')}
-            >
-              <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-              </svg>
-              <span className="nav-text">
-                <span className="flex items-center gap-1.5">
-                  <span>Soporte IA</span>
-                  {supportPendingCount > 0 && (
-                    <span className="px-1.5 py-0.5 bg-[#D9381E] text-white text-[9px] font-mono font-bold">
-                      {supportPendingCount}
-                    </span>
-                  )}
-                </span>
-              </span>
-            </button>
-          </div>
 
         </div>
         
@@ -1808,7 +1954,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                   <span className="text-[10px] font-bold uppercase text-[#6B6862]">Estado Turno:</span>
                   <span className="font-mono font-bold text-[#D9381E] flex items-center gap-1">
                     <span className="material-symbols-outlined text-[14px]">schedule</span>
-                    {shiftStatus === 'working' ? `${shiftTimer}` : shiftStatus === 'lunch' ? 'En Almuerzo' : 'Fuera de Turno'}
+                    <ShiftClockLabel
+                      shiftStatus={shiftStatus}
+                      shiftStartTs={shiftStartTs}
+                      idleLabel={shiftStatus === 'lunch' ? 'En Almuerzo' : 'Fuera de Turno'}
+                    />
                   </span>
                 </div>
               </div>
@@ -1838,7 +1988,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </button>
             )}
 
-            {hasPermission('billing') && (
+            {(hasPermission('billing') || hasPermission('billing_reports')) && (
               <button 
                 type="button"
                 onClick={() => { setActiveTab('facturacion'); setIsMobileMenuOpen(false); }}
@@ -1893,6 +2043,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </button>
             )}
 
+            {!effectiveTutorialMode && (
+              <button
+                type="button"
+                onClick={() => { setIsMobileMenuOpen(false); openTutorialTab(); }}
+                className="w-full text-left p-3 rounded-none text-xs font-bold uppercase tracking-wider flex items-center gap-3 cursor-pointer text-[#161616] hover:bg-[#EAE6DF]"
+              >
+                <FrantBotMascot size={22} animateFloat={false} />
+                <span>Modo Guía · FrantBot</span>
+              </button>
+            )}
+
             {/* Botón Cerrar Sesión en Menú Móvil */}
             <div className="pt-4 mt-4 border-t border-[#E2DFD7]">
               <button
@@ -1913,7 +2074,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
       </div>
 
       {/* Main Content Area Wabi-Sabi (64px margin-left on Desktop for Admins, 0px for Operational Staff) */}
-      <div className={`content-area main-content-wrapper ${isOperationalStaff ? 'ml-0' : 'ml-[64px]'} flex-1 flex flex-col min-h-screen bg-[#F6F4EE] w-full max-w-full overflow-x-hidden min-w-0`}>
+      <div className={`content-area main-content-wrapper ${isOperationalStaff ? 'ml-0' : effectiveTutorialMode && tutorialSidebarPinned ? 'ml-[64px] tutorial-content-shifted' : 'ml-[64px]'} flex-1 flex flex-col min-h-screen bg-[#F6F4EE] w-full max-w-full overflow-x-hidden min-w-0`}>
         {/* Top Header Zen (Compacto 56px estilo Mockup) */}
         <header className="top-header-zen sticky top-0 z-40 bg-[#F6F4EE] border-b border-[#E2DFD7] px-4 md:px-8 h-14 flex items-center justify-between w-full max-w-full min-w-0">
           <div className="top-header-left-zen flex items-center gap-3 shrink-0">
@@ -1941,9 +2102,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 title="Haz clic para ingresar a tu jornada y gestionar tu turno de trabajo"
               >
                 <span className="material-symbols-outlined text-[#D9381E] text-[16px]">schedule</span>
-                <span>
-                  {shiftStatus === 'working' ? `${shiftTimer}` : shiftStatus === 'lunch' ? 'En Almuerzo' : 'Fuera de Turno'}
-                </span>
+                <ShiftClockLabel
+                  shiftStatus={shiftStatus}
+                  shiftStartTs={shiftStartTs}
+                  idleLabel={shiftStatus === 'lunch' ? 'En Almuerzo' : 'Fuera de Turno'}
+                />
               </div>
             )}
 
@@ -1955,7 +2118,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
             />
 
             {/* Store Switcher Dropdown (Módulo Multi-Sede sin emoji genérico, con icono vectorial del Mockup) */}
-            {branches.length > 0 && (
+            {!effectiveTutorialMode && branches.length > 0 && (
               <div className="relative flex items-center bg-white border border-[#E2DFD7] rounded-md px-3 py-1.5 gap-2 shadow-2xs">
                 <svg className="w-3.5 h-3.5 text-[#D9381E] shrink-0 pointer-events-none" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5" />
@@ -1983,8 +2146,108 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
               </div>
             )}
 
+            {/* Botón Lanzador Módulo Marketing Astryx en Pestaña Aparte */}
+            {(isSuperAdminUser || (hasPermission('marketing') && clientData?.enabledModules?.marketing !== false)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetUrl = `/marketing?clientId=${encodeURIComponent(clientId)}`;
+                  window.open(targetUrl, '_blank', 'noopener');
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0064E0] hover:bg-[#0054BE] text-white shadow-sm transition cursor-pointer text-xs font-bold border-0"
+                title="Abrir Studio de Marketing Astryx en pestaña independiente"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                </svg>
+                <span>Marketing</span>
+              </button>
+            )}
+
+            {!effectiveTutorialMode ? (
+              <>
+                <TopBarCopilot
+                  clientId={clientId}
+                  activeTab={activeTab}
+                  storeCategory={clientData?.category || category}
+                  pendingApprovalsCount={supportPendingCount}
+                  isAdminReviewer={
+                    isSuperAdminUser ||
+                    !isEmployeeSession ||
+                    ['admin', 'owner', 'tenant_admin', 'administrador'].includes(rawRole) ||
+                    rawRole.includes('admin') ||
+                    rawRole.includes('gerent') ||
+                    rawRole.includes('supervisor')
+                  }
+                  canBilling={hasPermission('billing')}
+                  canInventory={hasPermission('inventory')}
+                  canCustomers={hasPermission('crm')}
+                  canAccounting={hasPermission('contabilidad')}
+                  canCashShift={hasPermission('arqueo_caja')}
+                  canSettings={hasPermission('settings')}
+                  canExpenses={hasPermission('registro_gastos')}
+                  externalOpenRequest={copilotOpenRequest}
+                  onNavigateErp={(opts) => {
+                    if (opts.subMenu) {
+                      setOpenSubMenus((prev) => ({ ...prev, [opts.subMenu!]: true }));
+                    }
+                    if (opts.tab) {
+                      setActiveTab(opts.tab as any);
+                    }
+                    if (opts.storeSubTab) {
+                      setStoreSettingsSubTab(opts.storeSubTab as any);
+                    }
+                    if (opts.inventorySubTab) {
+                      setInventorySubTab(opts.inventorySubTab);
+                    }
+                  }}
+                  onOpenQuickInvoice={(prefill) => {
+                    try {
+                      sessionStorage.setItem(
+                        'frant_copilot_invoice_prefill',
+                        JSON.stringify(prefill || {})
+                      );
+                    } catch {
+                      // Ignorar si almacenamiento restringido
+                    }
+                    setOpenSubMenus((prev) => ({ ...prev, facturacion: true }));
+                    setActiveTab('facturacion');
+                    window.setTimeout(() => {
+                      window.dispatchEvent(
+                        new CustomEvent('frant:open-create-invoice-modal', { detail: prefill || {} })
+                      );
+                    }, 80);
+                  }}
+                  onOpenTutorialSandbox={(tid) => openTutorialTab(tid)}
+                  onRefreshPendingCount={refreshSupportPendingCount}
+                />
+              </>
+            ) : (
+              <button
+                type="button"
+                data-tour="top-bar-copilot"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF8F3] border border-[#D4CFC5] text-[#161616] text-xs font-bold cursor-pointer"
+                title="Aquí en producción vive Asistente IA: menú $0, guía paso a paso, IA y tickets"
+              >
+                <FrantBotMascot size={20} animateFloat={false} />
+                <span>Asistente IA</span>
+              </button>
+            )}
+
+            {showReturnToMobileBtn && !effectiveTutorialMode && (
+              <button
+                type="button"
+                onClick={() => setErpViewModeOverride('mobile')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#D9381E] hover:bg-[#B82E17] text-white shadow-sm transition cursor-pointer text-xs font-bold border-0"
+                title="Cambiar a la App Móvil exclusiva para celular"
+              >
+                <span className="material-symbols-outlined text-[15px]">smartphone</span>
+                <span>Vista Móvil</span>
+              </button>
+            )}
+
             {/* Botón Volver al Panel Admin / SuperAdmin (si aplica) */}
-            {isSuperAdminUser && (
+            {isSuperAdminUser && !effectiveTutorialMode && (
               <button 
                 onClick={onBack}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#161616] hover:bg-[#2C2A29] text-white shadow-sm transition cursor-pointer text-xs font-bold border-0"
@@ -2057,7 +2320,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         </header>
 
         {/* Banner de Advertencia de Autenticación en Dos Pasos (MFA / 2FA) */}
-        {(!clientData?.mfa_enabled && (!clientData?.mfa_methods || (Array.isArray(clientData.mfa_methods) && clientData.mfa_methods.length === 0))) && (
+        {!effectiveTutorialMode && (!clientData?.mfa_enabled && (!clientData?.mfa_methods || (Array.isArray(clientData.mfa_methods) && clientData.mfa_methods.length === 0))) && (
           <div style={{
             backgroundColor: '#FAF8F3',
             borderBottom: '1px solid #E2DFD7',
@@ -2121,11 +2384,44 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
           </div>
         )}
 
+        {/* Banner de Primer Ingreso para Abrir Tutorial Interactivo en Pestaña Aparte */}
+        {!effectiveTutorialMode && showFirstEntryTourBanner && (
+          <div className="bg-[#121417] text-[#F6F4EE] border-b border-[#2C2A29] px-4 md:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <FrantBotMascot size={32} mood="happy" animateFloat={false} />
+              <div className="text-xs min-w-0">
+                <strong className="text-[#FDE047] block">
+                  ¡Bienvenido a Frant ERP! Soy FrantBot — ¿hacemos el recorrido guiado por tu ERP real?
+                </strong>
+                <span className="text-[#D4CFC5]">
+                  Se abre en una pestaña aparte con tienda Tutorial aislada para practicar sin tocar tus facturas ni tu caja real.
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => dismissFirstEntryTourBanner(true)}
+                className="px-4 py-2 rounded-lg bg-[#D9381E] hover:bg-[#B82B14] text-white text-xs font-extrabold border-0 cursor-pointer transition"
+              >
+                Abrir Tutorial (pestaña aparte) →
+              </button>
+              <button
+                type="button"
+                onClick={() => dismissFirstEntryTourBanner(false)}
+                className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#D4CFC5] text-xs font-semibold border-0 cursor-pointer transition"
+              >
+                Omitir por ahora
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Content Container */}
         <main className="flex-grow p-8">
 
         {activeTab === 'resumen' && (
-          <div className="space-y-6 animate-fade-in">
+          <div data-tour="panel-agente-ia-actions" className="space-y-6 animate-fade-in">
             {/* Panel Ejecutivo Móvil para Administradores (Coincidencia 1:1 con Mockup) */}
             <div className="md:hidden space-y-4">
               <h2 className="font-serif text-2xl font-bold text-[#161616]">Panel Ejecutivo Admin</h2>
@@ -2259,31 +2555,31 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'planeacion_empresarial' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-planeacion-actions" className="animate-fade-in">
             <EnterprisePlanningModule clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'inventario_insumos' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-inventario-insumos-actions" className="animate-fade-in">
             <RawMaterialsInventory clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'restaurante_menu' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-restaurante-menu-actions" className="animate-fade-in">
             <RestaurantMenuBuilder clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'restaurante_mesas' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-restaurante-mesas-actions" className="animate-fade-in">
             <RestaurantWaiterPortal clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'restaurante_kds' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-restaurante-kds-actions" className="animate-fade-in">
             <RestaurantKdsDisplay clientId={clientId} />
           </div>
         )}
@@ -2307,6 +2603,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 </button>
                 <button 
                   type="button"
+                  data-tour="btn-inv-suppliers"
                   onClick={() => {
                     if (inventorySubTab === 'catalog') {
                       setInventorySubTab('suppliers');
@@ -2375,7 +2672,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === ('cockpit' as any) && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-cockpit-actions" className="animate-fade-in">
             <OrquestadorCockpit
               clientId={clientId}
               clientProfile={clientData}
@@ -2385,7 +2682,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'soporte_ia' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-soporte-ia-actions" className="animate-fade-in">
             <OrquestadorSoporteIA
               clientId={clientId}
               initialInvoiceNumber={supportAiContextInvoice}
@@ -2407,13 +2704,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === ('tienda_web' as any) && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-ecommerce-actions" className="animate-fade-in">
             <SaaSErpECommerceWizard clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'nueva_sede' && (
-          <div className="glass-card p-6 rounded-2xl border border-outline/10 space-y-6">
+          <div data-tour="panel-nueva-sede-actions" className="glass-card p-6 rounded-2xl border border-outline/10 space-y-6">
             <div className="flex items-center justify-between border-b border-outline/10 pb-4">
               <div>
                 <h2 className="text-xl font-bold text-on-surface flex items-center gap-2">
@@ -2750,7 +3047,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'cotizaciones' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-cotizaciones-actions" className="animate-fade-in">
             <SaaSErpQuotes clientId={clientId} />
           </div>
         )}
@@ -2768,7 +3065,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'contabilidad' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-contabilidad-actions" className="animate-fade-in">
             <SaaSErpAccounting clientId={clientId} onNavigateTab={(tab) => setActiveTab(tab as any)} />
           </div>
         )}
@@ -2780,49 +3077,49 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'cartera' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-cartera-actions" className="animate-fade-in">
             <SaaSErpCartera clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'domicilios' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-domicilios-actions" className="animate-fade-in">
             <SaaSErpDomicilios clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'formulas' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-formulas-actions" className="animate-fade-in">
             <SaaSErpFormulas clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'lab_jobs' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-lab-actions" className="animate-fade-in">
             <SaaSErpLabJobs clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'agenda' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-agenda-actions" className="animate-fade-in">
             <SaaSErpAppointments clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'empleados' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-empleados-actions" className="animate-fade-in">
             <SaaSErpEmployees clientId={clientId} category={clientData?.category || category} />
           </div>
         )}
 
         {activeTab === 'usuarios' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-usuarios-actions" className="animate-fade-in">
             <SaaSErpUsers clientId={clientId} />
           </div>
         )}
 
         {activeTab === 'clientes' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-clientes-actions" className="animate-fade-in">
             <SaaSErpCRM clientId={clientId} />
           </div>
         )}
@@ -2834,7 +3131,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'marketing' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-marketing-actions" className="animate-fade-in">
             <SaaSErpMarketing clientId={clientId} />
           </div>
         )}
@@ -2854,6 +3151,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
                 .then(json => {
                   if (json.success && json.data) {
                     setClientData(json.data);
+                    const nextCat = json.data.category === 'general' ? 'comercio' : (json.data.category || 'optica');
+                    setCategory(nextCat);
                   }
                 })
                 .catch(err => console.error("Error recargando logo/datos:", err));
@@ -2868,7 +3167,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         )}
 
         {activeTab === 'trazabilidad' && (
-          <div className="animate-fade-in">
+          <div data-tour="panel-trazabilidad-actions" className="animate-fade-in">
             <SaaSErpAuditLogs clientId={clientId} />
           </div>
         )}
@@ -2876,6 +3175,36 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ clientId: rawC
         {activeTab === 'logs' && (
           <div className="animate-fade-in">
             <SystemAlertsPanel clientId={clientId} />
+          </div>
+        )}
+
+        {activeTab === 'demo_space' && (
+          <div className="animate-fade-in max-w-2xl mx-auto my-12 bg-white border border-[#E2DFD7] p-8 text-center space-y-4 shadow-sm">
+            <div className="flex justify-center">
+              <FrantBotMascot size={64} mood="happy" />
+            </div>
+            <h2 className="font-serif text-2xl font-bold text-[#161616]">
+              Modo Guía · Academia Interactiva FrantBot
+            </h2>
+            <p className="text-sm text-[#6B6862]">
+              El recorrido práctico funciona en una pestaña independiente sobre la interfaz real del ERP y una tienda Tutorial aislada, para que practiques sin afectar tus datos reales.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => openTutorialTab()}
+                className="px-6 py-3 bg-[#D9381E] hover:bg-[#B82B14] text-white font-bold text-xs uppercase tracking-wider border-0 cursor-pointer"
+              >
+                Abrir Tutorial en Pestaña Aparte →
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('cockpit')}
+                className="px-5 py-3 bg-[#FAF8F3] hover:bg-[#EAE6DF] text-[#161616] font-bold text-xs uppercase tracking-wider border border-[#E2DFD7] cursor-pointer"
+              >
+                Volver al Mostrador 360°
+              </button>
+            </div>
           </div>
         )}
         </main>

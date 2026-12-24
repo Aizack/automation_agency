@@ -37,28 +37,38 @@
 
 ---
 
-### Objeción 3: *"Eso de WhatsApp con Meta es muy caro, cobran por todo"*
+### Objeción 3: *"Alegra cuesta $79.900 o $139.900, ¿por qué Frant cuesta más?"*
+
+* **Por qué lo dicen:** Ven el precio gancho de Alegra POS ($25.900–$139.900/mes) sin notar sus topes de ingresos mensuales ni lo que cuesta armar el resto de herramientas.
+* **El Error Común:** Justificar los módulos contables en lugar de atacar los límites de Alegra y el valor de la IA + Multi-Sede.
+* **Respuesta Frant (60s):**
+  > *"Es verdad que Alegra tiene un plan POS Pro en $139.900, pero fíjate en cuatro cosas: primero, Alegra te castiga por topes de ventas mensuales ($10M, $40M o $180M al mes); segundo, te limita a 1–3 usuarios y **no tiene app para que tus empleados marquen turno, pidan permisos/adelantos, reciban tareas o despachen rutas de reparto**; tercero, te cobra Contabilidad ($163.900–$250.900) y Nómina ($29.900+) aparte; y cuarto, **Alegra no atiende un solo WhatsApp por ti**.  
+  > Frant Esencial vale $149.000 —apenas $9.100 más que Alegra POS Pro—, **no tiene tope de ventas**, incluye 3 usuarios ERP + Contador + App para 5 colaboradores + Reparto base, y desde el día uno trae un asistente IA 24/7 que atiende clientes, manda links de pago Bold y **te responde por WhatsApp cuánto vendiste hoy o cómo va la caja sin abrir el sistema**. Y en Crecimiento ($299.000, o $239.000 en Fundadores) tienes **usuarios y App de Empleados ILIMITADOS**, 2 sedes con stock cruzado, Reparto Pro por cercanía y tu vertical completa —algo que en Alegra + un CRM de WhatsApp con IA pasa de $600.000 al mes."*
+
+---
+
+### Objeción 4: *"Eso de WhatsApp con Meta es muy caro, cobran por todo"*
 
 * **Por qué lo dicen:** Confunden el envío masivo indiscriminado (spam) con la atención transaccional.
 * **El Error Común:** Decir que WhatsApp es 100% gratis.
 * **Respuesta Frant (60s):**
-  > *"Vamos a los números reales oficiales de Meta: **todos los mensajes que tus clientes te envíen a ti para consultar o pedir servicio son 100% gratuitos.**  
-  > Meta solo cobra una tarifa mínima cuando tú disparas campañas promocionales salientes, y cuesta alrededor de $50 pesos colombianos por mensaje entregado.  
-  > Haz esta cuenta: si le envías un recordatorio automático a un cliente que te debe $300.000 pesos de cartera o le confirmas una cita de optometría de $250.000, la plantilla de utilidad te cuesta menos de $4 pesos. **Inviertes $4 pesos y aseguras un recaudo de $300.000.** Es el canal más rentable que existe en el comercio moderno."*
+  > *"Vamos a los números reales oficiales de Meta: **todos los mensajes que tus clientes te envíen a ti para consultar o pedir servicio dentro de las 24 horas son 100% gratuitos.**  
+  > Meta solo cobra una tarifa mínima cuando tú disparas campañas promocionales salientes, y cuesta alrededor de $44 a $50 pesos colombianos por mensaje entregado.  
+  > Haz esta cuenta: si le envías un recordatorio automático de cartera por $300.000 pesos o confirmas una cita de optometría de $250.000, la plantilla de utilidad te cuesta alrededor de $3 a $4 pesos. **Inviertes $4 pesos y aseguras un recaudo de $300.000.** Es el canal más rentable que existe en el comercio moderno."*
 
 ---
 
-### Objeción 4: *"No tengo tiempo para capacitar a mi personal ni configurar otro programa"*
+### Objeción 5: *"No tengo tiempo para capacitar a mi personal ni configurar otro programa"*
 
 * **Por qué lo dicen:** Están abrumados por la operación diaria y temen implementaciones de 3 meses.
 * **Respuesta Frant (60s):**
-  > *"Precisamente por eso no te vendemos un software vacío para que te arregles solo. Con nuestro **Onboarding de Guante Blanco**, nuestro equipo técnico se encarga de subir tu inventario, conectar tu número oficial con Meta y dejar entrenado al asistente con tus preguntas frecuentes en 72 horas.  
-  > Tu personal no tiene que aprender nada complicado: la IA atiende sola y ellos simplemente ven los pedidos entrar en el POS como si fuera una factura normal de caja."*
+  > *"Precisamente por eso no te vendemos un software vacío para que te arregles solo. Con nuestro **Onboarding de Guante Blanco**, nuestro equipo técnico se encarga de subir tu inventario, conectar tu número oficial con Meta, configurar tus llaves Bold y dejar entrenado al asistente con tus preguntas frecuentes en 72 horas.  
+  > Además, tú mismo controlas lo clave desde tu WhatsApp: desde el Plan Esencial le escribes al asistente y te dice cuántas ventas hiciste hoy o cómo cerró la caja sin necesidad de entrar al ERP."*
 
 ---
 
-## 3. Disparadores de Cierre para el Programa Fundadores (20 Cupos)
+## 3. Disparadores de Cierre para el Programa Fundadores (15–20 Cupos)
 
-1. **Urgencia Real:** *"Solo abrimos 20 cupos fundadores por ciudad para garantizar que nuestro equipo haga el setup personalmente sin cobrarte los $750.000 de instalación."*
+1. **Urgencia Real:** *"Solo abrimos 20 cupos fundadores por ciudad para garantizar que nuestro equipo haga el setup personalmente sin cobrarte los $550.000 de instalación."*
 2. **Garantía Incondicional de Operatividad:** *"Si en los primeros 30 días Frant no ha atendido al menos 100 conversaciones y agilizado tu facturación, te devolvemos el 100% de tu dinero."*
-3. **Anclaje de Valor Laboral:** *"Contratar a una persona en Colombia te cuesta $2.765.500 al mes por 8 horas diarias de lunes a sábado. Frant te cuesta $299.000 al mes (Plan Fundadores), opera 24 horas los 7 días de la semana y nunca llega tarde."*
+3. **Anclaje de Valor Laboral y Alegra:** *"Contratar a una persona en Colombia te cuesta $2.765.500 al mes por 8 horas diarias de lunes a sábado. Alegra Contabilidad Pro sola cuesta $250.900 al mes sin IA ni Multi-Sede. Frant Crecimiento Fundadores te cuesta **$239.000 al mes** (congelado 12 meses), opera 24/7, incluye hasta 2 sedes con stock cruzado y nunca llega tarde."*

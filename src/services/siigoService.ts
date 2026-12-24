@@ -99,7 +99,7 @@ export async function emitSiigoInvoice(
     issueDate: string;
     dueDate?: string;
     customer: { name: string; document: string; email?: string; phone?: string; docType?: string };
-    items: Array<{ name: string; price: number; quantity: number; sku?: string }>;
+    items: Array<{ name: string; price: number; quantity: number; sku?: string; taxRate?: number }>;
     totalAmount: number;
     paymentMethod?: string;
   }
@@ -133,12 +133,18 @@ export async function emitSiigoInvoice(
     const firstName = nameParts[0] || 'Consumidor';
     const lastName = nameParts.slice(1).join(' ') || 'Final';
 
+    const resolveSiigoTaxes = (rateRaw?: number) => {
+      const rate = Number(rateRaw ?? 0);
+      if (rate <= 0) return [];
+      return [{ id: 1270 }];
+    };
+
     const formattedItems = invoiceData.items.map((it, idx) => ({
       code: it.sku || `ITEM-${idx + 1}`,
       description: it.name || 'Artículo ERP',
       quantity: it.quantity || 1,
       price: it.price,
-      taxes: [{ id: 1270 }], // Código estándar IVA 19% en Siigo
+      taxes: resolveSiigoTaxes(it.taxRate),
     }));
 
     const siigoPayload: any = {
@@ -166,7 +172,7 @@ export async function emitSiigoInvoice(
           description: 'Venta General ERP',
           quantity: 1,
           price: invoiceData.totalAmount,
-          taxes: [{ id: 1270 }],
+          taxes: [],
         }
       ],
       payments: [

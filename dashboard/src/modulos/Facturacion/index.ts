@@ -2,6 +2,7 @@ export * from './types/invoice.types';
 export * from './functions/invoiceCalculators';
 export * from './functions/invoiceApi';
 export * from './modals/CreateInvoiceModal';
+export * from './modals/HighDiscountConfirmModal';
 export * from './modals/InvoiceDetailModal';
 export * from './modals/AnnulInvoiceModal';
 export * from './modals/QuickCustomerModal';

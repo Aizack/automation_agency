@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import * as XLSX from 'xlsx';
 import { google } from 'googleapis';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
@@ -17,6 +18,9 @@ import {
   registerActiveSession,
 } from './shared';
 import { encryptToken, decryptToken, signOAuthState, verifyOAuthState } from '../services/cryptoService';
+import { recordPurchaseOrderAccountingEntry } from '../services/accountingAutomationService';
+import { requirePlanFeature } from '../middlewares/planFeatureMiddleware';
+import { syncProductVariantsPreservingIds } from '../services/productVariantSyncService';
 import { GEMINI_LITE_PRIMARY, GEMINI_LITE_MODELS, buildGeminiConfig } from '../config/geminiModels';
 import { runFactusDianTestSet, emitFactusInvoice } from '../services/factusService';
 import {
@@ -102,7 +106,10 @@ app.get('/api/clients/:clientId/products', authenticateToken as any, authorizeCl
   try {
     const targetClientId = resolveProductClientId(req.params.clientId);
     const result = await pool.query(
-      `SELECT id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, has_variants, image_url, product_type, created_at 
+      `SELECT id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, has_variants, image_url, product_type,
+              COALESCE(tax_type, 'IVA') as tax_type, COALESCE(tax_rate, 0) as tax_rate, COALESCE(tax_included, true) as tax_included,
+              COALESCE(income_puc_code, '413501') as income_puc_code, COALESCE(inventory_puc_code, '143501') as inventory_puc_code, COALESCE(cogs_puc_code, '613501') as cogs_puc_code,
+              created_at 
        FROM products 
        WHERE client_id = $1 
        ORDER BY created_at DESC`,
@@ -149,7 +156,9 @@ app.get('/api/clients/:clientId/products/sku/:sku', authenticateToken as any, au
     // 1. Buscar primero en variantes específicas de producto
     const varResult = await pool.query(
       `SELECT pv.id as variant_id, pv.variant_name, pv.sku as variant_sku, pv.stock as variant_stock, pv.image_url as variant_image_url,
-              p.id, p.name, p.sku, p.description, p.price, p.stock, p.cost_price, p.min_stock, p.supplier_name, p.supplier_phone, p.brand, p.material, p.style, p.color, p.promo_discount, p.attributes, p.has_variants, p.product_type 
+              p.id, p.name, p.sku, p.description, p.price, p.stock, p.cost_price, p.min_stock, p.supplier_name, p.supplier_phone, p.brand, p.material, p.style, p.color, p.promo_discount, p.attributes, p.has_variants, p.product_type,
+              COALESCE(p.tax_type, 'IVA') as tax_type, COALESCE(p.tax_rate, 0) as tax_rate, COALESCE(p.tax_included, true) as tax_included,
+              COALESCE(p.income_puc_code, '413501') as income_puc_code, COALESCE(p.inventory_puc_code, '143501') as inventory_puc_code, COALESCE(p.cogs_puc_code, '613501') as cogs_puc_code
        FROM product_variants pv
        JOIN products p ON pv.product_id = p.id
        WHERE pv.client_id = $1 AND (
@@ -176,7 +185,9 @@ app.get('/api/clients/:clientId/products/sku/:sku', authenticateToken as any, au
 
     // 2. Buscar en producto base
     const result = await pool.query(
-      `SELECT id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, attributes, has_variants, image_url, product_type 
+      `SELECT id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, attributes, has_variants, image_url, product_type,
+              COALESCE(tax_type, 'IVA') as tax_type, COALESCE(tax_rate, 0) as tax_rate, COALESCE(tax_included, true) as tax_included,
+              COALESCE(income_puc_code, '413501') as income_puc_code, COALESCE(inventory_puc_code, '143501') as inventory_puc_code, COALESCE(cogs_puc_code, '613501') as cogs_puc_code
        FROM products 
        WHERE client_id = $1 AND (
          LOWER(sku) = LOWER($2) 
@@ -267,7 +278,8 @@ app.post('/api/clients/:clientId/products', authenticateToken as any, authorizeC
     const { 
       name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, 
       brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, 
-      image_url, product_type, has_variants, variants 
+      image_url, product_type, has_variants, variants,
+      tax_type, tax_rate, tax_included, income_puc_code, inventory_puc_code, cogs_puc_code
     } = req.body;
 
     const resolvedType = product_type === 'service' ? 'service' : 'product';
@@ -287,17 +299,26 @@ app.post('/api/clients/:clientId/products', authenticateToken as any, authorizeC
       finalProductSku = seqRes.rows[0].next_sku;
     }
 
+    const parsedTaxRate = tax_rate !== undefined && tax_rate !== null && tax_rate !== '' ? parseFloat(tax_rate) : 0;
+    const resolvedTaxType = tax_type || (parsedTaxRate > 0 ? 'IVA' : 'EXENTO');
+    const resolvedTaxIncluded = tax_included === undefined ? true : Boolean(tax_included);
+    const resolvedIncomePuc = income_puc_code || (resolvedType === 'service' ? '413502' : '413501');
+    const resolvedInvPuc = inventory_puc_code || '143501';
+    const resolvedCogsPuc = cogs_puc_code || '613501';
+
     const result = await pool.query(
       `INSERT INTO products (
-         client_id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, image_url, product_type, has_variants
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) 
-       RETURNING id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, image_url, product_type, has_variants, created_at`,
+         client_id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, image_url, product_type, has_variants,
+         tax_type, tax_rate, tax_included, income_puc_code, inventory_puc_code, cogs_puc_code
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27) 
+       RETURNING id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, image_url, product_type, has_variants, tax_type, tax_rate, tax_included, income_puc_code, inventory_puc_code, cogs_puc_code, created_at`,
       [
         targetClientId, name, finalProductSku || null, description || null, price, finalStock, 
         cost_price || 0.00, min_stock || 1, supplier_name || null, supplier_phone || null,
         brand || null, material || null, style || null, color || null, promo_discount || 0.00,
         category_id || null, attributes ? (typeof attributes === 'string' ? attributes : JSON.stringify(attributes)) : '{}',
-        modsJson, image_url || null, resolvedType, hasVarBool
+        modsJson, image_url || null, resolvedType, hasVarBool,
+        resolvedTaxType, isNaN(parsedTaxRate) ? 0 : parsedTaxRate, resolvedTaxIncluded, resolvedIncomePuc, resolvedInvPuc, resolvedCogsPuc
       ]
     );
 
@@ -361,7 +382,8 @@ app.put('/api/clients/:clientId/products/:productId', authenticateToken as any, 
     const { 
       name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, 
       brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, 
-      image_url, product_type, has_variants, variants 
+      image_url, product_type, has_variants, variants,
+      tax_type, tax_rate, tax_included, income_puc_code, inventory_puc_code, cogs_puc_code
     } = req.body;
 
     const resolvedType = product_type === 'service' ? 'service' : 'product';
@@ -399,22 +421,38 @@ app.put('/api/clients/:clientId/products/:productId', authenticateToken as any, 
       }
     }
 
+    const parsedTaxRate = tax_rate !== undefined && tax_rate !== null && tax_rate !== '' ? parseFloat(tax_rate) : undefined;
+    const resolvedTaxType = tax_type || undefined;
+    const resolvedTaxIncluded = tax_included === undefined ? undefined : Boolean(tax_included);
+
     const result = await pool.query(
       `UPDATE products 
        SET name = $1, sku = $2, description = $3, price = $4, stock = $5, 
            cost_price = $6, min_stock = $7, supplier_name = $8, supplier_phone = $9,
            brand = $10, material = $11, style = $12, color = $13, promo_discount = $14,
            category_id = $15, attributes = $16, available_modifiers = $17, image_url = $18, product_type = $19,
-           has_variants = $20
+           has_variants = $20,
+           tax_type = COALESCE($23, tax_type),
+           tax_rate = COALESCE($24, tax_rate),
+           tax_included = COALESCE($25, tax_included),
+           income_puc_code = COALESCE($26, income_puc_code),
+           inventory_puc_code = COALESCE($27, inventory_puc_code),
+           cogs_puc_code = COALESCE($28, cogs_puc_code)
        WHERE client_id = $21 AND id = $22 
-       RETURNING id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, image_url, product_type, has_variants, created_at`,
+       RETURNING id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, brand, material, style, color, promo_discount, category_id, attributes, available_modifiers, image_url, product_type, has_variants, tax_type, tax_rate, tax_included, income_puc_code, inventory_puc_code, cogs_puc_code, created_at`,
       [
-        name, finalProductSku || null, description || null, price, finalStock, 
+        name, finalProductSku || null, description || null, price, effectiveStock, 
         cost_price || 0.00, min_stock || 1, supplier_name || null, supplier_phone || null, 
         brand || null, material || null, style || null, color || null, promo_discount || 0.00,
         category_id || null, attributes ? (typeof attributes === 'string' ? attributes : JSON.stringify(attributes)) : '{}',
         modsJson, image_url || null, resolvedType, hasVarBool,
-        targetClientId, productId
+        targetClientId, productId,
+        resolvedTaxType || null,
+        parsedTaxRate !== undefined && !isNaN(parsedTaxRate) ? parsedTaxRate : null,
+        resolvedTaxIncluded !== undefined ? resolvedTaxIncluded : null,
+        income_puc_code || null,
+        inventory_puc_code || null,
+        cogs_puc_code || null
       ]
     );
 
@@ -422,30 +460,27 @@ app.put('/api/clients/:clientId/products/:productId', authenticateToken as any, 
       return res.status(404).json({ success: false, error: 'Producto no encontrado.' });
     }
 
-    // Actualizar variantes con SKU numérico consecutivo
+    // Actualizar variantes preservando UUIDs existentes (evita 500 FK en facturas abiertas)
     if (hasVarBool && Array.isArray(variants)) {
-      await pool.query(`DELETE FROM product_variants WHERE product_id = $1 AND client_id = $2`, [productId, targetClientId]);
-      let firstVariantSku: string | null = null;
-      for (let i = 0; i < variants.length; i++) {
-        const v = variants[i];
-        let vSku = isValidNumericSku(v.sku) ? v.sku.trim() : '';
-        if (!vSku) {
-          const seqRes = await pool.query(`SELECT nextval('product_sku_seq')::TEXT as next_sku`);
-          vSku = seqRes.rows[0].next_sku;
-        }
-        if (i === 0) firstVariantSku = vSku;
-
-        await pool.query(
-          `INSERT INTO product_variants (product_id, client_id, variant_name, color_hex, sku, stock, min_stock, image_url, formula)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [productId, targetClientId, v.variant_name || 'Variante', v.color_hex || null, vSku, parseInt(v.stock) || 0, parseInt(v.min_stock) || 1, v.image_url || null, v.formula ? v.formula.trim() : null]
-        );
-      }
-      if (firstVariantSku && (!finalProductSku || finalProductSku === '')) {
-        await pool.query(`UPDATE products SET sku = $1 WHERE id = $2`, [firstVariantSku, productId]);
-      }
+      await syncProductVariantsPreservingIds({
+        db: pool,
+        productId: String(productId),
+        clientId: targetClientId,
+        hasVariants: true,
+        variants,
+        currentProductSku: finalProductSku,
+        isValidNumericSku,
+      });
     } else if (!hasVarBool) {
-      await pool.query(`DELETE FROM product_variants WHERE product_id = $1 AND client_id = $2`, [productId, targetClientId]);
+      await syncProductVariantsPreservingIds({
+        db: pool,
+        productId: String(productId),
+        clientId: targetClientId,
+        hasVariants: false,
+        variants: [],
+        currentProductSku: finalProductSku,
+        isValidNumericSku,
+      });
     }
     const updatedProd = result.rows[0];
     if (updatedProd.stock > updatedProd.min_stock) {
@@ -492,108 +527,133 @@ app.put('/api/clients/:clientId/products/:productId', authenticateToken as any, 
   }
 });
 
-// Carga masiva de inventario por CSV
+// Carga masiva de inventario por Excel (.xlsx / .xls) o CSV
 const diskUpload = multer({ dest: 'uploads/' });
 app.post('/api/clients/:clientId/products/import', authenticateToken as any, authorizeClientAccess as any, diskUpload.single('file'), async (req: Request, res: Response) => {
   try {
     const { clientId } = req.params;
     if (!req.file) {
-      return res.status(400).json({ success: false, error: 'Debe cargar un archivo CSV para importar.' });
+      return res.status(400).json({ success: false, error: 'Debe cargar un archivo Excel (.xlsx) o CSV para importar.' });
     }
 
     const filePath = req.file.path;
-    const fileContent = fs.readFileSync(filePath, 'utf-8');
+    const origName = (req.file.originalname || '').toLowerCase();
+    const isExcel = origName.endsWith('.xlsx') || origName.endsWith('.xls');
 
-    // Eliminar archivo temporal
+    let parsedRows: Array<Record<string, any>> = [];
     try {
-      await fs.promises.unlink(filePath);
-    } catch (e) {
-      console.error("[Multer cleanup] Error unlinking temp file:", e);
+      if (isExcel) {
+        const workbook = XLSX.readFile(filePath);
+        const firstSheet = workbook.SheetNames[0];
+        if (!firstSheet) {
+          return res.status(400).json({ success: false, error: 'El libro Excel no contiene hojas.' });
+        }
+        const rawObjects = XLSX.utils.sheet_to_json<Record<string, any>>(workbook.Sheets[firstSheet], { defval: '' });
+        parsedRows = rawObjects.map((row) => {
+          const norm: Record<string, any> = {};
+          for (const [k, v] of Object.entries(row)) {
+            norm[String(k).trim().toLowerCase()] = v;
+          }
+          return norm;
+        });
+      } else {
+        const fileContent = fs.readFileSync(filePath, 'utf-8');
+        const lines = fileContent.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        if (lines.length <= 1) {
+          return res.status(400).json({ success: false, error: 'El archivo está vacío o no contiene filas.' });
+        }
+        const headers = lines[0].split(/[;,]/).map(h => h.trim().replace(/^["']|["']$/g, '').toLowerCase());
+        for (let i = 1; i < lines.length; i++) {
+          const cells = lines[i].split(/[;,]/).map(c => c.trim().replace(/^["']|["']$/g, ''));
+          if (cells.length === 0) continue;
+          const obj: Record<string, any> = {};
+          headers.forEach((h, idx) => { obj[h] = cells[idx] ?? ''; });
+          parsedRows.push(obj);
+        }
+      }
+    } finally {
+      try {
+        await fs.promises.unlink(filePath);
+      } catch (e) {
+        console.error("[Multer cleanup] Error unlinking temp file:", e);
+      }
     }
 
-    // Dividir líneas
-    const lines = fileContent.split(/\r?\n/);
-    if (lines.length <= 1) {
-      return res.status(400).json({ success: false, error: 'El archivo está vacío o no contiene filas.' });
+    if (parsedRows.length === 0) {
+      return res.status(400).json({ success: false, error: 'El archivo no contiene filas válidas para importar.' });
     }
 
-    // Detectar encabezados
-    const headers = lines[0].split(/[;,]/).map(h => h.trim().replace(/^["']|["']$/g, '').toLowerCase());
-    
-    // Mapear posiciones
-    const idxName = headers.indexOf('nombre');
-    const idxSku = headers.indexOf('sku');
-    const idxDesc = headers.indexOf('descripcion') !== -1 ? headers.indexOf('descripcion') : headers.indexOf('descripción');
-    const idxPrice = headers.indexOf('precio') !== -1 ? headers.indexOf('precio') : headers.indexOf('price');
-    const idxStock = headers.indexOf('stock');
-    const idxCost = headers.indexOf('costo') !== -1 ? headers.indexOf('costo') : headers.indexOf('cost_price');
-    const idxMinStock = headers.indexOf('stock_minimo') !== -1 ? headers.indexOf('stock_minimo') : headers.indexOf('min_stock');
-    const idxSupName = headers.indexOf('proveedor') !== -1 ? headers.indexOf('proveedor') : headers.indexOf('supplier_name');
-    const idxSupPhone = headers.indexOf('telefono_proveedor') !== -1 ? headers.indexOf('telefono_proveedor') : headers.indexOf('supplier_phone');
+    const pickCol = (row: Record<string, any>, aliases: string[]): any => {
+      for (const a of aliases) {
+        if (row[a] !== undefined && row[a] !== null && String(row[a]).trim() !== '') return row[a];
+      }
+      return null;
+    };
 
-    if (idxName === -1 || idxPrice === -1 || idxStock === -1) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'El archivo CSV debe contener al menos las columnas "nombre", "precio" y "stock".' 
+    const sampleKeys = Object.keys(parsedRows[0] || {});
+    const hasName = sampleKeys.some((k) => ['nombre', 'name', 'producto'].includes(k));
+    const hasPrice = sampleKeys.some((k) => ['precio', 'price', 'precio_venta'].includes(k));
+    if (!hasName || !hasPrice) {
+      return res.status(400).json({
+        success: false,
+        error: 'El archivo debe contener al menos las columnas "nombre" y "precio" (y opcional "stock", "sku", "costo", "iva").'
       });
     }
 
     let importedCount = 0;
     let errorCount = 0;
 
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
-
-      const cells = line.split(/[;,]/).map(c => c.trim().replace(/^["']|["']$/g, ''));
-      if (cells.length < headers.length) continue;
-
+    for (let i = 0; i < parsedRows.length; i++) {
+      const row = parsedRows[i];
       try {
-        const name = cells[idxName];
-        const sku = idxSku !== -1 ? cells[idxSku] : null;
-        const description = idxDesc !== -1 ? cells[idxDesc] : null;
-        const price = parseFloat(cells[idxPrice] || '0');
-        const stock = parseInt(cells[idxStock] || '0');
-        const costPrice = idxCost !== -1 ? parseFloat(cells[idxCost] || '0') : 0.00;
-        const minStock = idxMinStock !== -1 ? parseInt(cells[idxMinStock] || '5') : 5;
-        const supplierName = idxSupName !== -1 ? cells[idxSupName] : null;
-        const supplierPhone = idxSupPhone !== -1 ? cells[idxSupPhone] : null;
-
+        const rawName = pickCol(row, ['nombre', 'name', 'producto']);
+        const name = rawName ? String(rawName).trim() : '';
         if (!name) {
           errorCount++;
           continue;
         }
+        const rawSku = pickCol(row, ['sku', 'codigo', 'código']);
+        const sku = rawSku ? String(rawSku).trim() : null;
+        const description = pickCol(row, ['descripcion', 'descripción', 'description']);
+        const price = parseFloat(String(pickCol(row, ['precio', 'price', 'precio_venta']) || '0').replace(/[^0-9.-]/g, '')) || 0;
+        const stock = parseInt(String(pickCol(row, ['stock', 'cantidad', 'inventario']) || '0'), 10) || 0;
+        const costPrice = parseFloat(String(pickCol(row, ['costo', 'cost_price', 'costo_compra']) || '0').replace(/[^0-9.-]/g, '')) || 0;
+        const minStock = parseInt(String(pickCol(row, ['stock_minimo', 'min_stock']) || '5'), 10) || 5;
+        const supplierName = pickCol(row, ['proveedor', 'supplier_name']);
+        const supplierPhone = pickCol(row, ['telefono_proveedor', 'supplier_phone']);
+        const rawTaxRate = pickCol(row, ['iva', 'tax_rate', 'tarifa_impuesto']);
+        const parsedTaxRate = rawTaxRate !== null ? parseFloat(String(rawTaxRate).replace('%', '')) : 0;
+        const taxRate = isNaN(parsedTaxRate) ? 0 : parsedTaxRate;
+        const taxType = String(pickCol(row, ['tipo_impuesto', 'tax_type']) || (taxRate > 0 ? 'IVA' : 'EXENTO')).toUpperCase();
 
-        // Insertar o actualizar si el SKU ya existe
         if (sku) {
           const checkRes = await pool.query(
             `SELECT id FROM products WHERE client_id = $1 AND sku = $2 LIMIT 1`,
             [clientId, sku]
           );
           if (checkRes.rows.length > 0) {
-            // Actualizar sumando stock
             await pool.query(
               `UPDATE products 
                SET name = $1, description = $2, price = $3, stock = stock + $4, 
-                   cost_price = $5, min_stock = $6, supplier_name = $7, supplier_phone = $8
-               WHERE client_id = $9 AND sku = $10`,
-              [name, description, price, stock, costPrice, minStock, supplierName, supplierPhone, clientId, sku]
+                   cost_price = $5, min_stock = $6, supplier_name = $7, supplier_phone = $8,
+                   tax_type = COALESCE($9, tax_type), tax_rate = COALESCE($10, tax_rate)
+               WHERE client_id = $11 AND sku = $12`,
+              [name, description ? String(description) : null, price, stock, costPrice, minStock, supplierName ? String(supplierName) : null, supplierPhone ? String(supplierPhone) : null, taxType, taxRate, clientId, sku]
             );
             importedCount++;
             continue;
           }
         }
 
-        // Insertar nuevo
         await pool.query(
           `INSERT INTO products (
-             client_id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          [clientId, name, sku, description, price, stock, costPrice, minStock, supplierName, supplierPhone]
+             client_id, name, sku, description, price, stock, cost_price, min_stock, supplier_name, supplier_phone, tax_type, tax_rate, tax_included
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true)`,
+          [clientId, name, sku, description ? String(description) : null, price, stock, costPrice, minStock, supplierName ? String(supplierName) : null, supplierPhone ? String(supplierPhone) : null, taxType, taxRate]
         );
         importedCount++;
       } catch (err) {
-        console.error(`Error importando línea CSV ${i}:`, err);
+        console.error(`Error importando fila inventario ${i + 1}:`, err);
         errorCount++;
       }
     }
@@ -726,6 +786,10 @@ app.get('/api/clients/:clientId/suppliers', authenticateToken as any, authorizeC
     const { clientId } = req.params;
     const result = await pool.query(
       `SELECT s.id, s.name, s.phone, s.email, s.address, s.contact_name, s.is_laboratory, s.created_at,
+              COALESCE(s.document_type, 'NIT') as document_type, s.document_number, s.dv,
+              COALESCE(s.tax_regime, 'Responsable de IVA') as tax_regime,
+              COALESCE(s.municipality_code, '11001') as municipality_code,
+              COALESCE(s.default_puc_code, '220505') as default_puc_code,
               COALESCE(
                 json_agg(
                   json_build_object('id', pc.id, 'name', pc.name)
@@ -746,21 +810,24 @@ app.get('/api/clients/:clientId/suppliers', authenticateToken as any, authorizeC
   }
 });
 
-app.post('/api/clients/:clientId/suppliers', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.post('/api/clients/:clientId/suppliers', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Proveedores & Compras (Plan Escala)'), async (req: Request, res: Response) => {
   const dbClient = await pool.connect();
   try {
     await dbClient.query('BEGIN');
     const { clientId } = req.params;
-    const { name, phone, email, address, contact_name, is_laboratory, category_ids } = req.body;
+    const { name, phone, email, address, contact_name, is_laboratory, category_ids, document_type, document_number, dv, tax_regime, municipality_code, default_puc_code } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, error: 'El nombre del proveedor es requerido.' });
     }
 
     const supplierResult = await dbClient.query(
-      `INSERT INTO suppliers (client_id, name, phone, email, address, contact_name, is_laboratory)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, name, phone, email, address, contact_name, is_laboratory, created_at`,
-      [clientId, name.trim(), phone || null, email || null, address || null, contact_name || null, is_laboratory === true]
+      `INSERT INTO suppliers (client_id, name, phone, email, address, contact_name, is_laboratory, document_type, document_number, dv, tax_regime, municipality_code, default_puc_code)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       RETURNING id, name, phone, email, address, contact_name, is_laboratory, document_type, document_number, dv, tax_regime, municipality_code, default_puc_code, created_at`,
+      [
+        clientId, name.trim(), phone || null, email || null, address || null, contact_name || null, is_laboratory === true,
+        document_type || 'NIT', document_number || null, dv || null, tax_regime || 'Responsable de IVA', municipality_code || '11001', default_puc_code || '220505'
+      ]
     );
     const newSupplier = supplierResult.rows[0];
 
@@ -783,22 +850,31 @@ app.post('/api/clients/:clientId/suppliers', authenticateToken as any, authorize
   }
 });
 
-app.put('/api/clients/:clientId/suppliers/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.put('/api/clients/:clientId/suppliers/:id', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Proveedores & Compras (Plan Escala)'), async (req: Request, res: Response) => {
   const dbClient = await pool.connect();
   try {
     await dbClient.query('BEGIN');
     const { clientId, id } = req.params;
-    const { name, phone, email, address, contact_name, is_laboratory, category_ids } = req.body;
+    const { name, phone, email, address, contact_name, is_laboratory, category_ids, document_type, document_number, dv, tax_regime, municipality_code, default_puc_code } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, error: 'El nombre del proveedor es requerido.' });
     }
 
     const supplierResult = await dbClient.query(
       `UPDATE suppliers 
-       SET name = $1, phone = $2, email = $3, address = $4, contact_name = $5, is_laboratory = $6
+       SET name = $1, phone = $2, email = $3, address = $4, contact_name = $5, is_laboratory = $6,
+           document_type = COALESCE($9, document_type),
+           document_number = $10,
+           dv = $11,
+           tax_regime = COALESCE($12, tax_regime),
+           municipality_code = COALESCE($13, municipality_code),
+           default_puc_code = COALESCE($14, default_puc_code)
        WHERE client_id = $7 AND id = $8
-       RETURNING id, name, phone, email, address, contact_name, is_laboratory, created_at`,
-      [name.trim(), phone || null, email || null, address || null, contact_name || null, is_laboratory === true, clientId, id]
+       RETURNING id, name, phone, email, address, contact_name, is_laboratory, document_type, document_number, dv, tax_regime, municipality_code, default_puc_code, created_at`,
+      [
+        name.trim(), phone || null, email || null, address || null, contact_name || null, is_laboratory === true, clientId, id,
+        document_type || 'NIT', document_number || null, dv || null, tax_regime || 'Responsable de IVA', municipality_code || '11001', default_puc_code || '220505'
+      ]
     );
 
     if (supplierResult.rows.length === 0) {
@@ -827,7 +903,7 @@ app.put('/api/clients/:clientId/suppliers/:id', authenticateToken as any, author
   }
 });
 
-app.delete('/api/clients/:clientId/suppliers/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.delete('/api/clients/:clientId/suppliers/:id', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Proveedores & Compras (Plan Escala)'), async (req: Request, res: Response) => {
   try {
     const { clientId, id } = req.params;
     const result = await pool.query(
@@ -844,7 +920,7 @@ app.delete('/api/clients/:clientId/suppliers/:id', authenticateToken as any, aut
 });
 
 // --- SAAS ERP: ÓRDENES DE COMPRA ---
-app.get('/api/clients/:clientId/purchase-orders', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.get('/api/clients/:clientId/purchase-orders', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Órdenes de Compra (Plan Escala)'), async (req: Request, res: Response) => {
   try {
     const { clientId } = req.params;
     const result = await pool.query(
@@ -890,7 +966,7 @@ app.get('/api/clients/:clientId/purchase-orders', authenticateToken as any, auth
   }
 });
 
-app.post('/api/clients/:clientId/purchase-orders', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.post('/api/clients/:clientId/purchase-orders', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Órdenes de Compra (Plan Escala)'), async (req: Request, res: Response) => {
   const dbClient = await pool.connect();
   try {
     await dbClient.query('BEGIN');
@@ -960,7 +1036,7 @@ app.post('/api/clients/:clientId/purchase-orders', authenticateToken as any, aut
 });
 
 // Editar Orden de Compra existente en estado Pendiente
-app.put('/api/clients/:clientId/purchase-orders/:orderId', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.put('/api/clients/:clientId/purchase-orders/:orderId', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Órdenes de Compra (Plan Escala)'), async (req: Request, res: Response) => {
   const dbClient = await pool.connect();
   try {
     await dbClient.query('BEGIN');
@@ -1064,7 +1140,7 @@ app.put('/api/clients/:clientId/purchase-orders/:orderId', authenticateToken as 
 });
 
 // Ruta para declarar Reclamo a Proveedor
-app.put('/api/clients/:clientId/purchase-orders/:orderId/dispute', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.put('/api/clients/:clientId/purchase-orders/:orderId/dispute', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Órdenes de Compra (Plan Escala)'), async (req: Request, res: Response) => {
   try {
     const { clientId, orderId } = req.params;
     const { dispute_notes, items } = req.body;
@@ -1100,16 +1176,26 @@ app.put('/api/clients/:clientId/purchase-orders/:orderId/dispute', authenticateT
   }
 });
 
-app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('operations_purchases', 'Recepción de Compras (Plan Escala)'), async (req: Request, res: Response) => {
   const dbClient = await pool.connect();
   try {
     await dbClient.query('BEGIN');
     const { clientId, orderId } = req.params;
-    const { reviewed_items } = req.body || {}; // Opcional: lista revisada de cantidades/estados
+    const {
+      reviewed_items,
+      supplier_invoice_number,
+      subtotal,
+      tax_amount,
+      withholding_amount,
+      payment_status,
+      due_date,
+      payment_method,
+      bank_account_id,
+    } = req.body || {}; // Opcional: lista revisada y datos fiscales/tesorería
 
     // Obtener orden de compra
     const poCheck = await dbClient.query(
-      `SELECT id, status, shipping_cost FROM purchase_orders WHERE client_id = $1 AND id = $2`,
+      `SELECT id, status, shipping_cost, total_amount FROM purchase_orders WHERE client_id = $1 AND id = $2`,
       [clientId, orderId]
     );
 
@@ -1405,15 +1491,57 @@ app.post('/api/clients/:clientId/purchase-orders/:orderId/receive', authenticate
       }
     }
 
-    // Actualizar estado de la orden a 'recibido'
+    const hasEditedTotals =
+      (subtotal !== undefined && subtotal !== null && subtotal !== '') ||
+      (tax_amount !== undefined && tax_amount !== null && tax_amount !== '');
+    const poSubCalc =
+      subtotal !== undefined && subtotal !== null && subtotal !== ''
+        ? Math.max(0, Number(subtotal) || 0)
+        : Math.max(0, Number(order.total_amount || 0));
+    const poTaxCalc = tax_amount !== undefined && tax_amount !== null && tax_amount !== '' ? Math.max(0, Number(tax_amount) || 0) : 0;
+    const poWhCalc =
+      withholding_amount !== undefined && withholding_amount !== null && withholding_amount !== ''
+        ? Math.max(0, Number(withholding_amount) || 0)
+        : 0;
+    const poTotalFinal = hasEditedTotals
+      ? Math.round((poSubCalc + poTaxCalc) * 100) / 100
+      : Math.max(0, Number(order.total_amount || 0));
+
+    // Actualizar estado de la orden a 'recibido' y persistir datos fiscales/tesorería
     await dbClient.query(
       `UPDATE purchase_orders 
-       SET status = 'recibido', received_at = CURRENT_TIMESTAMP
+       SET status = 'recibido',
+           received_at = CURRENT_TIMESTAMP,
+           supplier_invoice_number = COALESCE($2, supplier_invoice_number),
+           subtotal = COALESCE($3, subtotal),
+           tax_amount = COALESCE($4, tax_amount),
+           withholding_amount = COALESCE($5, withholding_amount),
+           total_amount = COALESCE($6, total_amount),
+           payment_status = COALESCE($7, payment_status, 'por_pagar'),
+           due_date = COALESCE($8::date, due_date),
+           payment_method = COALESCE($9, payment_method, 'transferencia'),
+           bank_account_id = COALESCE($10, bank_account_id)
        WHERE id = $1`,
-      [orderId]
+      [
+        orderId,
+        supplier_invoice_number ? String(supplier_invoice_number).trim() : null,
+        poSubCalc > 0 ? poSubCalc : null,
+        tax_amount !== undefined ? poTaxCalc : null,
+        withholding_amount !== undefined ? poWhCalc : null,
+        hasEditedTotals || poTotalFinal > 0 ? poTotalFinal : null,
+        payment_status ? String(payment_status).trim() : null,
+        due_date && /^\d{4}-\d{2}-\d{2}/.test(String(due_date)) ? String(due_date).slice(0, 10) : null,
+        payment_method ? String(payment_method).trim() : null,
+        bank_account_id || null,
+      ]
     );
 
     await dbClient.query('COMMIT');
+
+    recordPurchaseOrderAccountingEntry(String(orderId), String(clientId), (req as any).user?.name || (req as any).user?.username || null).catch((accErr: any) => {
+      console.warn('[Accounting Hook PO Receive]:', accErr?.message || accErr);
+    });
+
     res.json({ success: true, message: 'Mercancía recibida e inventario actualizado.', products: productsReceived });
   } catch (err: any) {
     await dbClient.query('ROLLBACK');

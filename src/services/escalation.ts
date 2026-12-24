@@ -1,4 +1,8 @@
 import { pool, isDbConnectionError } from '../database/postgres';
+import {
+    buildCustomerConversationContext,
+    normalizePhoneDigits,
+} from './humanTakeoverContextService';
 
 let pollerInterval: NodeJS.Timeout | null = null;
 
@@ -62,33 +66,50 @@ export const startEscalationService = (
                     continue;
                 }
 
-                // Encontrar la posición del agente actual en la lista en línea
-                const currentIndex = onlineAgents.findIndex(a => a.phone === currentAgentPhone);
+                // Encontrar la posición del agente actual en la lista en línea (normalizando '+', '57', últimos 10 dígitos)
+                const currentDigits = normalizePhoneDigits(String(currentAgentPhone || ''));
+                const currentIndex = onlineAgents.findIndex((a: any) => {
+                    const aDigits = normalizePhoneDigits(String(a.phone || ''));
+                    if (aDigits === currentDigits) return true;
+                    return aDigits.length >= 10 && currentDigits.length >= 10 && aDigits.slice(-10) === currentDigits.slice(-10);
+                });
                 const nextIndex = currentIndex + 1;
 
                 if (nextIndex < onlineAgents.length) {
                     // Hay un siguiente asesor en la lista
                     const nextAgent = onlineAgents[nextIndex];
+                    const cleanPrevAgent = normalizePhoneDigits(String(currentAgentPhone || ''));
+                    const cleanNextAgent = normalizePhoneDigits(String(nextAgent.phone || ''));
                     
-                    console.log(`[Escalation] 🔄 Escalando cliente ${customerPhone} de ${currentAgentPhone || 'Ninguno'} a ${nextAgent.name} (${nextAgent.phone})`);
+                    console.log(`[Escalation] 🔄 Escalando cliente ${customerPhone} de ${currentAgentPhone || 'Ninguno'} a ${nextAgent.name} (${cleanNextAgent})`);
 
                     // 1. Notificar al asesor anterior
-                    if (currentAgentPhone) {
-                        const alertPrevAgent = `El cliente ${customerPhone} llamado ${customerName} quiere contactarse con humano como no respondistes contactaré al siguiente en la lista de agentes humanos que es ${nextAgent.name} si quieres intentar contestar responde este mensaje para reanudar la conversación con el cliente`;
-                        await sendMessageFn(currentAgentPhone, alertPrevAgent).catch(err => 
-                            console.error(`[Escalation] Error enviando alerta a asesor anterior ${currentAgentPhone}:`, err)
+                    if (cleanPrevAgent) {
+                        const alertPrevAgent = `El cliente +${customerPhone} (${customerName}) fue reasignado a ${nextAgent.name} por falta de respuesta. Si quedas libre, puedes responder aquí para retomar cuando esté pendiente.`;
+                        await sendMessageFn(cleanPrevAgent, alertPrevAgent).catch(err => 
+                            console.error(`[Escalation] Error enviando alerta a asesor anterior ${cleanPrevAgent}:`, err)
                         );
                     }
 
                     // 2. Notificar al cliente
-                    const alertCustomer = "Lo siento, parece que nuestro primer asesor no está disponible te comunicaré con el siguiente por favor dame dos minutos";
-                    await sendMessageFn(customerPhone, alertCustomer).catch(err => 
+                    const alertCustomer = "Lo siento, nuestro primer asesor no respondió a tiempo. Te estoy comunicando con el siguiente asesor disponible, por favor espera un momento.";
+                    await sendMessageFn(normalizePhoneDigits(customerPhone) || customerPhone, alertCustomer).catch(err => 
                         console.error(`[Escalation] Error enviando alerta al cliente ${customerPhone}:`, err)
                     );
 
-                    // 3. Alertas al nuevo asesor
-                    const alertNextAgent = `⚠️ *ALERTA:* El cliente +${customerPhone} solicita hablar con un humano.\n\n*Instrucciones del Chat:*\n• Escribe cualquier respuesta aquí para contestarle.\n• Responde */close* para cerrar el traspaso.\n• Responde */out* para ponerte ausente.`;
-                    await sendMessageFn(nextAgent.phone, alertNextAgent).catch(err => 
+                    // 3. Alertas al nuevo asesor CON CONTEXTO REAL DE CONVERSACIÓN
+                    const contextSummary = await buildCustomerConversationContext(clientId, customerPhone);
+                    const alertNextAgent = [
+                        `⚠️ *TRASPASO ESCALADO:* ${customerName} (+${customerPhone}) requiere atención humana.`,
+                        '',
+                        contextSummary || 'El cliente solicitó hablar con un asesor humano.',
+                        '',
+                        '*Instrucciones del Chat:*',
+                        '• Escribe cualquier respuesta aquí para contestarle.',
+                        '• Responde */close* para devolver el chat a la IA.',
+                        '• Responde */out* para ponerte ausente.'
+                    ].join('\n');
+                    await sendMessageFn(cleanNextAgent || nextAgent.phone, alertNextAgent).catch(err => 
                         console.error(`[Escalation] Error enviando alerta al siguiente asesor ${nextAgent.phone}:`, err)
                     );
 

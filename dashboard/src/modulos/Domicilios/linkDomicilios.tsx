@@ -18,12 +18,15 @@ import {
 } from './functions/domiciliosCalculators';
 import { DeliveryStopCard } from './components/DeliveryStopCard';
 import { ReagendaDeliveryModal } from './modals/ReagendaDeliveryModal';
+import { PaywallUpgradeBanner } from '../../components/PaywallUpgradeBanner';
 
 const BATCH_SIZE = 10;
 
 export const LinkDomicilios: React.FC<DomiciliosModuleProps> = ({
   clientId: rawClientId,
   defaultDeliveryGuyId,
+  isPro = true,
+  currentPlanLabel,
 }) => {
   const clientId =
     rawClientId && rawClientId !== 'undefined'
@@ -339,9 +342,16 @@ export const LinkDomicilios: React.FC<DomiciliosModuleProps> = ({
         )}
       </div>
 
-      {/* Barra de Asignación Masiva / Hoja de Ruta Google Maps */}
+      {/* Barra de Asignación Masiva / Hoja de Ruta Google Maps (Pro: Crecimiento+) */}
       {currentBatchDeliveries.length > 0 &&
-        (isDeliveryDriver ? (
+        (!isPro ? (
+          <PaywallUpgradeBanner
+            title="Reparto Pro: Rutas Multi-Parada en Google Maps y Asignación Masiva"
+            description="Optimiza lotes de hasta 10 paradas con ruta continua en Google Maps y asigna domicilios en 1 clic actualizando al Plan Crecimiento."
+            requiredPlanLabel="Crecimiento"
+            currentPlanLabel={currentPlanLabel}
+          />
+        ) : isDeliveryDriver ? (
           batchGoogleMapsUrl ? (
             <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
               <div className="flex items-center gap-3">

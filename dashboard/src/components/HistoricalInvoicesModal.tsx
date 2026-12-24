@@ -621,6 +621,7 @@ export const HistoricalInvoicesModal: React.FC<HistoricalInvoicesModalProps> = (
                                         <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold block mb-1">Valor Total ($) *</label>
                                         <input
                                             type="number"
+                                            step="any"
                                             placeholder="Ej: 150000"
                                             value={totalAmount}
                                             onChange={(e) => setTotalAmount(e.target.value)}
@@ -802,6 +803,7 @@ export const HistoricalInvoicesModal: React.FC<HistoricalInvoicesModalProps> = (
                                                         <td className="p-2 font-mono">
                                                             <input
                                                                 type="number"
+                                                                step="any"
                                                                 value={row.total_amount}
                                                                 onChange={(e) => updateOcrField(idx, 'total_amount', parseFloat(e.target.value) || 0)}
                                                                 className="w-24 bg-white border border-[#E2DFD7] p-1 font-bold text-[#2E7D32] outline-none"

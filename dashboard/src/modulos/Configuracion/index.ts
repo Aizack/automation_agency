@@ -1,2 +1,12 @@
 export { LinkAgenteIA } from './linkAgenteIA';
 export { LinkConfiguracionTienda } from './linkConfiguracionTienda';
+export { LinkSuscripcionYBold } from './linkSuscripcionYBold';
+export { ElectronicInvoicingProviderSettings } from './components/ElectronicInvoicingProviderSettings';
+export { AlegraOptionsFields } from './components/AlegraOptionsFields';
+export { DispatchRuleSelector } from './components/DispatchRuleSelector';
+export { DavipayTrialCardForm } from './components/DavipayTrialCardForm';
+export * from './functions/electronicInvoicingApi';
+export * from './functions/subscriptionApi';
+export * from './functions/epaycoTokenizer';
+export * from './types/electronicInvoicing.types';
+export * from './types/subscription.types';

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iniciar Sesión Móvil — Frant ERP (Mockup Celular 390px)</title>
+  <link rel="icon" type="image/svg+xml" href="../brand/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: '#F6F4EE',
+            paperAlt: '#FAF8F3',
+            sand: '#E2DFD7',
+            stoneBg: '#E9E5DC',
+            ink: '#161616',
+            stone: '#6B6862',
+            vermilion: '#D9381E',
+            vermilionDark: '#B82B14',
+            emeraldOk: '#15803D',
+          },
+          fontFamily: {
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #24211E 0%, #11100F 65%);
+      color: #161616;
+      margin: 0;
+      padding: 0;
+    }
+    .phone-stage {
+      min-height: 100vh;
+      padding: 20px 16px 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+    .phone-shell {
+      width: 390px;
+      max-width: 100%;
+      background: #FAF8F3;
+      border-radius: 40px;
+      border: 8px solid #2A2724;
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      position: relative;
+    }
+    @media (max-width: 520px) {
+      .studio-bar { display: none !important; }
+      .phone-stage { padding: 0; background: #FAF8F3; }
+      .phone-shell { width: 100%; border: none; border-radius: 0; box-shadow: none; }
+    }
+    .studio-bar-box {
+      background-color: rgba(255, 255, 255, 0.10);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(10px);
+    }
+    .m-top-grad {
+      background: linear-gradient(180deg, rgba(16, 14, 13, 0.45) 0%, rgba(16, 14, 13, 0.18) 45%, rgba(16, 14, 13, 0.85) 100%);
+    }
+    .m-pill-top {
+      background-color: rgba(20, 17, 15, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      backdrop-filter: blur(8px);
+    }
+    .m-card-sheet {
+      background-color: rgba(250, 248, 243, 0.96);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top-left-radius: 28px;
+      border-top-right-radius: 28px;
+    }
+    .m-portal-pill {
+      background-color: rgba(217, 56, 30, 0.12);
+      color: #B82B14;
+    }
+    .m-modal-glass {
+      background-color: rgba(16, 14, 13, 0.68);
+      backdrop-filter: blur(8px);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="phone-stage">
+    <!-- Barra de estudio Desktop (oculta en celular real) -->
+    <div class="studio-bar studio-bar-box w-full max-w-2xl rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-white text-xs">
+      <div>
+        <div class="font-bold">Mockup Login Móvil Independiente (390px nativo)</div>
+        <div class="text-[#D6D2C9]">Inputs 16px (cero auto-zoom en iOS) y botones de pulgar</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="./propuesta_login_frant_desktop.html" class="px-3 py-1.5 rounded-lg bg-white/10 text-white font-medium">Ver Desktop →</a>
+        <button type="button" id="m-qa-mfa" class="px-3 py-1.5 rounded-lg bg-vermilion text-white font-bold cursor-pointer">Probar Modal 2FA</button>
+      </div>
+    </div>
+
+    <div class="phone-shell">
+      <!-- Cabecera inmersiva móvil (rostro y sonrisa 100% visibles, sin textos encima de la cara) -->
+      <div class="relative h-[265px] overflow-hidden bg-[#141210]">
+        <img src="./assets/frant_hero_mobile.jpg" alt="Dueña de negocio conectada con Frant ERP" class="w-full h-full object-cover object-[50%_14%]" />
+        <div class="m-top-grad absolute inset-0"></div>
+
+        <!-- Nav compacta superior -->
+        <div class="relative z-10 px-4 pt-4 flex items-center justify-between text-white">
+          <a href="./propuesta_frant_v3_mobile.html" class="m-pill-top px-3 py-1.5 rounded-full text-xs font-semibold text-white">
+            ← frant.app
+          </a>
+          <span class="m-pill-top px-3 py-1.5 rounded-full text-[11px] font-mono font-semibold text-[#34D399]">
+            ● En línea 24/7
+          </span>
+        </div>
+      </div>
+
+      <!-- Hoja principal elevada -->
+      <div class="m-card-sheet -mt-7 relative z-20 px-5 pt-5 pb-6 space-y-4">
+        <!-- Marca + Titular humano limpio fuera de la foto -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <svg width="32" height="32" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <rect x="6" y="6" width="500" height="500" rx="125" fill="#FFFFFF" stroke="#E2DFD7" stroke-width="14" />
+                <g transform="translate(56, 56) scale(0.78)">
+                  <path fill="#161616" d="M134.81,8.47v496.69H23.57c-7.25,0-19.51-16.56-17.64-24.96l1-353.41c2.33-5.54,4.24-12.47,8.12-17.02C23.69,99.67,113.68,14.49,120.22,11.4c4.83-2.27,9.16-3.67,14.59-2.94Z" />
+                  <path fill="#161616" d="M162.14,131.68V8.47h333.73c13.09,0,4.31,64.85-2.44,78.45-7.77,15.64-38.94,44.76-56.11,44.76H162.14Z" />
+                  <path fill="#161616" d="M287.04,216.39v105.88c0,.41-5.44,5.78-5.85,5.78h-119.05v-111.66h124.91Z" />
+                  <rect fill="#D9381E" x="304.35" y="216.39" width="102.9" height="111.66" rx="15" ry="15" />
+                </g>
+              </svg>
+              <span class="font-serif text-2xl text-ink leading-none">Frant</span>
+            </div>
+            <span class="m-portal-pill px-2.5 py-1 rounded-md font-mono text-[10px] font-bold uppercase tracking-wider">Portal seguro</span>
+          </div>
+          <h1 class="font-serif text-[1.65rem] leading-[1.1] text-ink font-normal pt-1">
+            Bienvenido a tu negocio. <span class="italic text-vermilion">Caja, stock y WhatsApp listos.</span>
+          </h1>
+        </div>
+
+        <!-- Tabs Pulgar -->
+        <div class="grid grid-cols-2 p-1 rounded-xl bg-stoneBg border border-sand">
+          <button type="button" id="m-tab-login" class="py-2.5 rounded-lg text-xs font-bold bg-white text-ink shadow-sm cursor-pointer">
+            Iniciar sesión
+          </button>
+          <button type="button" id="m-tab-register" class="py-2.5 rounded-lg text-xs font-semibold text-[#4A4742] cursor-pointer">
+            Crear cuenta (14d)
+          </button>
+        </div>
+
+        <!-- VISTA MÓVIL LOGIN -->
+        <form id="m-form-login" class="space-y-4" onsubmit="event.preventDefault(); document.getElementById('m-mfa-modal').classList.remove('hidden');">
+          <div>
+            <label class="block font-mono text-[11px] font-bold text-[#2F2D29] uppercase tracking-wider mb-1.5">
+              Usuario, correo o celular
+            </label>
+            <div class="flex border border-[#D4CFC4] rounded-xl bg-white overflow-hidden">
+              <select class="bg-paper border-r border-sand px-2.5 py-3 text-xs font-mono font-bold text-ink outline-none">
+                <option value="57" selected>CO +57</option>
+                <option value="52">MX +52</option>
+                <option value="34">ES +34</option>
+              </select>
+              <input type="text" placeholder="Ej. optica_central o 3116718652" class="flex-1 py-3 px-3 text-base text-ink outline-none min-w-0" />
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="font-mono text-[11px] font-bold text-[#2F2D29] uppercase tracking-wider">
+                Contraseña o PIN
+              </label>
+              <a href="https://wa.me/573332792837?text=Hola%2C%20necesito%20ayuda%20con%20mi%20contrase%C3%B1a%20de%20Frant" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-vermilion">
+                ¿Olvidaste tu clave?
+              </a>
+            </div>
+            <input type="password" value="12345678" class="w-full py-3 px-3.5 border border-[#D4CFC4] rounded-xl bg-white text-base text-ink outline-none" />
+          </div>
+
+          <button type="submit" class="w-full py-3.5 rounded-xl bg-ink text-white text-sm font-bold shadow-lg cursor-pointer">
+            Entrar a mi negocio →
+          </button>
+
+          <div class="rounded-xl bg-white border border-sand p-3.5 text-center space-y-2">
+            <p class="text-xs text-[#4A4742] m-0">¿Primera vez usando Frant en tu negocio?</p>
+            <button type="button" id="m-go-reg" class="w-full py-2.5 rounded-lg bg-vermilion text-white text-xs font-bold cursor-pointer">
+              Probar 14 días gratis ahora
+            </button>
+          </div>
+        </form>
+
+        <!-- VISTA MÓVIL REGISTRO -->
+        <form id="m-form-register" class="hidden space-y-3" onsubmit="event.preventDefault();">
+          <input type="text" placeholder="Tu nombre completo *" class="w-full py-3 px-3 border border-[#D4CFC4] rounded-xl text-base bg-white outline-none" />
+          <input type="text" placeholder="Nombre de tu negocio *" class="w-full py-3 px-3 border border-[#D4CFC4] rounded-xl text-base bg-white outline-none" />
+          <select class="w-full py-3 px-3 border border-[#D4CFC4] rounded-xl text-sm bg-white outline-none">
+            <option>Óptica y Salud Visual</option>
+            <option>Moda, Calzado y Retail</option>
+            <option>Restaurante y Café</option>
+            <option>Comercio POS General</option>
+          </select>
+          <input type="text" placeholder="Usuario de acceso *" class="w-full py-3 px-3 border border-[#D4CFC4] rounded-xl text-base bg-white outline-none" />
+          <div class="flex border border-[#D4CFC4] rounded-xl overflow-hidden bg-white">
+            <span class="bg-paper border-r border-sand px-3 py-3 text-xs font-mono font-bold">CO +57</span>
+            <input type="tel" placeholder="WhatsApp 3116718652 *" class="flex-1 py-3 px-3 text-base outline-none min-w-0" />
+          </div>
+          <input type="password" placeholder="Contraseña o PIN *" class="w-full py-3 px-3 border border-[#D4CFC4] rounded-xl text-base bg-white outline-none" />
+          <label class="flex items-start gap-2 text-xs text-[#2F2D29]">
+            <input type="checkbox" checked class="mt-0.5 accent-vermilion shrink-0" />
+            <span>Acepto <strong>Términos</strong>, <strong>Privacidad (Habeas Data)</strong> y <strong>Seguridad IA</strong>. *</span>
+          </label>
+          <button type="submit" class="w-full py-3.5 rounded-xl bg-vermilion text-white text-sm font-bold shadow-lg cursor-pointer">
+            Activar mis 14 días gratis →
+          </button>
+        </form>
+
+        <!-- Footer Legal Móvil -->
+        <div class="pt-3 border-t border-sand text-center space-y-1.5 text-[11px] text-[#4A4742]">
+          <div class="font-mono">FRANT ERP © 2026 · Diaz Lab Automation</div>
+          <div class="flex justify-center gap-3 font-semibold text-ink">
+            <a href="/terms" class="hover:underline">Términos</a>
+            <span>•</span>
+            <a href="/privacy" class="hover:underline">Privacidad</a>
+            <span>•</span>
+            <span class="text-vermilion">Transparencia IA</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal MFA dentro del teléfono -->
+      <div id="m-mfa-modal" class="hidden m-modal-glass absolute inset-0 z-50 flex items-center justify-center p-4">
+        <div class="w-full rounded-2xl bg-paperAlt border border-sand p-5 space-y-4 shadow-2xl">
+          <div class="text-center space-y-1">
+            <h3 class="font-serif text-2xl text-ink">Verificación en 2 pasos</h3>
+            <p class="text-xs text-[#4A4742]">Código de 6 dígitos para proteger tu cuenta.</p>
+          </div>
+          <input type="text" maxlength="6" placeholder="000 000" class="w-full py-3 rounded-xl border border-[#D4CFC4] bg-white font-mono text-xl font-bold text-center tracking-[0.3em]" />
+          <div class="flex gap-2">
+            <button type="button" onclick="document.getElementById('m-mfa-modal').classList.add('hidden')" class="px-4 py-2.5 rounded-xl border border-sand bg-white text-xs font-bold cursor-pointer">Cerrar</button>
+            <button type="button" onclick="document.getElementById('m-mfa-modal').classList.add('hidden')" class="flex-1 py-2.5 rounded-xl bg-vermilion text-white text-xs font-bold cursor-pointer">Confirmar →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const mLoginTab = document.getElementById('m-tab-login');
+    const mRegTab = document.getElementById('m-tab-register');
+    const mFormLogin = document.getElementById('m-form-login');
+    const mFormReg = document.getElementById('m-form-register');
+
+    function setMMode(mode) {
+      const reg = mode === 'reg';
+      mFormLogin.classList.toggle('hidden', reg);
+      mFormReg.classList.toggle('hidden', !reg);
+      if (reg) {
+        mRegTab.className = 'py-2.5 rounded-lg text-xs font-bold bg-white text-ink shadow-sm cursor-pointer';
+        mLoginTab.className = 'py-2.5 rounded-lg text-xs font-semibold text-[#4A4742] cursor-pointer';
+      } else {
+        mLoginTab.className = 'py-2.5 rounded-lg text-xs font-bold bg-white text-ink shadow-sm cursor-pointer';
+        mRegTab.className = 'py-2.5 rounded-lg text-xs font-semibold text-[#4A4742] cursor-pointer';
+      }
+    }
+    mLoginTab.addEventListener('click', () => setMMode('login'));
+    mRegTab.addEventListener('click', () => setMMode('reg'));
+    document.getElementById('m-go-reg').addEventListener('click', () => setMMode('reg'));
+    document.getElementById('m-qa-mfa').addEventListener('click', () => {
+      document.getElementById('m-mfa-modal').classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>

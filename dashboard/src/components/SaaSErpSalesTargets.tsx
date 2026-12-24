@@ -352,6 +352,7 @@ export const SaaSErpSalesTargets: React.FC<SaaSErpSalesTargetsProps> = ({ client
                 <input
                   type="number"
                   required
+                  step="any"
                   min="0"
                   placeholder="Ej. 15000000"
                   value={targetAmountInput}

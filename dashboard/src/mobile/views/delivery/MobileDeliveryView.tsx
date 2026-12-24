@@ -457,6 +457,7 @@ export const MobileDeliveryView: React.FC<MobileDeliveryViewProps> = ({
               </label>
               <input
                 type="number"
+                step="any"
                 value={receivedAmount}
                 onChange={(e) => setReceivedAmount(e.target.value)}
                 className="w-full bg-white border-[1.5px] border-[#E3E1DA] rounded-xl p-3 text-base font-mono font-extrabold outline-none"

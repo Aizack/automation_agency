@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { CarteraInvoice, CarteraInstallment, PaymentActionType, CarteraPaymentMethod } from '../types/cartera.types';
 import { formatCOP } from '../functions/carteraCalculators';
 import { registerInstallmentPaymentApi } from '../functions/carteraApi';
+import { BankAccountSelectField } from '../components/BankAccountSelectField';
 
 interface PaymentInstallmentModalProps {
     isOpen: boolean;
@@ -21,15 +22,13 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
     installment,
     onPaymentSuccess
 }) => {
-    if (!isOpen) return null;
-
-    const pendingAmount = Math.max(
-        0,
-        parseFloat(String(installment.amount || '0')) - parseFloat(String(installment.paid_amount || '0'))
-    );
+    const pendingAmount = installment
+        ? Math.max(0, parseFloat(String(installment.amount || '0')) - parseFloat(String(installment.paid_amount || '0')))
+        : 0;
 
     const [payAmount, setPayAmount] = useState(pendingAmount.toFixed(2));
     const [paymentMethod, setPaymentMethod] = useState<CarteraPaymentMethod>('efectivo');
+    const [bankAccountId, setBankAccountId] = useState('');
     const [actionType, setActionType] = useState<PaymentActionType>('pay');
     const [submitting, setSubmitting] = useState(false);
     const [transactionSuccess, setTransactionSuccess] = useState(false);
@@ -44,7 +43,8 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
             await registerInstallmentPaymentApi(clientId, invoice.id, installment.id, {
                 amount: numericAmount,
                 actionType,
-                paymentMethod: (actionType === 'pay' && numericAmount > 0) ? paymentMethod : null
+                paymentMethod: (actionType === 'pay' && numericAmount > 0) ? paymentMethod : null,
+                bankAccountId: (actionType === 'pay' && numericAmount > 0 && paymentMethod === 'transferencia' && bankAccountId) ? bankAccountId : undefined,
             });
 
             setTransactionSuccess(true);
@@ -59,6 +59,8 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
             setSubmitting(false);
         }
     };
+
+    if (!isOpen) return null;
 
     return createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#161616]/60 backdrop-blur-xs p-4 text-left animate-fade-in">
@@ -127,7 +129,7 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
                                     <input
                                         type="number"
                                         required
-                                        step="0.01"
+                                        step="any"
                                         min="0.01"
                                         value={payAmount}
                                         onChange={(e) => setPayAmount(e.target.value)}
@@ -142,7 +144,11 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
                                         </label>
                                         <select
                                             value={paymentMethod}
-                                            onChange={(e) => setPaymentMethod(e.target.value as CarteraPaymentMethod)}
+                                            onChange={(e) => {
+                                                const nextMethod = e.target.value as CarteraPaymentMethod;
+                                                setPaymentMethod(nextMethod);
+                                                if (nextMethod !== 'transferencia') setBankAccountId('');
+                                            }}
                                             className="w-full bg-white border border-[#E2DFD7] rounded-none px-3 py-2 text-[#161616] focus:border-[#161616] outline-none cursor-pointer text-xs font-mono font-bold"
                                         >
                                             <option value="efectivo">💵 Efectivo</option>
@@ -152,6 +158,12 @@ export const PaymentInstallmentModal: React.FC<PaymentInstallmentModalProps> = (
                                             <option value="sistecredito">🛍️ Sistecrédito</option>
                                             <option value="addi">⚡ Addi</option>
                                         </select>
+                                        <BankAccountSelectField
+                                            clientId={clientId}
+                                            visible={paymentMethod === 'transferencia'}
+                                            value={bankAccountId}
+                                            onChange={setBankAccountId}
+                                        />
                                     </div>
                                 )}
                             </>

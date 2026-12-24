@@ -18,6 +18,8 @@ import {
 import { encryptToken, decryptToken, signOAuthState, verifyOAuthState } from '../services/cryptoService';
 import { GEMINI_LITE_PRIMARY, GEMINI_LITE_MODELS, buildGeminiConfig } from '../config/geminiModels';
 import { runFactusDianTestSet, emitFactusInvoice } from '../services/factusService';
+import { getEffectiveTenantPlan } from '../services/subscriptionService';
+import { isSuperAdminUser } from '../config/rolePermissions';
 import {
   generate6DigitOtp,
   generateBackupCodes,
@@ -84,6 +86,11 @@ import { SupportAiService } from '../services/supportAiService';
 import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
+import {
+  ensurePlatformMasterTemplates,
+  ensureTenantOperationalTemplates,
+  getTenantTemplateStatuses,
+} from '../services/metaTemplateProvisionerService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
 
 export function registerBranchesAndMetaRoutes(app: Express) {
@@ -157,6 +164,26 @@ export function registerBranchesAndMetaRoutes(app: Express) {
         return res.status(400).json({ success: false, error: 'Nombre de empresa y nombre de la sede son obligatorios.' });
       }
 
+      const authReq = req as AuthenticatedRequest;
+      const planState = await getEffectiveTenantPlan(String(clientId), {
+        isSuperAdminViewer: isSuperAdminUser(authReq.user),
+      });
+      if (planState.limits.currentBranches >= planState.limits.maxBranches) {
+        return res.status(403).json({
+          success: false,
+          planUpgradeRequired: true,
+          error: `Tu ${planState.planName} permite hasta ${planState.limits.maxBranches} sede(s) activa(s). Actualiza tu plan o agrega una sede adicional.`,
+        });
+      }
+
+      if (Boolean(has_custom_tax_id) && !planState.features.multi_sede_custom_nit) {
+        return res.status(403).json({
+          success: false,
+          planUpgradeRequired: true,
+          error: 'Las sedes con NIT independiente y Factus aislado están disponibles exclusivamente desde el Plan Escala.',
+        });
+      }
+
       await ensureBranchSchema();
 
       // Resolver cliente raíz y sus datos tributarios/comerciales por defecto
@@ -171,12 +198,16 @@ export function registerBranchesAndMetaRoutes(app: Express) {
 
       const branchId = `branch_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
+      const isIndependentNit = Boolean(has_custom_tax_id);
+      const branchPlanTier = planState.planTier === 'trial' ? 'escala' : planState.planTier;
+
       await pool.query(
         `INSERT INTO clients (
           id, parent_client_id, name, branch_name, is_main_branch, phone, phone_number, address, email, 
-          person_type, category, invoice_footer, nit, is_activated, has_custom_tax_id, legal_name, custom_tax_id
+          person_type, category, invoice_footer, nit, is_activated, has_custom_tax_id, legal_name, custom_tax_id,
+          plan_tier, fiscal_mode, has_dian_included, dian_annual_docs_limit, dian_annual_docs_used, payroll_dian_status, payroll_docs_limit, payroll_docs_used
         )
-         VALUES ($1, $2, $3, $4, FALSE, $5, $5, $6, $7, $8, $9, $10, $11, TRUE, $12, $13, $14)`,
+         VALUES ($1, $2, $3, $4, FALSE, $5, $5, $6, $7, $8, $9, $10, $11, TRUE, $12, $13, $14, $15, $16, $17, $18, 0, 'disabled', 0, 0)`,
         [
           branchId, 
           rootClientId, 
@@ -189,9 +220,13 @@ export function registerBranchesAndMetaRoutes(app: Express) {
           resolvedCategory,
           resolvedInvoiceFooter,
           resolvedNit,
-          Boolean(has_custom_tax_id), 
+          isIndependentNit, 
           legal_name || name, 
-          custom_tax_id || null
+          custom_tax_id || null,
+          branchPlanTier,
+          isIndependentNit ? 'disabled' : (planState.fiscalMode || 'disabled'),
+          isIndependentNit ? false : planState.hasDian,
+          0
         ]
       );
 
@@ -872,6 +907,37 @@ export function registerBranchesAndMetaRoutes(app: Express) {
     }
   });
 
+  // 6. Estado y auto-aprovisionamiento de plantillas UTILITY en WABA de Meta
+  app.get(
+    '/api/clients/:clientId/meta/templates-status',
+    authenticateToken as any,
+    authorizeClientAccess as any,
+    async (req: Request, res: Response) => {
+      try {
+        const status = await getTenantTemplateStatuses(String(req.params.clientId));
+        res.json({ success: true, ...status });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
 
+  app.post(
+    '/api/clients/:clientId/meta/provision-templates',
+    authenticateToken as any,
+    authorizeClientAccess as any,
+    async (req: Request, res: Response) => {
+      try {
+        const clientId = String(req.params.clientId);
+        const results =
+          clientId === 'admin' || clientId === 'client_admin'
+            ? await ensurePlatformMasterTemplates()
+            : await ensureTenantOperationalTemplates(clientId);
+        res.json({ success: true, templates: results });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
 
 }

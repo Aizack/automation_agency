@@ -1,4 +1,5 @@
 import React from 'react';
+import { PwaMobileShellBanner } from './PwaInstallButton';
 
 export interface FieldOpsDockItem {
   id: string;
@@ -89,7 +90,10 @@ export const FieldOpsShell: React.FC<FieldOpsShellProps> = ({
       </header>
 
       {/* Contenido Principal */}
-      <main className="flex-1 px-3.5 pt-4 space-y-4">{children}</main>
+      <main className="flex-1 px-3.5 pt-4 space-y-4">
+        <PwaMobileShellBanner />
+        {children}
+      </main>
 
       {/* Botón Flotante Opcional (FAB) */}
       {fab}

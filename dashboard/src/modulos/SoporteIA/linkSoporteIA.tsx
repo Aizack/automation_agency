@@ -7,6 +7,8 @@ import {
   sendSupportChatApi,
 } from './functions/soporteIAApi';
 import { ChangeRequestCard } from './components/ChangeRequestCard';
+import { RichChatMessageContent } from './components/RichChatMessageContent';
+import { tryResolveZeroTokenHowTo } from './functions/copilotHowToResponder';
 import type { AiChangeRequest, SoporteIAModuleProps, SupportChatMessage } from './types/soporteIA.types';
 
 const QUICK_PROMPTS = [
@@ -54,13 +56,18 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
   } | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  const localTurnsRef = useRef<SupportChatMessage[]>([]);
+
   const loadAll = useCallback(async () => {
     if (!clientId) return;
     const [msgs, reqData] = await Promise.all([
       fetchSupportMessagesApi(clientId),
       fetchChangeRequestsApi(clientId, statusFilter),
     ]);
-    setMessages(msgs);
+    const combined = [...msgs, ...localTurnsRef.current].sort((a, b) =>
+      String(a.created_at).localeCompare(String(b.created_at))
+    );
+    setMessages(combined);
     setRequests(reqData.requests);
     setPendingCount(reqData.pendingCount);
   }, [clientId, statusFilter]);
@@ -90,7 +97,36 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
       role: 'user',
       content: text,
       created_at: new Date().toISOString(),
+      localOnly: true,
     };
+
+    const localHowTo = !contextInvoice
+      ? tryResolveZeroTokenHowTo(text, {
+          cash: true,
+          billing: true,
+          expenses: true,
+          inventory: true,
+          customers: true,
+          accounting: true,
+          settings: true,
+        })
+      : null;
+
+    if (localHowTo) {
+      const botMsg: SupportChatMessage = {
+        id: `local-a-${Date.now()}`,
+        role: 'assistant',
+        content: localHowTo.reply,
+        created_at: new Date(Date.now() + 2).toISOString(),
+        localOnly: true,
+        actionLinks: localHowTo.actionLinks,
+      };
+      localTurnsRef.current = [...localTurnsRef.current, optimisticUserMsg, botMsg];
+      setMessages((prev) => [...prev, optimisticUserMsg, botMsg]);
+      if (!customText) setInput('');
+      return;
+    }
+
     setMessages((prev) => [...prev, optimisticUserMsg]);
     if (!customText) setInput('');
     setSending(true);
@@ -321,6 +357,7 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
               <button
                 type="button"
                 onClick={async () => {
+                  localTurnsRef.current = [];
                   await clearSupportMessagesApi(clientId);
                   setMessages([]);
                 }}
@@ -360,13 +397,22 @@ export const LinkSoporteIA: React.FC<SoporteIAModuleProps> = ({
                     className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'} space-y-2`}
                   >
                     <div
-                      className={`max-w-[85%] px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap border ${
+                      className={`max-w-[85%] px-3.5 py-2.5 text-xs leading-relaxed border ${
                         m.role === 'user'
                           ? 'bg-[#161616] text-[#F6F4EE] border-[#161616]'
                           : 'bg-white text-[#161616] border-[#E2DFD7]'
                       }`}
                     >
-                      {m.content}
+                      <RichChatMessageContent
+                        content={m.content}
+                        isUser={m.role === 'user'}
+                        onOpenTutorialSandbox={(topicId) => {
+                          const qs = new URLSearchParams({ fromErp: '1' });
+                          if (clientId) qs.set('erpClientId', clientId);
+                          if (topicId) qs.set('topic', topicId);
+                          window.open(`/aprende?${qs.toString()}`, '_blank', 'noopener');
+                        }}
+                      />
                     </div>
                     {Array.isArray(m.created_request_ids) &&
                       m.created_request_ids.map((rid) => {

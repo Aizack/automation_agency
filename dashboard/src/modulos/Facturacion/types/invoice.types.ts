@@ -27,6 +27,10 @@ export interface Invoice {
     cufe?: string | null;
     qr_code_url?: string | null;
     electronic_status?: string | null;
+    external_pdf_url?: string | null;
+    external_xml_url?: string | null;
+    external_invoice_id?: string | null;
+    fe_provider_used?: string | null;
     seller_employee_id?: string | null;
     seller_name?: string | null;
     paid_at?: string | null;
@@ -55,6 +59,10 @@ export interface Product {
     style?: string | null;
     description?: string | null;
     variants?: any[] | null;
+    tax_type?: string | null;
+    tax_rate?: number | string | null;
+    tax_included?: boolean | null;
+    income_puc_code?: string | null;
 }
 
 export interface InvoiceItemInput {
@@ -71,10 +79,22 @@ export interface InvoiceItemInput {
     lensDesign: string;
     lensMaterial: string;
     lensTreatment: string;
+    taxType?: string;
+    taxRate?: number;
+    taxIncluded?: boolean;
+}
+
+export interface BankAccountOption {
+    id: string;
+    bank_name: string;
+    account_type: string;
+    account_number: string;
+    puc_code?: string | null;
 }
 
 export interface FacturacionModuleProps {
     clientId: string;
+    readOnly?: boolean;
     modalOnlyMode?: {
         initialCustomer?: {
             name?: string;

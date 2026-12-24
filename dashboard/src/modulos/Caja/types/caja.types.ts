@@ -22,6 +22,7 @@ export interface CashShift {
   total_transfer_sales: number;
   total_sales: number;
   cash_expenses?: number;
+  cash_transfers?: number;
   expected_cash?: number;
   reported_cash_in_drawer: number;
   cash_difference: number;
@@ -37,6 +38,7 @@ export interface CurrentShiftData extends CashShift {
   live_transfer_sales: number;
   live_total_sales: number;
   live_cash_expenses: number;
+  live_cash_transfers?: number;
   live_expected_cash: number;
 }
 
@@ -65,10 +67,12 @@ export interface AuditShiftData {
   shift: CashShift;
   incomes: AuditIncomeItem[];
   expenses: AuditExpenseItem[];
+  transfers?: any[];
   summary: {
     initial_cash: number;
     total_cash_incomes: number;
     total_cash_expenses: number;
+    total_cash_transfers?: number;
     expected_cash: number;
     reported_cash_indrawer?: number;
     reported_cash_in_drawer: number;

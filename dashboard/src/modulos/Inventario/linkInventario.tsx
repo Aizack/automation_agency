@@ -1,9 +1,10 @@
 ﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
+import { isInventoryAdminSession } from '../../utils/roleAccess';
 import { printBarcodes } from '../Impresion/functions/barcodePrinter';
 import { AuditLogModal } from '../../components/AuditLogModal';
-import { SaaSErpProductFormModal } from '../../components/SaaSErpProductFormModal';
+import { SaaSErpProductFormModal } from './modals/ProductFormModal';
 import { FrantBarcodePrintDialog } from '../Impresion/modals/BarcodePrintDialog';
 import { exportDataToCSV, exportDataToExcel, getAvailableMonths, extractYearMonth, formatCurrencyNumber } from '../../utils/exportUtils';
 import type { Product, InventoryModuleProps, ColorOption } from './types/inventory.types';
@@ -18,11 +19,7 @@ export const LinkInventario: React.FC<InventoryModuleProps> = ({ clientId: rawCl
     const clientId = (rawClientId && rawClientId !== 'undefined' && rawClientId !== 'admin')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
-    const sessionRole = (localStorage.getItem('session_role') || '').toLowerCase();
-    const empRole = (localStorage.getItem('emp_role') || localStorage.getItem('employee_role') || '').toLowerCase();
-    const hasEmpData = !!(localStorage.getItem('emp_id') || localStorage.getItem('employee_role') || localStorage.getItem('emp_role') || localStorage.getItem('employee_permissions'));
-    const isEmployee = sessionRole === 'employee' || (sessionRole !== 'superadmin' && hasEmpData) || Boolean(empRole && empRole !== 'admin' && empRole !== 'gerente');
-    const isAdmin = !isEmployee && (sessionRole === 'admin' || sessionRole === 'superadmin' || sessionRole === 'client' || sessionRole === 'gerente' || (!sessionRole && !hasEmpData));
+    const isAdmin = isInventoryAdminSession();
 
     const [products, setProducts] = useState<Product[]>([]);
     const [loading, setLoading] = useState(true);
@@ -874,17 +871,17 @@ export const LinkInventario: React.FC<InventoryModuleProps> = ({ clientId: rawCl
                         ref={fileInputRef} 
                         onChange={handleImportCSV} 
                         className="hidden" 
-                        accept=".csv" 
+                        accept=".xlsx,.xls,.csv" 
                     />
                     {isAdmin && (
                         <button
                             onClick={() => fileInputRef.current?.click()}
                             disabled={importing}
                             className="bg-white hover:bg-[#FAF8F5] text-[#161616] border border-[#E2DFD7] text-[11px] font-bold py-2.5 px-3.5 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 uppercase tracking-wider"
-                            title="Importar CSV"
+                            title="Importar catálogo desde Excel (.xlsx) o CSV (columnas: nombre, precio, stock, costo, sku, iva)"
                         >
                             <span className="material-symbols-outlined text-[16px] text-[#D9381E]">publish</span>
-                            {importing ? '...' : 'CSV'}
+                            {importing ? '...' : 'Excel / CSV'}
                         </button>
                     )}
                     <button
@@ -1084,6 +1081,7 @@ export const LinkInventario: React.FC<InventoryModuleProps> = ({ clientId: rawCl
                         <span className="text-[10px] text-[#6B6862] uppercase tracking-wider font-bold">PRECIO:</span>
                         <input
                             type="number"
+                            step="any"
                             value={filterMinPrice}
                             onChange={(e) => setFilterMinPrice(e.target.value)}
                             placeholder="Mín"
@@ -1092,6 +1090,7 @@ export const LinkInventario: React.FC<InventoryModuleProps> = ({ clientId: rawCl
                         <span className="text-[#6B6862]">-</span>
                         <input
                             type="number"
+                            step="any"
                             value={filterMaxPrice}
                             onChange={(e) => setFilterMaxPrice(e.target.value)}
                             placeholder="Máx"
@@ -1143,6 +1142,8 @@ export const LinkInventario: React.FC<InventoryModuleProps> = ({ clientId: rawCl
                         isAdmin={isAdmin}
                         editingProduct={editingProduct}
                         isDraftMode={false}
+                        existingProducts={products}
+                        onSelectExistingProduct={(prod) => setEditingProduct(prod as Product)}
                         onProductSaved={fetchProducts}
                         fetchCategories={fetchCategories}
                     />

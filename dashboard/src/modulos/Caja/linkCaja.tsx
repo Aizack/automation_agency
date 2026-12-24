@@ -1,6 +1,7 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { authFetch as fetch, getStoredToken } from '../../utils/api';
 import { formatLocalDate, formatLocalTime, getClientTimeZone } from '../../utils/dateTime';
+import { TreasuryTransferModal } from '../Finanzas/modals/TreasuryTransferModal';
 import type {
   CashShiftsModuleProps,
   CashShift,
@@ -28,6 +29,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
   const [isOpenModalOpen, setIsOpenModalOpen] = useState(false);
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
   const [isHandoverModalOpen, setIsHandoverModalOpen] = useState(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   // Estados Modal Auditoría Detallada
@@ -330,17 +332,36 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
 
   const pendingShifts = shifts.filter(s => s.status === 'pending_confirmation');
 
+  const cajaModalInitKeyRef = useRef<string | null>(null);
+  const userEditedOpenBaseRef = useRef<boolean>(false);
+
   useEffect(() => {
-    if (!modalOnlyMode) return;
-    if (modalOnlyMode.mode === 'open') {
-      const prevCash = lastClosedShift ? Number(lastClosedShift.reported_cash_in_drawer ?? lastClosedShift.expected_cash ?? 50000) : 50000;
-      setOpenInitialBase(String(prevCash > 0 ? prevCash : 50000));
-      setIsOpenModalOpen(true);
-    } else {
-      setCloseReportedCash(currentShift?.live_expected_cash ? String(currentShift.live_expected_cash) : '');
-      setIsCloseModalOpen(true);
+    if (!modalOnlyMode) {
+      cajaModalInitKeyRef.current = null;
+      userEditedOpenBaseRef.current = false;
+      return;
     }
-  }, [modalOnlyMode, currentShift?.id]);
+    const modeKey = `${modalOnlyMode.mode}:${currentShift?.id || 'none'}`;
+    if (cajaModalInitKeyRef.current !== modeKey) {
+      cajaModalInitKeyRef.current = modeKey;
+      if (modalOnlyMode.mode === 'open') {
+        if (!userEditedOpenBaseRef.current) {
+          const prevCash = lastClosedShift ? Number(lastClosedShift.reported_cash_in_drawer ?? lastClosedShift.expected_cash ?? 50000) : 50000;
+          setOpenInitialBase(String(prevCash >= 0 ? prevCash : 50000));
+        }
+        setIsOpenModalOpen(true);
+      } else {
+        setCloseReportedCash(currentShift?.live_expected_cash ? String(currentShift.live_expected_cash) : '');
+        setIsCloseModalOpen(true);
+      }
+      return;
+    }
+    // Si lastClosedShift llegó unos milisegundos después de abrir el modal y el usuario no ha tocado el campo, actualizar sugerido 1 vez
+    if (modalOnlyMode.mode === 'open' && !userEditedOpenBaseRef.current && lastClosedShift) {
+      const prevCash = Number(lastClosedShift.reported_cash_in_drawer ?? lastClosedShift.expected_cash ?? 50000);
+      setOpenInitialBase(String(prevCash >= 0 ? prevCash : 50000));
+    }
+  }, [modalOnlyMode, currentShift?.id, lastClosedShift]);
 
   return (
     <div className={modalOnlyMode ? '' : 'space-y-6 text-[#161616] font-sans antialiased'}>
@@ -374,6 +395,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
 
           {!isShiftOpen ? (
             <button
+              data-tour="btn-cash-open"
               onClick={handleOpenShiftModalWithSuggestedBase}
               className="h-9 px-4 bg-[#137333] hover:bg-[#0f5b28] text-white font-mono font-bold text-xs rounded-none shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-0 uppercase tracking-wider"
             >
@@ -382,6 +404,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
             </button>
           ) : (
             <button
+              data-tour="btn-cash-close"
               onClick={handleOpenCloseModal}
               className="h-9 px-4 bg-[#D9381E] hover:bg-[#b82e18] text-white font-mono font-bold text-xs rounded-none shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-0 uppercase tracking-wider"
             >
@@ -389,6 +412,17 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
               Cerrar Caja / Arqueo del Día
             </button>
           )}
+
+          <button
+            type="button"
+            data-tour="btn-cash-transfer"
+            onClick={() => setIsTransferModalOpen(true)}
+            className="h-9 px-3 bg-[#FAF8F5] hover:bg-[#EFECE6] text-[#161616] border border-[#161616]/25 font-mono font-bold text-xs rounded-none shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer uppercase tracking-wider"
+            title="Registrar consignación de efectivo a cuenta bancaria sin contarlo como gasto"
+          >
+            <span className="material-symbols-outlined text-[15px] text-[#1E4620]">account_balance</span>
+            Consignar a Banco
+          </button>
 
           <button
             onClick={() => setIsHandoverModalOpen(true)}
@@ -436,7 +470,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 text-xs font-mono">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4 text-xs font-mono">
             <div className="bg-[#FAF8F5] p-3 border border-[#E2DFD7]">
               <span className="text-[10px] text-[#76746E] block uppercase font-bold">Base Inicial</span>
               <span className="text-base font-bold text-[#161616]">{formatCOP(currentShift.initial_cash)}</span>
@@ -448,6 +482,10 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
             <div className="bg-[#FAF8F5] p-3 border border-[#E2DFD7]">
               <span className="text-[10px] text-[#76746E] block uppercase font-bold">Gastos Efectivo</span>
               <span className="text-base font-bold text-[#C5221F]">-{formatCOP(currentShift.live_cash_expenses)}</span>
+            </div>
+            <div className="bg-[#FAF8F5] p-3 border border-[#E2DFD7]">
+              <span className="text-[10px] text-[#76746E] block uppercase font-bold">Consignado Banco</span>
+              <span className="text-base font-bold text-[#1E4620]">-{formatCOP(currentShift.live_cash_transfers || 0)}</span>
             </div>
             <div className="bg-[#FAF8F5] p-3 border border-[#161616]/30">
               <span className="text-[10px] text-[#D9381E] block uppercase font-bold">Efectivo Esperado</span>
@@ -729,14 +767,33 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                     </button>
                   )}
                 </div>
-                <input
-                  type="number"
-                  placeholder="Ej: 50000"
-                  value={openInitialBase}
-                  onChange={(e) => setOpenInitialBase(e.target.value)}
-                  className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] outline-none focus:border-[#161616] font-mono font-bold"
-                  required
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    placeholder="Ej: 50000"
+                    value={openInitialBase}
+                    onChange={(e) => {
+                      userEditedOpenBaseRef.current = true;
+                      setOpenInitialBase(e.target.value);
+                    }}
+                    className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] outline-none focus:border-[#161616] font-mono font-bold"
+                    required
+                  />
+                  {openInitialBase !== '0' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        userEditedOpenBaseRef.current = true;
+                        setOpenInitialBase('0');
+                      }}
+                      className="px-2.5 py-2 border border-[#E2DFD7] bg-[#FAF8F5] hover:bg-[#EFECE6] text-[#161616] font-mono font-bold text-[10px] uppercase whitespace-nowrap cursor-pointer"
+                    >
+                      Base $0
+                    </button>
+                  )}
+                </div>
                 <span className="text-[10px] text-[#76746E] block font-mono">
                   {lastClosedShift 
                     ? `Saldo al cierre anterior: ${formatCOP(lastClosedShift.reported_cash_in_drawer ?? lastClosedShift.expected_cash ?? 0)}. Si retiraste dinero para consignar o fondo fijo, ingresa la base real.`
@@ -870,6 +927,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                 </div>
                 <input
                   type="number"
+                  step="any"
                   placeholder="Cuenta los billetes y escribe el monto exacto..."
                   value={closeReportedCash}
                   onChange={(e) => setCloseReportedCash(e.target.value)}
@@ -979,7 +1037,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
 
             {/* Resumen Matriz Superior */}
             {auditData && (
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-white p-3 border border-[#E2DFD7] shrink-0">
+              <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 bg-white p-3 border border-[#E2DFD7] shrink-0">
                 <div className="space-y-0.5">
                   <span className="text-[9px] font-mono uppercase text-[#76746E] block font-bold">Base Inicial</span>
                   <p className="text-xs sm:text-sm font-mono font-bold text-[#161616]">{formatCOP(auditData.summary.initial_cash)}</p>
@@ -991,6 +1049,10 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                 <div className="space-y-0.5">
                   <span className="text-[9px] font-mono uppercase text-[#C5221F] block font-bold">(-) Gastos Efectivo</span>
                   <p className="text-xs sm:text-sm font-mono font-bold text-[#C5221F]">-{formatCOP(auditData.summary.total_cash_expenses)}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[9px] font-mono uppercase text-[#1E4620] block font-bold">(-) Consignado</span>
+                  <p className="text-xs sm:text-sm font-mono font-bold text-[#1E4620]">-{formatCOP(auditData.summary.total_cash_transfers || 0)}</p>
                 </div>
                 <div className="space-y-0.5 bg-[#FAF8F5] p-1 border-x border-[#E2DFD7]">
                   <span className="text-[9px] font-mono uppercase text-[#161616] block font-bold">(=) Saldo Esperado</span>
@@ -1318,6 +1380,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                   </label>
                   <input
                     type="number"
+                    step="any"
                     placeholder="Ej: 50000"
                     value={handoverInitialCash}
                     onChange={(e) => setHandoverInitialCash(e.target.value)}
@@ -1331,6 +1394,7 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
                   </label>
                   <input
                     type="number"
+                    step="any"
                     placeholder="Dinero contado..."
                     value={handoverReportedCash}
                     onChange={(e) => setHandoverReportedCash(e.target.value)}
@@ -1372,6 +1436,14 @@ export const LinkCaja: React.FC<CashShiftsModuleProps> = ({ clientId: rawClientI
           </div>
         </div>
       )}
+
+      <TreasuryTransferModal
+        clientId={clientId}
+        isOpen={isTransferModalOpen}
+        onClose={() => setIsTransferModalOpen(false)}
+        onSuccess={fetchData}
+        shiftId={currentShift?.id}
+      />
     </div>
   );
 };

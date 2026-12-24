@@ -21,6 +21,15 @@ export interface CarteraInvoice {
     items?: any[];
 }
 
+export interface BankAccountOption {
+    id: string;
+    bank_name: string;
+    account_number: string;
+    account_type?: string;
+    puc_code?: string;
+    is_active?: boolean;
+}
+
 export interface CarteraInstallment {
     id: string;
     installment_number: number;
@@ -30,6 +39,7 @@ export interface CarteraInstallment {
     paid_amount: string | number;
     paid_at: string | null;
     payment_method?: string | null;
+    bank_account_id?: string | null;
 }
 
 export type PaymentActionType = 'pay' | 'refinance' | 'accumulate';

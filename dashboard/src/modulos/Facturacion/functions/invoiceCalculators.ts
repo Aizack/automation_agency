@@ -25,6 +25,7 @@ export const getItemSubtotal = (item: InvoiceItemInput): number => {
 export interface InvoiceTotalsCalculationParams {
     selectedItems: InvoiceItemInput[];
     category?: string;
+    taxRegime?: string;
     taxMode?: 'impoconsumo_8' | 'iva_19' | 'exento';
     includeTip?: boolean;
     tipPercentage?: number;
@@ -42,32 +43,63 @@ export interface InvoiceTotalsResult {
 }
 
 /**
- * Calcula todos los totales de la factura respetando vertical de restaurante (impuestos y propinas) y envíos.
+ * Calcula todos los totales de la factura respetando el régimen tributario real del negocio
+ * y la tarifa/inclusión por ítem (sin quemar 19% ni ignorar tarifas de productos).
  */
 export const calculateInvoiceTotals = (params: InvoiceTotalsCalculationParams): InvoiceTotalsResult => {
-    const subtotalItems = params.selectedItems.reduce((acc, curr) => acc + getItemSubtotal(curr), 0);
-    
-    const taxRate = params.category === 'restaurante'
-        ? (params.taxMode === 'impoconsumo_8' ? 0.08 : (params.taxMode === 'iva_19' ? 0.19 : 0))
-        : 0;
-        
-    const taxAmount = subtotalItems * taxRate;
-    
+    const cleanRegime = (params.taxRegime || 'no_responsable_iva').toLowerCase();
+    const isNoResponsable = cleanRegime === 'no_responsable_iva' && params.category !== 'restaurante';
+
+    let subtotalBase = 0;
+    let totalTax = 0;
+    let totalGrossItems = 0;
+
+    for (const curr of params.selectedItems) {
+        const lineTotalInput = getItemSubtotal(curr);
+        let ratePct = Number(curr.taxRate ?? 0);
+
+        if (params.category === 'restaurante' && curr.taxRate === undefined) {
+            ratePct = params.taxMode === 'impoconsumo_8' ? 8 : (params.taxMode === 'iva_19' ? 19 : 0);
+        }
+        if (isNoResponsable) {
+            ratePct = 0;
+        }
+
+        const taxIncluded = curr.taxIncluded !== undefined ? Boolean(curr.taxIncluded) : true;
+        if (ratePct > 0) {
+            const divisor = 1 + ratePct / 100;
+            if (taxIncluded) {
+                const base = lineTotalInput / divisor;
+                subtotalBase += base;
+                totalTax += lineTotalInput - base;
+                totalGrossItems += lineTotalInput;
+            } else {
+                const tax = lineTotalInput * (ratePct / 100);
+                subtotalBase += lineTotalInput;
+                totalTax += tax;
+                totalGrossItems += lineTotalInput + tax;
+            }
+        } else {
+            subtotalBase += lineTotalInput;
+            totalGrossItems += lineTotalInput;
+        }
+    }
+
     const tipAmount = (params.category === 'restaurante' && params.includeTip)
-        ? subtotalItems * ((params.tipPercentage ?? 10) / 100)
+        ? subtotalBase * ((params.tipPercentage ?? 10) / 100)
         : 0;
-        
-    const cleanFee = params.deliveryMethod === 'domicilio' 
-        ? (typeof params.deliveryFee === 'string' ? (parseFloat(params.deliveryFee) || 0) : params.deliveryFee) 
+
+    const cleanFee = params.deliveryMethod === 'domicilio'
+        ? (typeof params.deliveryFee === 'string' ? (parseFloat(params.deliveryFee) || 0) : params.deliveryFee)
         : 0;
-        
-    const totalAmount = subtotalItems + taxAmount + tipAmount + cleanFee;
+
+    const totalAmount = Math.round((totalGrossItems + tipAmount + cleanFee) * 100) / 100;
 
     return {
-        subtotalItems,
-        taxRate,
-        taxAmount,
-        tipAmount,
+        subtotalItems: Math.round(subtotalBase * 100) / 100,
+        taxRate: subtotalBase > 0 ? Math.round((totalTax / subtotalBase) * 100) / 100 : 0,
+        taxAmount: Math.round(totalTax * 100) / 100,
+        tipAmount: Math.round(tipAmount * 100) / 100,
         cleanFee,
         totalAmount
     };

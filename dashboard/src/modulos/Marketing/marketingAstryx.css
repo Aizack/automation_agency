@@ -1,0 +1,138 @@
+/* Meta Astryx Neutral Studio Tokens (Scoped strictly to /marketing shell) */
+[data-astryx-studio="true"][data-astryx-mode="light"] {
+  --ax-shell-wash: #F1F2F4;
+  --ax-canvas-bg: radial-gradient(circle at 14% 12%, #E8F2FE 0%, #F3EFFB 42%, #EAF6F3 84%, #F2F4F7 100%);
+  --ax-rail-bg: #FFFFFF;
+  --ax-surface: #FFFFFF;
+  --ax-surface-soft: #F7F8FA;
+  --ax-border: rgba(17, 24, 39, 0.08);
+  --ax-border-strong: rgba(17, 24, 39, 0.14);
+  --ax-text: #111827;
+  --ax-text-secondary: #4B5563;
+  --ax-text-muted: #6B7280;
+  --ax-nav-active-bg: #182730;
+  --ax-nav-active-fg: #FFFFFF;
+  --ax-nav-hover: #F1F4F7;
+  --ax-primary: #0064E0;
+  --ax-primary-hover: #0054BE;
+  --ax-info: #0074E2;
+  --ax-info-soft: #EBF4FF;
+  --ax-info-fg: #004A94;
+  --ax-success: #16794C;
+  --ax-success-soft: #E7F6EE;
+  --ax-success-fg: #0D5433;
+  --ax-warning: #B45309;
+  --ax-warning-soft: #FEF3C7;
+  --ax-warning-fg: #78350F;
+  --ax-danger: #C9303A;
+  --ax-danger-soft: #FEE8E7;
+  --ax-danger-fg: #8A0011;
+  --ax-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.05);
+  --ax-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+[data-astryx-studio="true"][data-astryx-mode="dark"] {
+  --ax-shell-wash: #0E1014;
+  --ax-canvas-bg: radial-gradient(circle at 18% 10%, #162032 0%, #141720 46%, #11181B 100%);
+  --ax-rail-bg: #16181D;
+  --ax-surface: #1C1F26;
+  --ax-surface-soft: #242832;
+  --ax-border: rgba(255, 255, 255, 0.09);
+  --ax-border-strong: rgba(255, 255, 255, 0.16);
+  --ax-text: #F3F4F6;
+  --ax-text-secondary: #B4BAC6;
+  --ax-text-muted: #8E95A4;
+  --ax-nav-active-bg: #F3F4F6;
+  --ax-nav-active-fg: #111827;
+  --ax-nav-hover: #252932;
+  --ax-primary: #4B96FF;
+  --ax-primary-hover: #6AA8FF;
+  --ax-info: #6D9CFE;
+  --ax-info-soft: rgba(109, 156, 254, 0.16);
+  --ax-info-fg: #A1CAFF;
+  --ax-success: #4CC38A;
+  --ax-success-soft: rgba(76, 195, 138, 0.16);
+  --ax-success-fg: #9BE4BF;
+  --ax-warning: #F5B942;
+  --ax-warning-soft: rgba(245, 185, 66, 0.16);
+  --ax-warning-fg: #FAD98B;
+  --ax-danger: #FF6B6B;
+  --ax-danger-soft: rgba(255, 107, 107, 0.18);
+  --ax-danger-fg: #FFB3B3;
+  --ax-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --ax-shadow-float: 0 18px 40px rgba(0, 0, 0, 0.50);
+}
+
+[data-astryx-studio="true"] {
+  font-family: "Figtree", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--ax-text);
+  background-color: var(--ax-shell-wash);
+}
+
+[data-astryx-studio="true"] .ax-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-astryx-studio="true"] .ax-card {
+  background-color: var(--ax-surface);
+  border: 1px solid var(--ax-border);
+  border-radius: 14px;
+  box-shadow: var(--ax-shadow-card);
+}
+
+[data-astryx-studio="true"] .ax-float-card {
+  background-color: var(--ax-surface);
+  border: 1px solid var(--ax-border);
+  border-radius: 16px;
+  box-shadow: var(--ax-shadow-float);
+}
+
+[data-astryx-studio="true"] .ax-inset {
+  background-color: var(--ax-surface-soft);
+  border: 1px solid var(--ax-border);
+  border-radius: 12px;
+}
+
+[data-astryx-studio="true"] .ax-btn-primary {
+  background-color: var(--ax-primary);
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-astryx-studio="true"] .ax-btn-soft {
+  background-color: var(--ax-surface);
+  color: var(--ax-text);
+  border: 1px solid var(--ax-border-strong);
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-astryx-studio="true"] .ax-input {
+  background-color: var(--ax-surface);
+  color: var(--ax-text);
+  border: 1px solid var(--ax-border-strong);
+  border-radius: 10px;
+  outline: none;
+}
+
+[data-astryx-studio="true"] .tile-blue {
+  background: linear-gradient(135deg, #0E8BFF 0%, #0064E0 100%);
+  color: #FFFFFF;
+}
+[data-astryx-studio="true"] .tile-teal {
+  background: linear-gradient(135deg, #1FB6C9 0%, #0E8FA3 100%);
+  color: #FFFFFF;
+}
+[data-astryx-studio="true"] .tile-amber {
+  background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
+  color: #FFFFFF;
+}
+[data-astryx-studio="true"] .tile-emerald {
+  background: linear-gradient(135deg, #22C55E 0%, #15803D 100%);
+  color: #FFFFFF;
+}

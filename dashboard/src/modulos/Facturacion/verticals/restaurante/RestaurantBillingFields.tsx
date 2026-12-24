@@ -96,6 +96,7 @@ export const RestaurantStep1Fields: React.FC<RestaurantStep1FieldsProps> = ({
                             <span>Incluir</span>
                             <input
                                 type="number"
+                                step="any"
                                 min="0"
                                 max="30"
                                 value={tipPercentage}

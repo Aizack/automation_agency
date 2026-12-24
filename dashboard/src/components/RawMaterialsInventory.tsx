@@ -392,6 +392,7 @@ export const RawMaterialsInventory: React.FC<RawMaterialsInventoryProps> = ({ cl
                                     <label className="text-xs font-bold text-on-surface-variant">Costo Unitario de Compra ($ COP) *</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         placeholder="Ej: 1800"
                                         value={purchaseUnitCost}
                                         onChange={(e) => setPurchaseUnitCost(e.target.value)}
@@ -403,8 +404,9 @@ export const RawMaterialsInventory: React.FC<RawMaterialsInventoryProps> = ({ cl
                                     <label className="text-xs font-bold text-on-surface-variant">Cantidad Comprada</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         placeholder="1"
-                                        min="1"
+                                        min="0.001"
                                         value={purchaseQuantity}
                                         onChange={(e) => setPurchaseQuantity(e.target.value)}
                                         className="w-full bg-surface border border-outline/20 rounded-xl p-2.5 text-xs text-on-surface outline-none focus:border-primary font-bold"
@@ -460,6 +462,7 @@ export const RawMaterialsInventory: React.FC<RawMaterialsInventoryProps> = ({ cl
                                     <label className="text-xs font-bold text-on-surface-variant">Alerta Stock Mínimo ({preset.consumptionUnit})</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         placeholder="1000"
                                         value={minStockAlert}
                                         onChange={(e) => setMinStockAlert(e.target.value)}

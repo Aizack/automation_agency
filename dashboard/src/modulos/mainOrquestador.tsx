@@ -6,15 +6,24 @@ import { OrquestadorInventario } from './orquestadorInventario';
 import { OrquestadorCaja } from './orquestadorCaja';
 import { OrquestadorCRM } from './orquestadorCRM';
 import { OrquestadorEmpleados } from './orquestadorEmpleados';
-import { OrquestadorContabilidad, OrquestadorGastos, OrquestadorCotizaciones } from './orquestadorFinanzas';
+import {
+  OrquestadorContabilidad,
+  OrquestadorGastos,
+  OrquestadorCotizaciones,
+  OrquestadorDocumentosSoporte,
+} from './orquestadorFinanzas';
 import { OrquestadorCitas, OrquestadorFormulas, OrquestadorLaboratorio } from './orquestadorClinicaOptica';
 import { OrquestadorOrdenesCompra, OrquestadorProveedores } from './orquestadorOperaciones';
 import { OrquestadorCockpit } from './orquestadorCockpit';
 import { OrquestadorSoporteIA } from './orquestadorSoporteIA';
+import { OrquestadorMarketing } from './orquestadorMarketing';
+import { OrquestadorPlaneacion } from './orquestadorPlaneacion';
+import { OrquestadorModoRecorrido } from './orquestadorModoRecorrido';
 
 export type ModuloId =
   | 'cockpit'
   | 'soporte_ia'
+  | 'marketing'
   | 'facturacion'
   | 'cartera'
   | 'domicilios'
@@ -25,11 +34,14 @@ export type ModuloId =
   | 'contabilidad'
   | 'gastos'
   | 'cotizaciones'
+  | 'documentos_soporte'
   | 'citas'
   | 'formulas'
   | 'laboratorio'
   | 'compras'
-  | 'proveedores';
+  | 'proveedores'
+  | 'planeacion'
+  | 'demo_space';
 
 export interface MainOrquestadorProps {
     moduloActivo: ModuloId;
@@ -79,6 +91,9 @@ export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, 
         case 'cotizaciones':
             return <OrquestadorCotizaciones clientId={clientId} />;
 
+        case 'documentos_soporte':
+            return <OrquestadorDocumentosSoporte clientId={clientId} />;
+
         case 'citas':
             return <OrquestadorCitas clientId={clientId} />;
 
@@ -93,6 +108,15 @@ export const MainOrquestador: React.FC<MainOrquestadorProps> = ({ moduloActivo, 
 
         case 'proveedores':
             return <OrquestadorProveedores clientId={clientId} />;
+
+        case 'marketing':
+            return <OrquestadorMarketing clientId={clientId} />;
+
+        case 'planeacion':
+            return <OrquestadorPlaneacion clientId={clientId} />;
+
+        case 'demo_space':
+            return <OrquestadorModoRecorrido clientId={clientId} />;
 
         // Futuros orquestadores a conectar conforme se modularicen:
         // case 'inventario':

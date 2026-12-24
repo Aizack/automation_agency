@@ -142,7 +142,7 @@ export async function createBoldPaymentLink(clientId: string, input: CreateBoldL
 
   const cleanDesc = String(input.description || 'Pago Frant ERP').trim().slice(0, 100);
   const expMinutes = Math.max(10, Math.min(43200, Number(input.expirationMinutes || 1440)));
-  // Bold espera expiration_date en nanosegundos Unix
+  // Bold espera expiration_date en nanosegundos Unix (entero de 64 bits sin pérdida de precisión float64)
   const expirationNs = BigInt(Date.now() + expMinutes * 60 * 1000) * BigInt(1_000_000);
 
   const payload: Record<string, any> = {
@@ -153,12 +153,14 @@ export async function createBoldPaymentLink(clientId: string, input: CreateBoldL
       tip_amount: 0,
     },
     description: cleanDesc,
-    expiration_date: Number(expirationNs),
+    expiration_date: '__EXPIRATION_NS__',
   };
 
   if (input.callbackUrl) {
     payload.callback_url = input.callbackUrl;
   }
+
+  const rawRequestBody = JSON.stringify(payload).replace('"__EXPIRATION_NS__"', expirationNs.toString());
 
   const response = await fetch(BOLD_LINK_API_URL, {
     method: 'POST',
@@ -166,7 +168,7 @@ export async function createBoldPaymentLink(clientId: string, input: CreateBoldL
       'Content-Type': 'application/json',
       Authorization: `x-api-key ${creds.identityKey}`,
     },
-    body: JSON.stringify(payload),
+    body: rawRequestBody,
   });
 
   const rawText = await response.text();
@@ -365,6 +367,15 @@ export async function processBoldWebhookEvent(params: {
            WHERE id = $2 AND client_id = $3`,
           [mappedMethod, linkRow.invoice_id, resolvedClientId]
         );
+        await dbClient.query(
+          `UPDATE invoice_installments
+           SET status = 'paid',
+               paid_amount = amount,
+               paid_at = NOW(),
+               payment_method = $1
+           WHERE invoice_id = $2 AND status NOT IN ('paid', 'cancelled')`,
+          [mappedMethod, linkRow.invoice_id]
+        );
       }
 
       await dbClient.query('COMMIT');
@@ -393,6 +404,58 @@ export async function processBoldWebhookEvent(params: {
         installment_id: linkRow.installment_id,
       },
     });
+
+    // Activar o renovar suscripción / add-on SaaS cuando el link corresponde a 'subscription'
+    if (linkRow.target_type === 'subscription') {
+      const { applyApprovedSubscriptionPayment } = await import('./subscriptionService');
+      await applyApprovedSubscriptionPayment({
+        referenceCode: linkRow.reference_code || linkRow.bold_link_id,
+        gateway: 'bold',
+        transactionId: transactionId || null,
+        rawPayload: body,
+      });
+    } else if (linkRow.invoice_id && isUuid(linkRow.invoice_id)) {
+      // Asiento contable automático por recaudo Bold (111505 Pasarelas por conciliar, Evento #1 o #2)
+      try {
+        const { recordInstallmentPaymentEntry, recordInvoiceAccountingEntry } = await import('./accountingAutomationService');
+        const hasInvEntry = await pool.query(
+          `SELECT id FROM accounting_entries WHERE client_id = $1 AND source_type = 'invoice' AND source_id = $2 AND status = 'posted' LIMIT 1`,
+          [resolvedClientId, linkRow.invoice_id]
+        );
+        if (linkRow.installment_id || hasInvEntry.rows.length > 0) {
+          await recordInstallmentPaymentEntry({
+            clientId: resolvedClientId,
+            invoiceId: linkRow.invoice_id,
+            sourceId: String(linkRow.id),
+            amount: Number(linkRow.amount || 0),
+            paymentMethod: 'bold',
+            createdBy: 'Bold Webhook',
+          });
+        } else {
+          await recordInvoiceAccountingEntry(linkRow.invoice_id, resolvedClientId, 'Bold Webhook');
+        }
+      } catch (accErr: any) {
+        console.warn('[Accounting Hook Bold]:', accErr?.message || accErr);
+      }
+
+      // Notificación proactiva por WhatsApp al cliente final ($0 IA)
+      try {
+        const invInfo = await pool.query(
+          `SELECT invoice_number, customer_name, customer_phone FROM invoices WHERE id = $1 AND client_id = $2 LIMIT 1`,
+          [linkRow.invoice_id, resolvedClientId]
+        );
+        const custPhone = invInfo.rows[0]?.customer_phone;
+        if (custPhone) {
+          const { MetaWhatsAppService } = await import('./metaWhatsAppService');
+          await MetaWhatsAppService.dispatchTenantMessage(resolvedClientId, custPhone, {
+            text:
+              `✅ *¡Pago Confirmado por Bold!*\n\n` +
+              `Hola *${invInfo.rows[0].customer_name || 'cliente'}*, recibimos tu pago por *$${Number(linkRow.amount).toLocaleString('es-CO')} COP* para la factura *#${invInfo.rows[0].invoice_number}*.\n` +
+              `¡Gracias por tu compra!`,
+          });
+        }
+      } catch {}
+    }
 
     return { ok: true, reconciled: true, eventType, linkId: linkRow.bold_link_id };
   }

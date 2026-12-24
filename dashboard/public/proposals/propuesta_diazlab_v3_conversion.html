@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diaz Lab Automation — Sistemas Llave en Mano &amp; Frant ERP | diazlab.online</title>
+  <link rel="icon" type="image/svg+xml" href="../brand/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: '#F6F4EE',
+            paperAlt: '#FAF8F3',
+            sand: '#E2DFD7',
+            ink: '#161616',
+            stone: '#6B6862',
+            vermilion: '#D9381E',
+            vermilionDark: '#B82B14',
+            emeraldOk: '#15803D',
+          },
+          fontFamily: {
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      background-color: #F6F4EE;
+      color: #161616;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    .card-wabi {
+      background-color: #FFFFFF;
+      border: 1px solid #E2DFD7;
+      box-shadow: 0 10px 30px -15px rgba(22, 22, 22, 0.08);
+    }
+    details summary::-webkit-details-marker {
+      display: none;
+    }
+    details[open] summary .chev {
+      transform: rotate(180deg);
+    }
+  </style>
+</head>
+<body class="bg-paper text-ink antialiased selection:bg-vermilion selection:text-white">
+
+  <!-- =========================================================
+       2.1. BARRA DE NAVEGACIÓN (DIAZ LAB AUTOMATION)
+       ========================================================= -->
+  <header class="sticky top-0 z-50 bg-paperAlt/95 backdrop-blur-md border-b border-sand">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Logo Oficial -->
+      <a href="#top" class="flex items-center gap-2.5 shrink-0 no-underline">
+        <div class="w-10 h-10 rounded-xl bg-white border border-sand flex items-center justify-center p-1 shrink-0">
+          <img src="../brand/logo%20DLA.svg" alt="Logo Diaz Lab Automation" class="w-full h-full object-contain" />
+        </div>
+        <div class="leading-none">
+          <span class="font-bold text-sm sm:text-base tracking-tight text-ink block">Diaz Lab Automation</span>
+          <span class="font-mono text-[11px] text-stone hidden sm:block mt-0.5">Sistemas Llave en Mano</span>
+        </div>
+      </a>
+
+      <!-- Enlaces Desktop -->
+      <nav class="hidden lg:flex items-center gap-7 text-sm font-medium text-stone">
+        <a href="#que-hacemos" class="hover:text-ink transition-colors">Qué hacemos</a>
+        <a href="#llave-en-mano" class="hover:text-ink transition-colors">Llave en mano</a>
+        <a href="https://frant.app" class="hover:text-ink transition-colors">Frant ERP</a>
+        <a href="#contacto" class="hover:text-ink transition-colors">Contacto</a>
+      </nav>
+
+      <!-- CTA Principal -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <a href="#configurador" class="px-4 py-2.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition shadow-sm">
+          Cotizar mi proyecto
+        </a>
+        <button id="mobile-menu-btn" type="button" aria-label="Abrir menú" class="lg:hidden p-2 rounded-xl border border-sand bg-white text-ink cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Menú Móvil Desplegable -->
+    <div id="mobile-menu" class="hidden lg:hidden border-t border-sand bg-paperAlt px-4 py-4 space-y-2">
+      <a href="#que-hacemos" class="mobile-nav-link block py-2 text-sm font-medium text-ink">Qué hacemos</a>
+      <a href="#llave-en-mano" class="mobile-nav-link block py-2 text-sm font-medium text-ink">Llave en mano</a>
+      <a href="https://frant.app" class="mobile-nav-link block py-2 text-sm font-medium text-ink">Frant ERP →</a>
+      <a href="#contacto" class="mobile-nav-link block py-2 text-sm font-medium text-ink">Contacto</a>
+    </div>
+  </header>
+
+  <main id="top">
+
+    <!-- =========================================================
+         2.2. SECCIÓN HERO (DIAZLAB.ONLINE)
+         ========================================================= -->
+    <section class="pt-8 pb-12 sm:pt-14 sm:pb-16 px-4 sm:px-6 max-w-6xl mx-auto">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <!-- Columna Izquierda -->
+        <div class="lg:col-span-6 space-y-5">
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-sand text-[11px] sm:text-xs font-mono font-semibold tracking-wide text-stone">
+            <span class="w-2 h-2 rounded-full bg-vermilion shrink-0"></span>
+            <span>INGENIERÍA Y AUTOMATIZACIÓN PARA EMPRESAS • BARRANQUILLA, COLOMBIA</span>
+          </div>
+
+          <h1 class="font-serif text-[2.2rem] sm:text-5xl leading-[1.06] tracking-tight text-ink font-normal">
+            No contrates un equipo técnico para digitalizar tu empresa.
+            <span class="italic text-vermilion">Nosotros te montamos la tienda web, el WhatsApp automático y todo tu control administrativo.</span>
+          </h1>
+
+          <p class="text-base sm:text-lg text-[#3F3D38] leading-relaxed">
+            En <strong class="text-ink">Diaz Lab Automation</strong> unimos nuestro software <strong class="text-ink">Frant ERP</strong> con desarrollo de páginas web que venden, automatización de tareas repetitivas e implementación asistida de principio a fin, para que tú y tu equipo se dediquen 100% a crecer.
+          </p>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+            <a href="#configurador" class="px-6 py-3.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-semibold text-center whitespace-nowrap transition shadow-sm">
+              Quiero mi sistema Llave en Mano
+            </a>
+            <a href="https://frant.app" class="px-6 py-3.5 rounded-xl bg-white hover:bg-paperAlt border border-[#D4CFC4] text-ink text-sm font-semibold text-center whitespace-nowrap transition">
+              Solo busco el software Frant ERP →
+            </a>
+          </div>
+        </div>
+
+        <!-- Columna Derecha: Diagrama Editorial Limpio de Ecosistema Conectado -->
+        <div class="lg:col-span-6">
+          <div class="rounded-3xl bg-paperAlt border border-sand p-5 sm:p-7 space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-sand text-xs">
+              <span class="font-mono font-semibold uppercase tracking-wider text-ink">Arquitectura Llave en Mano</span>
+              <span class="text-emeraldOk font-medium">● Todo conectado</span>
+            </div>
+
+            <div class="space-y-3">
+              <!-- Nodo 1 -->
+              <div class="card-wabi rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-mono text-stone">PASO 1 · VENTA ONLINE Y FÍSICA</div>
+                  <div class="text-sm sm:text-base font-bold text-ink mt-0.5">Tu Página Web / Tienda Online</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-paperAlt border border-sand text-xs font-medium text-ink">Marca propia</span>
+              </div>
+
+              <!-- Conector -->
+              <div class="flex justify-center" aria-hidden="true">
+                <svg width="24" height="22" viewBox="0 0 24 22" fill="none">
+                  <line x1="12" y1="0" x2="12" y2="16" stroke="#D4CFC4" stroke-width="2" />
+                  <path d="M7 12L12 18L17 12" stroke="#D9381E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+
+              <!-- Nodo 2 (Destacado) -->
+              <div class="rounded-2xl bg-white border-2 border-vermilion p-4 flex items-center justify-between gap-3 shadow-sm">
+                <div>
+                  <div class="text-xs font-mono text-vermilion font-semibold">PASO 2 · AUTOMATIZACIÓN</div>
+                  <div class="text-sm sm:text-base font-bold text-ink mt-0.5">WhatsApp IA, Cobros y Flujos a Medida</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-vermilion/10 text-vermilion text-xs font-semibold">24/7</span>
+              </div>
+
+              <!-- Conector -->
+              <div class="flex justify-center" aria-hidden="true">
+                <svg width="24" height="22" viewBox="0 0 24 22" fill="none">
+                  <line x1="12" y1="0" x2="12" y2="16" stroke="#D4CFC4" stroke-width="2" />
+                  <path d="M7 12L12 18L17 12" stroke="#161616" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+
+              <!-- Nodo 3 -->
+              <div class="card-wabi rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-mono text-stone">PASO 3 · CONTROL CENTRAL</div>
+                  <div class="text-sm sm:text-base font-bold text-ink mt-0.5">Frant ERP · Caja, Inventario y DIAN</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-emeraldOk/10 text-emeraldOk text-xs font-medium">En vivo</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         2.3. LOS 2 CAMINOS CLAROS PARA EL EMPRESARIO
+         ========================================================= -->
+    <section id="llave-en-mano" class="py-12 sm:py-16 px-4 sm:px-6 bg-paperAlt border-y border-sand">
+      <div class="max-w-6xl mx-auto space-y-8">
+        <div class="max-w-3xl space-y-2">
+          <div class="text-xs font-mono font-semibold uppercase tracking-widest text-vermilion">DOS FORMAS DE EMPEZAR</div>
+          <h2 class="font-serif text-3xl sm:text-4xl lg:text-[2.75rem] leading-[1.1] text-ink font-normal">
+            Elige cómo quieres avanzar según tu tiempo y el tamaño de tu empresa.
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          <!-- Camino 1 -->
+          <article class="card-wabi rounded-3xl p-6 sm:p-8 flex flex-col justify-between space-y-6">
+            <div class="space-y-4">
+              <div class="inline-block px-3 py-1 rounded-full bg-paperAlt border border-sand text-xs font-mono font-semibold text-stone">
+                CAMINO 1 · AUTOSERVICIO
+              </div>
+              <h3 class="text-2xl font-bold text-ink">Solo el Sistema (Autoservicio con Frant ERP)</h3>
+              <p class="text-sm sm:text-base italic text-stone">
+                "Ya tienes equipo que suba tu catálogo o quieres empezar rápido por tu cuenta."
+              </p>
+              <p class="text-sm sm:text-base text-[#3F3D38] leading-relaxed">
+                Incluye toda la potencia de Frant ERP (POS, inventario, DIAN, WhatsApp IA y app de personal) <strong>desde $149.000/mes</strong> (o $129.000/mes sin DIAN).
+              </p>
+            </div>
+            <div class="pt-4 border-t border-sand">
+              <a href="https://frant.app" class="inline-flex w-full sm:w-auto items-center justify-center px-6 py-3.5 rounded-xl bg-white hover:bg-paperAlt border border-[#D4CFC4] text-ink text-sm font-semibold transition">
+                Ver planes en frant.app →
+              </a>
+            </div>
+          </article>
+
+          <!-- Camino 2 (Destacado) -->
+          <article class="rounded-3xl bg-white border-2 border-vermilion p-6 sm:p-8 flex flex-col justify-between space-y-6 shadow-md">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-3 py-1 rounded-full bg-vermilion text-white text-xs font-mono font-semibold">
+                  CAMINO 2 · RECOMENDADO
+                </span>
+                <span class="text-xs font-mono font-semibold text-vermilion">Diaz Lab + Frant ERP</span>
+              </div>
+              <h3 class="text-2xl font-bold text-ink">Paquete Llave en Mano</h3>
+              <p class="text-sm sm:text-base italic text-stone">
+                "No tienes tiempo para configurar nada y quieres una solución hecha a la medida de tu empresa."
+              </p>
+
+              <div class="text-xs font-mono font-semibold uppercase tracking-wider text-ink pt-1">Qué montamos por ti:</div>
+              <ul class="space-y-3 text-sm text-[#3F3D38] leading-relaxed">
+                <li class="flex items-start gap-2.5">
+                  <span class="text-vermilion font-bold shrink-0">✓</span>
+                  <span><strong class="text-ink">Tu Página Web o Tienda Online de Autor:</strong> Diseñada para vender bajo tu propia marca y conectada directamente al inventario y facturación de tu negocio (si se vende algo en la web, se descuenta de tu tienda física).</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                  <span class="text-vermilion font-bold shrink-0">✓</span>
+                  <span><strong class="text-ink">Automatizaciones a tu Medida:</strong> Conectamos tus cobros, envíos, recordatorios y herramientas actuales para eliminar trabajos manuales repetitivos.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                  <span class="text-vermilion font-bold shrink-0">✓</span>
+                  <span><strong class="text-ink">Puesta en Marcha Total:</strong> Subimos tus primeros productos, configuramos tu facturación ante la DIAN, conectamos tu WhatsApp oficial y capacitamos a tu personal.</span>
+                </li>
+              </ul>
+            </div>
+            <div class="pt-4 border-t border-sand">
+              <a href="https://wa.me/573332792837?text=Hola%20Diaz%20Lab%20Automation%2C%20me%20interesa%20cotizar%20el%20Paquete%20Llave%20en%20Mano%20(Diaz%20Lab%20%2B%20Frant%20ERP)" target="_blank" rel="noopener noreferrer" data-wa-link="camino-2" class="inline-flex w-full sm:w-auto items-center justify-center px-6 py-3.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-semibold transition shadow-sm">
+                Solicitar cotización por WhatsApp
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         2.4. BLOQUES DE SOLUCIONES DE AGENCIA + FOTOGRAFÍA DEL ESTUDIO
+         ========================================================= -->
+    <section id="que-hacemos" class="py-12 sm:py-16 px-4 sm:px-6 max-w-6xl mx-auto space-y-8">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <!-- Foto Limpia del Estudio (sin overlays tapando la imagen) -->
+        <div class="lg:col-span-5">
+          <div class="card-wabi rounded-3xl p-2.5 overflow-hidden">
+            <div class="rounded-2xl overflow-hidden border border-sand aspect-[4/3]">
+              <img src="./assets/diazlab_engineering_atelier.jpg" alt="Estudio de ingeniería Diaz Lab Automation" class="w-full h-full object-cover" />
+            </div>
+            <div class="px-3 py-3 flex items-center justify-between text-xs text-stone">
+              <span class="font-medium text-ink">Ingeniería y puesta en marcha dedicada</span>
+              <span class="font-mono text-emeraldOk font-semibold">Colombia</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Bloques en Lenguaje Humano -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="text-xs font-mono font-semibold uppercase tracking-widest text-vermilion">QUÉ HACEMOS POR TU EMPRESA</div>
+          <h2 class="font-serif text-3xl sm:text-4xl text-ink font-normal pb-1">
+            Soluciones construidas alrededor de tu operación real
+          </h2>
+
+          <div class="space-y-3.5">
+            <article class="card-wabi rounded-2xl p-5 space-y-1.5">
+              <div class="text-xs font-mono font-semibold text-vermilion">01 · WEB &amp; E-COMMERCE</div>
+              <h3 class="text-lg font-bold text-ink">Páginas Web y E-Commerce conectados a tu caja</h3>
+              <p class="text-sm text-[#3F3D38] leading-relaxed">
+                Nada de tiendas online desconectadas donde vendes algo que ya se acabó en mostrador.
+              </p>
+            </article>
+
+            <article class="card-wabi rounded-2xl p-5 space-y-1.5">
+              <div class="text-xs font-mono font-semibold text-vermilion">02 · WHATSAPP E IA</div>
+              <h3 class="text-lg font-bold text-ink">Asistentes WhatsApp e IA a medida de tu empresa</h3>
+              <p class="text-sm text-[#3F3D38] leading-relaxed">
+                Entrenados con tus reglas comerciales, citas, cartera o catálogos extensos.
+              </p>
+            </article>
+
+            <article class="card-wabi rounded-2xl p-5 space-y-1.5">
+              <div class="text-xs font-mono font-semibold text-vermilion">03 · INTEGRACIONES</div>
+              <h3 class="text-lg font-bold text-ink">Conexión con tus herramientas actuales</h3>
+              <p class="text-sm text-[#3F3D38] leading-relaxed">
+                Unimos tus plataformas de pago, envío, contabilidad o reportes gerenciales en un solo flujo.
+              </p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         2.5. CONFIGURADOR RÁPIDO PARA COTIZAR (3 PASOS)
+         ========================================================= -->
+    <section id="configurador" class="py-12 sm:py-16 px-4 sm:px-6 bg-paperAlt border-y border-sand">
+      <div class="max-w-5xl mx-auto card-wabi rounded-3xl p-6 sm:p-10 space-y-8">
+        <div class="space-y-2">
+          <div class="text-xs font-mono font-semibold uppercase tracking-widest text-vermilion">COTIZADOR EN 3 PASOS</div>
+          <h2 class="font-serif text-3xl sm:text-4xl text-ink font-normal">
+            Arma tu diagnóstico y recibe una propuesta clara por WhatsApp
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <!-- Controles 3 pasos -->
+          <div class="lg:col-span-7 space-y-6">
+            <!-- Paso 1 -->
+            <div class="space-y-2.5">
+              <div class="text-sm font-bold text-ink">1. ¿Cuál es tu negocio?</div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-biz="Óptica" class="biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">Óptica</button>
+                <button type="button" data-biz="Moda y Calzado" class="biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">Moda y Calzado</button>
+                <button type="button" data-biz="Restaurante" class="biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">Restaurante</button>
+                <button type="button" data-biz="Distribuidora" class="biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">Distribuidora</button>
+                <button type="button" data-biz="Otro" class="biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">Otro</button>
+              </div>
+            </div>
+
+            <!-- Paso 2 -->
+            <div class="space-y-2.5">
+              <div class="text-sm font-bold text-ink">2. ¿Qué quieres que montemos por ti?</div>
+              <div class="space-y-2">
+                <label class="flex items-start gap-3 p-3.5 rounded-xl bg-paperAlt border border-sand cursor-pointer select-none">
+                  <input type="checkbox" value="Sistema completo Frant ERP (POS, Inventario, DIAN y WhatsApp IA)" checked class="mount-check mt-0.5 w-4 h-4 accent-vermilion shrink-0" />
+                  <span class="text-sm text-ink font-medium">Sistema completo Frant ERP (POS, Inventario, DIAN y WhatsApp IA)</span>
+                </label>
+                <label class="flex items-start gap-3 p-3.5 rounded-xl bg-paperAlt border border-sand cursor-pointer select-none">
+                  <input type="checkbox" value="Mi propia Página Web / Tienda Online conectada al inventario" checked class="mount-check mt-0.5 w-4 h-4 accent-vermilion shrink-0" />
+                  <span class="text-sm text-ink font-medium">Mi propia Página Web / Tienda Online conectada al inventario</span>
+                </label>
+                <label class="flex items-start gap-3 p-3.5 rounded-xl bg-paperAlt border border-sand cursor-pointer select-none">
+                  <input type="checkbox" value="Carga inicial de catálogo + capacitación al equipo" class="mount-check mt-0.5 w-4 h-4 accent-vermilion shrink-0" />
+                  <span class="text-sm text-ink font-medium">Carga inicial de catálogo + capacitación al equipo</span>
+                </label>
+                <label class="flex items-start gap-3 p-3.5 rounded-xl bg-paperAlt border border-sand cursor-pointer select-none">
+                  <input type="checkbox" value="Automatizaciones o integraciones con otras herramientas" class="mount-check mt-0.5 w-4 h-4 accent-vermilion shrink-0" />
+                  <span class="text-sm text-ink font-medium">Automatizaciones o integraciones con otras herramientas</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Paso 3 -->
+            <div class="space-y-2.5">
+              <div class="text-sm font-bold text-ink">3. ¿Cuántas sedes manejas?</div>
+              <div class="grid grid-cols-3 gap-2.5">
+                <button type="button" data-branches="1" class="branch-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer text-center">1</button>
+                <button type="button" data-branches="2 a 3" class="branch-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer text-center">2 a 3</button>
+                <button type="button" data-branches="4 o más" class="branch-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer text-center">4 o más</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel Derecho Resumen -->
+          <div class="lg:col-span-5 rounded-2xl bg-ink text-paper p-6 space-y-5">
+            <div class="pb-3 border-b border-white/15 flex items-center justify-between">
+              <span class="font-mono text-xs uppercase tracking-wider text-[#F3C677] font-semibold">Resumen de tu proyecto</span>
+              <span class="px-2 py-0.5 rounded bg-vermilion text-white text-xs font-mono font-bold">Llave en mano</span>
+            </div>
+
+            <div class="space-y-3 text-sm">
+              <div>
+                <div class="font-mono text-xs text-white/55">NEGOCIO</div>
+                <div id="sum-biz" class="font-semibold text-white mt-0.5">Óptica</div>
+              </div>
+              <div>
+                <div class="font-mono text-xs text-white/55">ALCANCE SELECCIONADO</div>
+                <ul id="sum-items" class="mt-1 space-y-1 text-xs text-white/85"></ul>
+              </div>
+              <div>
+                <div class="font-mono text-xs text-white/55">SEDES</div>
+                <div id="sum-branches" class="font-semibold text-white mt-0.5">1</div>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-white/15 space-y-2.5">
+              <a id="wa-config-btn" href="https://wa.me/573332792837" target="_blank" rel="noopener noreferrer" class="w-full py-3.5 px-5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-semibold flex items-center justify-center gap-2 transition text-center">
+                <span>Enviar diagnóstico a WhatsApp</span>
+                <span>→</span>
+              </a>
+              <p class="text-xs text-white/60 text-center">
+                Atención directa desde Barranquilla para empresas en toda Colombia.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         2.6. BLOQUE DISCRETO DE RESPALDO TÉCNICO (ACORDEÓN COLAPSADO AL PIE)
+         ========================================================= -->
+    <section class="py-10 px-4 sm:px-6 max-w-5xl mx-auto">
+      <details class="rounded-2xl bg-paperAlt border border-sand p-5 sm:p-6">
+        <summary class="font-semibold text-sm sm:text-base text-ink cursor-pointer flex items-center justify-between gap-4 list-none">
+          <span>¿Tu equipo de sistemas o contador necesita validar especificaciones técnicas? Haz clic aquí</span>
+          <span class="chev text-vermilion transition-transform shrink-0">▾</span>
+        </summary>
+        <ul class="mt-4 pt-4 border-t border-sand space-y-2.5 text-sm text-[#3F3D38] leading-relaxed">
+          <li>• Integración oficial aprobada con <strong>Meta WhatsApp Cloud API</strong> y <strong>Google Workspace OAuth</strong>.</li>
+          <li>• Facturación Electrónica, Documento Soporte (<code class="font-mono text-xs">CUDS</code>) y Nómina Electrónica (<code class="font-mono text-xs">CUNE</code>) vía <strong>Factus</strong> (Res. 165/000167/000013 DIAN) + Plan Único de Cuentas (PUC) y Exógena <code class="font-mono text-xs">1001/1007</code>.</li>
+          <li>• Pasarelas <strong>Davipay / ePayco</strong> y <strong>Bold</strong> bajo cumplimiento <strong>Ley 1480/SIC</strong> y protección de datos <strong>Ley 1581</strong> (cifrado TLS 1.2/1.3 y AES-256).</li>
+        </ul>
+      </details>
+    </section>
+
+  </main>
+
+  <!-- =========================================================
+       2.7. FOOTER OFICIAL DIAZLAB.ONLINE
+       ========================================================= -->
+  <footer id="contacto" class="border-t border-sand bg-paperAlt px-4 sm:px-6 py-10 text-xs sm:text-sm text-stone">
+    <div class="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div class="flex items-start sm:items-center gap-4">
+        <div class="w-14 h-14 rounded-2xl bg-white border border-sand p-1.5 shrink-0 flex items-center justify-center">
+          <img src="../brand/logo%20DLA.svg" alt="Diaz Lab Automation" class="w-full h-full object-contain" />
+        </div>
+        <div class="space-y-1">
+          <div class="font-semibold text-ink">
+            Diaz Lab Automation · Barranquilla, Atlántico, Colombia
+          </div>
+          <div>
+            <a href="mailto:contacto@diazlab.online" class="hover:text-ink underline decoration-sand">contacto@diazlab.online</a>
+            ·
+            WhatsApp <a href="https://wa.me/573332792837" target="_blank" rel="noopener noreferrer" data-wa-link="footer" class="hover:text-ink underline decoration-sand">+57 333 2792837</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium text-ink">
+        <a href="https://frant.app" class="hover:underline">Frant ERP (frant.app)</a>
+        <a href="https://frant.app/login" class="text-vermilion hover:underline">Iniciar Sesión</a>
+        <a href="https://frant.app/privacy" class="hover:underline">Política de Privacidad</a>
+        <a href="https://frant.app/terms" class="hover:underline">Términos y Condiciones</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Menú móvil
+    const mobileBtn = document.getElementById('mobile-menu-btn');
+    const mobileMenu = document.getElementById('mobile-menu');
+    mobileBtn?.addEventListener('click', () => mobileMenu.classList.toggle('hidden'));
+    document.querySelectorAll('.mobile-nav-link').forEach((link) => {
+      link.addEventListener('click', () => mobileMenu.classList.add('hidden'));
+    });
+
+    // Configurador Rápido en 3 pasos
+    let selectedBiz = 'Óptica';
+    let selectedBranches = '1';
+
+    const bizBtns = document.querySelectorAll('.biz-btn');
+    const branchBtns = document.querySelectorAll('.branch-btn');
+    const mountChecks = document.querySelectorAll('.mount-check');
+
+    const sumBiz = document.getElementById('sum-biz');
+    const sumItems = document.getElementById('sum-items');
+    const sumBranches = document.getElementById('sum-branches');
+    const waConfigBtn = document.getElementById('wa-config-btn');
+
+    function getTrackedSuffix() {
+      const params = new URLSearchParams(window.location.search);
+      const tracked = ['utm_source', 'utm_medium', 'utm_campaign', 'ctwa_clid']
+        .map((k) => (params.get(k) ? `${k}:${params.get(k)}` : null))
+        .filter(Boolean);
+      return tracked.length ? `\n[Ref: ${tracked.join(' | ')}]` : '';
+    }
+
+    function updateConfigurator() {
+      bizBtns.forEach((btn) => {
+        const active = btn.dataset.biz === selectedBiz;
+        btn.className = active
+          ? 'biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-ink bg-ink text-white transition cursor-pointer'
+          : 'biz-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-sand bg-paperAlt text-stone hover:text-ink transition cursor-pointer';
+      });
+
+      branchBtns.forEach((btn) => {
+        const active = btn.dataset.branches === selectedBranches;
+        btn.className = active
+          ? 'branch-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-vermilion bg-vermilion text-white transition cursor-pointer text-center'
+          : 'branch-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-sand bg-paperAlt text-stone hover:text-ink transition cursor-pointer text-center';
+      });
+
+      const chosen = Array.from(mountChecks)
+        .filter((c) => c.checked)
+        .map((c) => c.value);
+
+      sumBiz.textContent = selectedBiz;
+      sumBranches.textContent = selectedBranches;
+      sumItems.innerHTML = chosen.length
+        ? chosen.map((item) => `<li>✓ ${item}</li>`).join('')
+        : '<li class="text-white/55">Selecciona al menos una opción</li>';
+
+      const text = `Hola Diaz Lab Automation, quiero cotizar mi proyecto desde diazlab.online:\n• Negocio: ${selectedBiz}\n• Sedes: ${selectedBranches}\n• Qué quiero montar:\n${
+        chosen.length ? chosen.map((c) => `- ${c}`).join('\n') : '- Asesoría inicial'
+      }${getTrackedSuffix()}`;
+
+      waConfigBtn.href = `https://wa.me/573332792837?text=${encodeURIComponent(text)}`;
+    }
+
+    bizBtns.forEach((btn) => btn.addEventListener('click', () => {
+      selectedBiz = btn.dataset.biz;
+      updateConfigurator();
+    }));
+
+    branchBtns.forEach((btn) => btn.addEventListener('click', () => {
+      selectedBranches = btn.dataset.branches;
+      updateConfigurator();
+    }));
+
+    mountChecks.forEach((chk) => chk.addEventListener('change', updateConfigurator));
+
+    updateConfigurator();
+
+    // Propagación de UTM y ctwa_clid hacia enlaces estáticos de WhatsApp
+    (function appendTrackingToStaticWa() {
+      const suffix = getTrackedSuffix();
+      if (!suffix) return;
+      document.querySelectorAll('a[data-wa-link]').forEach((a) => {
+        const url = new URL(a.href);
+        const existing = url.searchParams.get('text') || '';
+        url.searchParams.set('text', `${existing}${suffix}`.trim());
+        a.href = url.toString();
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -111,6 +111,7 @@ export const QuickCustomerModal: React.FC<QuickCustomerModalProps> = ({
                             </label>
                             <input 
                                 type="text"
+                                data-tour="input-quick-customer-name"
                                 value={quickCustName}
                                 onChange={(e) => setQuickCustName(e.target.value)}
                                 placeholder={quickCustType === 'empresa' ? 'Ej: Distribuidora S.A.S.' : 'Ej: Juan Pablo'}
@@ -202,6 +203,7 @@ export const QuickCustomerModal: React.FC<QuickCustomerModalProps> = ({
                         </button>
                         <button
                             type="submit"
+                            data-tour="btn-quick-customer-save"
                             disabled={quickCustSaving}
                             className="px-5 py-2 text-xs font-mono font-bold uppercase tracking-wider bg-[#D9381E] text-white hover:bg-[#b82a13] transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5 border-0"
                         >

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { InvoiceItemInput, Product } from '../types/invoice.types';
+import type { BankAccountOption, InvoiceItemInput, Product } from '../types/invoice.types';
 import { formatPrice } from '../functions/invoiceCalculators';
 import {
     resolveStoreVertical,
@@ -83,11 +83,13 @@ export interface CreateInvoiceModalProps {
     setCustomTransferBank: (b: string) => void;
     transferDestinationAccount: string;
     setTransferDestinationAccount: (acc: string) => void;
-    bankAccounts: any[];
+    bankAccounts: BankAccountOption[];
     abono: string;
     setAbono: (a: string) => void;
     abonoPaymentMethod: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi';
     setAbonoPaymentMethod: (pm: 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi') => void;
+    abonoBankAccountId: string;
+    setAbonoBankAccountId: (id: string) => void;
     installmentsCount: number | string;
     setInstallmentsCount: (c: number | string) => void;
     installmentFrequency: 'semanal' | 'quincenal' | 'mensual';
@@ -114,6 +116,8 @@ export interface CreateInvoiceModalProps {
     tipAmount: number;
     totalAmount: number;
     employees: any[];
+    isSubmitting?: boolean;
+    submitError?: string | null;
 }
 
 export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
@@ -179,6 +183,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
     setAbono,
     abonoPaymentMethod,
     setAbonoPaymentMethod,
+    abonoBankAccountId,
+    setAbonoBankAccountId,
     installmentsCount,
     setInstallmentsCount,
     installmentFrequency,
@@ -200,7 +206,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
     taxAmount,
     tipAmount,
     totalAmount,
-    employees
+    employees,
+    isSubmitting = false,
+    submitError = null
 }) => {
     const dropdownRef = useRef<HTMLDivElement>(null);
     const vertical = resolveStoreVertical(clientProfile?.category);
@@ -333,6 +341,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                             <span>1. Datos del Cliente / Comprador</span>
                                             <button
                                                 type="button"
+                                                data-tour="btn-pos-new-customer"
                                                 onClick={() => openQuickCustomerModal()}
                                                 className="px-2 py-0.5 bg-[#161616] text-[#F6F4EE] hover:bg-[#D9381E] text-[10px] font-mono font-bold uppercase tracking-wider transition cursor-pointer flex items-center gap-1 border-0"
                                                 title="Registrar nuevo cliente sin salir de la factura"
@@ -368,6 +377,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                             <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Nombre del Cliente *</label>
                                             <input 
                                                 type="text" 
+                                                data-tour="input-pos-customer-name"
                                                 className="bg-white border border-[#E2DFD7] p-3 text-xs text-[#161616] outline-none focus:border-[#161616] transition rounded-none font-sans font-semibold w-full" 
                                                 value={customerName} 
                                                 onChange={(e) => {
@@ -469,6 +479,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                 <div className="pt-6 border-t border-[#E2DFD7] flex justify-end">
                                     <button
                                         type="button"
+                                        data-tour="btn-pos-step1-next"
                                         onClick={() => setFormStep(2)}
                                         className="bg-[#161616] hover:bg-[#2c2c2c] text-white border-0 px-8 py-3 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer shadow-sm flex items-center gap-2 transition"
                                     >
@@ -539,6 +550,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#6B6862] text-[16px] pointer-events-none">search</span>
                                                             <input
                                                                 type="text"
+                                                                data-tour="input-pos-product-search"
                                                                 placeholder={products.length === 0 ? 'Sin productos en inventario...' : `Buscar entre ${products.length} producto(s)...`}
                                                                 value={item.productSearch}
                                                                 onChange={(e) => handleItemChange(index, 'productSearch', e.target.value)}
@@ -636,6 +648,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                                     {suggestions.slice(0, 15).map((sug, sIdx) => (
                                                                         <div
                                                                             key={sIdx}
+                                                                            data-tour="dropdown-pos-product-option"
                                                                             onMouseDown={(e) => {
                                                                                 e.preventDefault();
                                                                                 handleSelectProduct(index, sug);
@@ -675,6 +688,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                     <label className="text-[10px] text-[#6B6862] font-bold uppercase tracking-wider">Precio Unit. ($) *</label>
                                                     <input
                                                         type="number"
+                                                        step="any"
                                                         min="0"
                                                         value={item.price}
                                                         onFocus={(e) => e.target.select()}
@@ -687,6 +701,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                     <label className="text-[10px] text-[#6B6862] font-bold uppercase tracking-wider">Dto. (%)</label>
                                                     <input
                                                         type="number"
+                                                        step="any"
                                                         min="0"
                                                         max="100"
                                                         value={item.discountPercentage || 0}
@@ -720,7 +735,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                     ))}
                                 </div>
 
-                                <div className="pt-3 flex flex-wrap gap-2">
+                                <div data-tour="btn-pos-add-item-or-lens" className="pt-3 flex flex-wrap gap-2">
                                     <button
                                         type="button"
                                         onClick={handleAddItem}
@@ -746,6 +761,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                     </button>
                                     <button
                                         type="button"
+                                        data-tour="btn-pos-step2-next"
                                         onClick={() => setFormStep(3)}
                                         className="bg-[#161616] hover:bg-[#2c2c2c] text-white border-0 px-8 py-3 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer shadow-sm flex items-center gap-2 transition"
                                     >
@@ -772,6 +788,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                         <div className="flex flex-col gap-1.5">
                                             <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Método de Pago *</label>
                                             <select 
+                                                data-tour="select-pos-payment-method"
                                                 className="bg-white border border-[#E2DFD7] p-3 text-xs text-[#161616] outline-none focus:border-[#161616] transition rounded-none font-bold cursor-pointer"
                                                 value={paymentMethod}
                                                 onChange={(e) => setPaymentMethod(e.target.value as any)}
@@ -837,10 +854,19 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                         <select
                                                             className="bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] font-semibold outline-none cursor-pointer rounded-none"
                                                             value={transferDestinationAccount}
-                                                            onChange={(e) => setTransferDestinationAccount(e.target.value)}
+                                                            onChange={(e) => {
+                                                                const selectedLabel = e.target.value;
+                                                                setTransferDestinationAccount(selectedLabel);
+                                                                const matched = bankAccounts.find(
+                                                                    (acc) => `${acc.bank_name} - ${acc.account_type} (${acc.account_number})` === selectedLabel
+                                                                );
+                                                                if (paymentMethod === 'credito' && abonoPaymentMethod === 'transferencia') {
+                                                                    setAbonoBankAccountId(matched ? matched.id : '');
+                                                                }
+                                                            }}
                                                         >
                                                             <option value="">-- Seleccionar Cuenta Destino --</option>
-                                                            {bankAccounts.map((acc: any) => (
+                                                            {bankAccounts.map((acc) => (
                                                                 <option key={acc.id} value={`${acc.bank_name} - ${acc.account_type} (${acc.account_number})`}>
                                                                     {acc.bank_name} - {acc.account_type} ({acc.account_number})
                                                                 </option>
@@ -867,6 +893,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                     <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Abono Inicial ($)</label>
                                                     <input
                                                         type="number"
+                                                        step="any"
                                                         min="0"
                                                         className="bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] font-mono font-bold outline-none rounded-none"
                                                         value={abono}
@@ -875,20 +902,55 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                 </div>
 
                                                 {(parseFloat(abono) || 0) > 0 && (
-                                                    <div className="flex flex-col gap-1.5 animate-fade-in">
-                                                        <label className="text-[11px] uppercase tracking-wider text-[#D9381E] font-bold">Método de Pago del Abono Inicial *</label>
-                                                        <select
-                                                            className="bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] font-semibold outline-none cursor-pointer rounded-none"
-                                                            value={abonoPaymentMethod}
-                                                            onChange={(e) => setAbonoPaymentMethod(e.target.value as any)}
-                                                        >
-                                                            <option value="efectivo">💵 Efectivo</option>
-                                                            <option value="transferencia">🏦 Transferencia Bancaria</option>
-                                                            <option value="tarjeta_debito">💳 Tarjeta de Débito</option>
-                                                            <option value="tarjeta_credito">💳 Tarjeta de Crédito</option>
-                                                            <option value="sistecredito">🛍️ Sistecrédito</option>
-                                                            <option value="addi">⚡ Addi</option>
-                                                        </select>
+                                                    <div className="space-y-3 animate-fade-in">
+                                                        <div className="flex flex-col gap-1.5">
+                                                            <label className="text-[11px] uppercase tracking-wider text-[#D9381E] font-bold">Método de Pago del Abono Inicial *</label>
+                                                            <select
+                                                                className="bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] font-semibold outline-none cursor-pointer rounded-none"
+                                                                value={abonoPaymentMethod}
+                                                                onChange={(e) => {
+                                                                    const nextPm = e.target.value as 'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi';
+                                                                    setAbonoPaymentMethod(nextPm);
+                                                                    if (nextPm !== 'transferencia') {
+                                                                        setAbonoBankAccountId('');
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <option value="efectivo">💵 Efectivo</option>
+                                                                <option value="transferencia">🏦 Transferencia Bancaria</option>
+                                                                <option value="tarjeta_debito">💳 Tarjeta de Débito</option>
+                                                                <option value="tarjeta_credito">💳 Tarjeta de Crédito</option>
+                                                                <option value="sistecredito">🛍️ Sistecrédito</option>
+                                                                <option value="addi">⚡ Addi</option>
+                                                            </select>
+                                                        </div>
+
+                                                        {abonoPaymentMethod === 'transferencia' && bankAccounts && bankAccounts.length > 0 && (
+                                                            <div className="flex flex-col gap-1.5 animate-fade-in">
+                                                                <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">
+                                                                    Cuenta Bancaria Destino del Abono (Banco / Nequi)
+                                                                </label>
+                                                                <select
+                                                                    className="bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] font-semibold outline-none cursor-pointer rounded-none"
+                                                                    value={abonoBankAccountId}
+                                                                    onChange={(e) => {
+                                                                        const selectedId = e.target.value;
+                                                                        setAbonoBankAccountId(selectedId);
+                                                                        const matched = bankAccounts.find((acc) => acc.id === selectedId);
+                                                                        setTransferDestinationAccount(
+                                                                            matched ? `${matched.bank_name} - ${matched.account_type} (${matched.account_number})` : ''
+                                                                        );
+                                                                    }}
+                                                                >
+                                                                    <option value="">-- Seleccionar Cuenta Bancaria (1110 / 1120) --</option>
+                                                                    {bankAccounts.map((acc) => (
+                                                                        <option key={acc.id} value={acc.id}>
+                                                                            {acc.bank_name} - {acc.account_type} ({acc.account_number})
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
 
@@ -965,6 +1027,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                     <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Costo de Domicilio ($)</label>
                                                     <input
                                                         type="number"
+                                                        step="any"
                                                         min="0"
                                                         className="bg-white border border-[#E2DFD7] p-3 text-xs text-[#161616] font-mono font-bold outline-none rounded-none"
                                                         value={deliveryFee}
@@ -1011,6 +1074,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                     </button>
                                     <button
                                         type="button"
+                                        data-tour="btn-pos-step3-next"
                                         onClick={() => setFormStep(4)}
                                         className="bg-[#161616] hover:bg-[#2c2c2c] text-white border-0 px-8 py-3 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer shadow-sm flex items-center gap-2 transition"
                                     >
@@ -1167,22 +1231,35 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                     </div>
                                 </div>
 
+                                {/* Banner de Error Inline (visible aunque Chrome bloquee alertas) */}
+                                {submitError && (
+                                    <div className="p-3 bg-[#FFF5F5] border-l-4 border-[#D9381E] text-xs text-[#C5221F] font-medium flex items-start gap-2 animate-fade-in">
+                                        <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
+                                        <span>{submitError}</span>
+                                    </div>
+                                )}
+
                                 {/* Botones de Navegación del Paso 4 */}
                                 <div className="pt-6 border-t border-[#E2DFD7] flex justify-between items-center pb-4">
                                     <button
                                         type="button"
+                                        disabled={isSubmitting}
                                         onClick={() => setFormStep(3)}
-                                        className="bg-white border border-[#E2DFD7] hover:border-[#161616] text-[#161616] px-5 py-2.5 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer flex items-center gap-1.5 transition"
+                                        className="bg-white border border-[#E2DFD7] hover:border-[#161616] text-[#161616] px-5 py-2.5 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer flex items-center gap-1.5 transition disabled:opacity-50"
                                     >
                                         <span className="material-symbols-outlined text-[16px]">arrow_back</span>
                                         Atrás
                                     </button>
                                     <button 
                                         type="submit" 
-                                        className="bg-[#D9381E] hover:bg-[#b82e18] text-white border-0 px-8 py-3.5 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer shadow-md flex items-center gap-2 transition"
+                                        data-tour="btn-submit-invoice"
+                                        disabled={isSubmitting}
+                                        className="bg-[#D9381E] hover:bg-[#b82e18] text-white border-0 px-8 py-3.5 text-xs font-bold uppercase tracking-wider rounded-none cursor-pointer shadow-md flex items-center gap-2 transition disabled:opacity-60"
                                     >
-                                        <span className="material-symbols-outlined text-[16px]">receipt_long</span>
-                                        EMITIR FACTURA DE VENTA 🧾
+                                        <span className={`material-symbols-outlined text-[16px] ${isSubmitting ? 'animate-spin' : ''}`}>
+                                            {isSubmitting ? 'sync' : 'receipt_long'}
+                                        </span>
+                                        {isSubmitting ? 'EMITIENDO FACTURA...' : 'EMITIR FACTURA DE VENTA 🧾'}
                                     </button>
                                 </div>
                             </div>

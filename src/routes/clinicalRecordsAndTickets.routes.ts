@@ -80,6 +80,12 @@ import { asyncHandler } from '../middlewares/errorHandler';
 import { StructuredLogger } from '../utils/structuredLogger';
 import { verifyPassword, hashPassword, isHashedPassword } from '../utils/passwordUtils';
 import { runAutoFixAgent } from '../agents/autoFixAgent';
+import {
+  createSupportTicketRecord,
+  listAdminSupportTickets,
+  listClientSupportTickets,
+  resolveAdminSupportTicket,
+} from '../services/supportTicketService';
 import { getPublicCatalog, createCatalogOrder } from '../services/catalogService';
 import { SupportAiService } from '../services/supportAiService';
 import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
@@ -287,52 +293,50 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
   // ENDPOINTS DE TICKETS DE SOPORTE E IA AUTOFIX
   // ==========================================
 
-  // Obtener lista de tickets de soporte
+  // Obtener lista de tickets de soporte del tenant
   app.get('/api/clients/:clientId/support-tickets', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId } = req.params;
-      const result = await pool.query(
-        `SELECT * FROM support_tickets WHERE client_id = $1 ORDER BY created_at DESC`,
-        [clientId]
-      );
-      res.json({ success: true, tickets: result.rows });
+      const tickets = await listClientSupportTickets(String(req.params.clientId));
+      res.json({ success: true, tickets });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // Crear ticket de soporte (Manual o por Captura de Excepción) y disparar AutoFix por IA
+  // Crear ticket de soporte (Manual o desde Copiloto IA) y disparar AutoFix seguro por IA
   app.post('/api/clients/:clientId/support-tickets', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId } = req.params;
-      const { title, description, category, stackTrace } = req.body;
+      const clientId = String(req.params.clientId);
+      const { title, description, category, stackTrace, contextMeta } = req.body || {};
 
       if (!title || !description) {
         return res.status(400).json({ success: false, error: 'Título y descripción del problema son obligatorios.' });
       }
 
-      const ticketCode = `TCK-${Date.now().toString().slice(-6)}`;
-      const userObj = (req as any).user;
-      const userName = userObj?.username || userObj?.phone || 'Usuario ERP';
+      const userObj = (req as any).user || {};
+      const userName = userObj.name || userObj.username || userObj.phone || 'Usuario ERP';
+      const userRole = userObj.employeeRole || userObj.role || 'operador';
 
-      const result = await pool.query(
-        `INSERT INTO support_tickets (client_id, ticket_code, created_by_user_name, title, description, category, status, stack_trace)
-         VALUES ($1, $2, $3, $4, $5, $6, 'ai_fixing', $7)
-         RETURNING *`,
-        [clientId, ticketCode, userName, title, description, category || 'general', stackTrace || null]
-      );
+      const ticket = await createSupportTicketRecord({
+        clientId,
+        userId: userObj.employeeId || userObj.userId || userObj.id || null,
+        userName,
+        userRole,
+        title: String(title),
+        description: String(description),
+        category: category ? String(category) : 'general',
+        stackTrace: stackTrace ? String(stackTrace) : null,
+        contextMeta: contextMeta && typeof contextMeta === 'object' ? contextMeta : null,
+      });
 
-      const ticket = result.rows[0];
-
-      // Disparar IA AutoFix en segundo plano
-      runAutoFixAgent(clientId as string, ticket.id).catch(err => {
-        console.error(`[AutoFix Background Error]:`, err);
+      runAutoFixAgent(clientId, ticket.id).catch((err) => {
+        console.error('[AutoFix Background Error]:', err);
       });
 
       res.json({
         success: true,
-        message: 'Ticket creado exitosamente. La IA AutoFix está evaluando el caso.',
-        ticket: ticket
+        message: 'Ticket creado exitosamente. El diagnóstico seguro de IA está evaluando el caso.',
+        ticket,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -347,6 +351,49 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
       res.json({ success: true, result: fixResult });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Bandeja global de Tickets Escalados para SuperAdmin de Plataforma
+  const requireGlobalSuperAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const u: any = req.user;
+    const isGlobal =
+      u?.role === 'superadmin' ||
+      Boolean(u?.is_global_admin) ||
+      (u?.role === 'admin' && ['admin', 'client_admin'].includes(String(u?.clientId || '')));
+    if (!u || !isGlobal) {
+      return res.status(403).json({ success: false, error: 'Solo el SuperAdministrador global puede acceder a esta bandeja.' });
+    }
+    next();
+  };
+
+  app.get('/api/admin/support-tickets', authenticateToken as any, requireGlobalSuperAdmin as any, async (req: Request, res: Response) => {
+    try {
+      const status = String(req.query.status || 'all').toLowerCase();
+      const data = await listAdminSupportTickets(status);
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.put('/api/admin/support-tickets/:ticketId/resolve', authenticateToken as any, requireGlobalSuperAdmin as any, async (req: Request, res: Response) => {
+    try {
+      const ticketId = String(req.params.ticketId);
+      const { resolutionNote, status } = req.body || {};
+      const u: any = (req as any).user || {};
+      const adminName = String(u.name || u.username || 'SuperAdmin');
+      const nextStatus = status === 'escalated_human' || status === 'ai_resolved' ? status : 'closed';
+
+      const updated = await resolveAdminSupportTicket(
+        ticketId,
+        adminName,
+        String(resolutionNote || ''),
+        nextStatus
+      );
+      res.json({ success: true, ticket: updated });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err.message });
     }
   });
 

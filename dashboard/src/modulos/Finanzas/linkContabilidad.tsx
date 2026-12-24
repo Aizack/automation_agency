@@ -1,8 +1,21 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
+import { getCategoryLabel } from '../../data/pucExpenseCategories';
 import type { AccountingModuleProps, AccountingSummary, TopProduct, DailyTrendItem, FixedExpense, AccountingInvoiceItem } from './types/finanzas.types';
-export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, onNavigateTab }) => {
+import { AccountingLedgersTab } from './components/AccountingLedgersTab';
+import { AccountingTaxExogenaTab } from './components/AccountingTaxExogenaTab';
+import { AccountingTreasuryBalanceTab } from './components/AccountingTreasuryBalanceTab';
+import { AccountingPucTreeAndLocksTab } from './components/AccountingPucTreeAndLocksTab';
+import { PaywallUpgradeBanner } from '../../components/PaywallUpgradeBanner';
+
+export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
+  clientId,
+  onNavigateTab,
+  canFullPuc = true,
+  canExogena = true,
+  canPeriodLocks = true,
+  currentPlanLabel,
+}) => {
   const [period, setPeriod] = useState<'day' | 'week' | 'month' | 'quarter' | 'semester' | 'year'>('month');
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1); // 1-12
@@ -17,16 +30,20 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
   const [activeTableTab, setActiveTableTab] = useState<'incomes' | 'expenses'>('incomes');
   const [tableSearch, setTableSearch] = useState('');
   const [loading, setLoading] = useState(true);
-
-  // Modal para agregar gasto (Fijo u Ocasional)
-  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
-  const [expenseConcept, setExpenseConcept] = useState('');
-  const [expenseCategory, setExpenseCategory] = useState('operativo');
-  const [expenseType, setExpenseType] = useState<'fijo' | 'ocasional'>('fijo');
-  const [expenseDate, setExpenseDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
-  const [expenseAmount, setExpenseAmount] = useState('');
-  const [expenseNotes, setExpenseNotes] = useState('');
-  const [savingExpense, setSavingExpense] = useState(false);
+  const [activeSubTab, setActiveSubTab] = useState<'resumen' | 'libros' | 'impuestos' | 'balance' | 'puc'>('resumen');
+  const [incomeStatement, setIncomeStatement] = useState<{
+    operatingIncome: number;
+    salesReturns: number;
+    netOperatingRevenue: number;
+    costOfSales: number;
+    grossProfit: number;
+    grossMarginPct: number;
+    totalOpExpenses: number;
+    operatingProfit: number;
+    financialExpenses: number;
+    netIncomeBeforeTaxes: number;
+    netMarginPct: number;
+  } | null>(null);
 
   const fetchAccountingData = async () => {
     try {
@@ -35,12 +52,13 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
         ? `month=${selectedMonth}&year=${selectedYear}`
         : `period=${period}`;
 
-      const [sumRes, topRes, trendRes, expRes, invRes] = await Promise.all([
+      const [sumRes, topRes, trendRes, expRes, invRes, isRes] = await Promise.all([
         fetch(`/api/clients/${clientId}/accounting/summary?${queryParams}`),
         fetch(`/api/clients/${clientId}/accounting/top-products?${queryParams}&limit=10`),
         fetch(`/api/clients/${clientId}/accounting/daily-trend?${queryParams}`),
         fetch(`/api/clients/${clientId}/fixed-expenses?${queryParams}`),
-        fetch(`/api/clients/${clientId}/accounting/invoices?${queryParams}`)
+        fetch(`/api/clients/${clientId}/accounting/invoices?${queryParams}`),
+        fetch(`/api/clients/${clientId}/accounting/income-statement?month=${selectedMonth}&year=${selectedYear}`)
       ]);
 
       const sumJson = await sumRes.json();
@@ -48,12 +66,14 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
       const trendJson = await trendRes.json();
       const expJson = await expRes.json();
       const invJson = await invRes.json();
+      const isJson = await isRes.json();
 
       if (sumJson.success) setSummary(sumJson);
       if (topJson.success) setTopProducts(topJson.products || []);
       if (trendJson.success) setDailyTrend(trendJson.trend || []);
       if (expJson.success) setFixedExpenses(expJson.expenses || []);
       if (invJson.success) setInvoicesList(invJson.invoices || []);
+      if (isJson.success && isJson.summary) setIncomeStatement(isJson.summary);
     } catch (err) {
       console.error("Error al cargar módulo de contabilidad:", err);
     } finally {
@@ -65,52 +85,26 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
     fetchAccountingData();
   }, [clientId, period, selectedMonth, selectedYear, isSpecificMonthMode]);
 
-  const handleAddFixedExpense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!expenseConcept || !expenseAmount) return;
+  const handleDeleteExpense = async (id: string, concept?: string) => {
+    const reason = prompt(`Motivo para anular "${concept || 'este gasto'}" (mínimo 5 caracteres):`);
+    if (!reason || reason.trim().length < 5) {
+      if (reason !== null) alert('Debes indicar un motivo válido (mínimo 5 caracteres).');
+      return;
+    }
     try {
-      setSavingExpense(true);
-      const res = await fetch(`/api/clients/${clientId}/fixed-expenses`, {
-        method: 'POST',
+      const res = await fetch(`/api/clients/${clientId}/fixed-expenses/${id}`, {
+        method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          concept: expenseConcept,
-          category: expenseCategory,
-          expense_type: expenseType,
-          expense_date: expenseDate,
-          amount: parseFloat(expenseAmount),
-          notes: expenseNotes
-        })
+        body: JSON.stringify({ reason: reason.trim() }),
       });
       const json = await res.json();
       if (json.success) {
-        setIsExpenseModalOpen(false);
-        setExpenseConcept('');
-        setExpenseAmount('');
-        setExpenseNotes('');
-        setExpenseDate(new Date().toISOString().split('T')[0]);
-        setExpenseType('fijo');
         fetchAccountingData();
       } else {
-        alert(json.error || 'Error al guardar gasto.');
+        alert(json.error || 'No se pudo anular el gasto.');
       }
     } catch (err) {
-      alert('Error de conexión.');
-    } finally {
-      setSavingExpense(false);
-    }
-  };
-
-  const handleDeleteExpense = async (id: string) => {
-    if (!confirm('¿Deseas eliminar este registro de gasto?')) return;
-    try {
-      const res = await fetch(`/api/clients/${clientId}/fixed-expenses/${id}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (json.success) {
-        fetchAccountingData();
-      }
-    } catch (err) {
-      console.error('Error borrando gasto:', err);
+      console.error('Error anulando gasto:', err);
     }
   };
 
@@ -161,7 +155,10 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
     );
   });
 
-  const totalInvoicesSum = filteredInvoices.reduce((acc, curr) => acc + parseFloat(String(curr.total_amount || 0)), 0);
+  const totalInvoicesSum = filteredInvoices.reduce(
+    (acc, curr) => acc + parseFloat(String(curr.collected_amount ?? curr.total_amount ?? 0)),
+    0
+  );
   const totalFilteredExpensesSum = filteredExpenses.reduce((acc, curr) => acc + parseFloat(String(curr.amount || 0)), 0);
 
   return (
@@ -268,19 +265,94 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
         </div>
       </div>
 
-      {loading ? (
+      {/* Sub-pestañas de Contabilidad Formal (Fase 2 PUC / DIAN Exógena) */}
+      <div className="flex flex-wrap gap-1.5 border-b border-[#E2DFD7] pb-2">
+        {([
+          { id: 'resumen', label: '1. Resumen & P&G' },
+          { id: 'libros', label: '2. Libro Diario & Auxiliar' },
+          { id: 'impuestos', label: '3. Impuestos & Exógena DIAN' },
+          { id: 'balance', label: '4. Balance, Bancos & Pasarelas' },
+          { id: 'puc', label: '5. Árbol PUC & Cierres' },
+        ] as const).map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveSubTab(tab.id)}
+            className={`px-3.5 py-2 text-xs font-mono font-bold uppercase tracking-wider border transition cursor-pointer ${
+              activeSubTab === tab.id
+                ? 'bg-[#161616] text-[#F6F4EE] border-[#161616]'
+                : 'bg-white text-[#76746E] border-[#E2DFD7] hover:text-[#161616] hover:border-[#161616]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeSubTab === 'resumen' && (loading ? (
         <div className="flex flex-col items-center justify-center py-20 bg-white border border-[#E2DFD7] rounded-none">
           <div className="w-8 h-8 border-2 border-[#D9381E] border-t-transparent rounded-full animate-spin mb-3"></div>
           <p className="text-xs font-mono uppercase text-[#76746E] tracking-wider">Cargando estado contable...</p>
         </div>
       ) : (
         <>
+          {/* Estado de Resultados Contable (P&G Clases 4, 6 y 5 — Devengo Real) */}
+          {incomeStatement && (
+            <div className="bg-white border border-[#E2DFD7] p-4 space-y-3 shadow-xs">
+              <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[#E2DFD7] pb-2">
+                <div>
+                  <span className="text-[11px] font-mono uppercase tracking-widest text-[#76746E] block">
+                    Estado de Resultados Contable (NIIF / Clases 4 · 6 · 5 — Mes {selectedMonth}/{selectedYear})
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-[#76746E]">
+                  Margen Bruto: <strong className="text-[#161616]">{incomeStatement.grossMarginPct}%</strong> · Margen Neto: <strong className={incomeStatement.netIncomeBeforeTaxes >= 0 ? 'text-emerald-700' : 'text-[#D9381E]'}>{incomeStatement.netMarginPct}%</strong>
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="p-2.5 bg-[#FAF8F5] border border-[#E2DFD7]">
+                  <div className="text-[10px] font-mono uppercase text-[#76746E]">Ingresos Netos (41)</div>
+                  <div className="text-sm font-mono font-bold text-[#161616] mt-0.5">{formatCOP(incomeStatement.netOperatingRevenue)}</div>
+                  {incomeStatement.salesReturns > 0 && (
+                    <div className="text-[10px] font-mono text-[#D9381E]">Dev: -{formatCOP(incomeStatement.salesReturns)}</div>
+                  )}
+                </div>
+                <div className="p-2.5 bg-[#FAF8F5] border border-[#E2DFD7]">
+                  <div className="text-[10px] font-mono uppercase text-[#76746E]">Costo de Ventas (61)</div>
+                  <div className="text-sm font-mono font-bold text-[#76746E] mt-0.5">{formatCOP(incomeStatement.costOfSales)}</div>
+                </div>
+                <div className="p-2.5 bg-[#FAF8F5] border border-[#E2DFD7]">
+                  <div className="text-[10px] font-mono uppercase text-[#76746E]">Utilidad Bruta</div>
+                  <div className="text-sm font-mono font-bold text-emerald-700 mt-0.5">{formatCOP(incomeStatement.grossProfit)}</div>
+                </div>
+                <div className="p-2.5 bg-[#FAF8F5] border border-[#E2DFD7]">
+                  <div className="text-[10px] font-mono uppercase text-[#76746E]">Gastos Operativos (51/52)</div>
+                  <div className="text-sm font-mono font-bold text-[#D9381E] mt-0.5">{formatCOP(incomeStatement.totalOpExpenses)}</div>
+                </div>
+                <div className="p-2.5 bg-[#FAF8F5] border border-[#E2DFD7]">
+                  <div className="text-[10px] font-mono uppercase text-[#76746E]">Gastos Financieros (53)</div>
+                  <div className="text-sm font-mono font-bold text-[#76746E] mt-0.5">{formatCOP(incomeStatement.financialExpenses)}</div>
+                </div>
+                <div className="p-2.5 bg-[#161616] text-[#F6F4EE] border border-[#161616]">
+                  <div className="text-[10px] font-mono uppercase text-[#A09D95]">Utilidad Neta Antes Imp.</div>
+                  <div className={`text-sm font-mono font-bold mt-0.5 ${incomeStatement.netIncomeBeforeTaxes >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {formatCOP(incomeStatement.netIncomeBeforeTaxes)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-[#E2DFD7] p-4.5 rounded-none flex justify-between items-center shadow-xs">
               <div>
-                <p className="text-[10px] text-[#76746E] font-mono font-bold uppercase tracking-wider">Total Ingresos</p>
+                <p className="text-[10px] text-[#76746E] font-mono font-bold uppercase tracking-wider">Ingresos Recaudados</p>
                 <p className="text-2xl font-bold text-[#161616] font-mono mt-1">{formatCOP(summary?.total_revenue || 0)}</p>
+                {(summary?.credit_financed_pending || 0) > 0 && (
+                  <p className="text-[10px] font-mono text-[#76746E] mt-1">
+                    Por cobrar cartera: <strong className="text-[#B45309]">{formatCOP(summary?.credit_financed_pending || 0)}</strong>
+                  </p>
+                )}
               </div>
               <div className="w-9 h-9 bg-[#FAF8F5] border border-[#E2DFD7] flex items-center justify-center text-[#D9381E]">
                 <span className="material-symbols-outlined text-[20px]">payments</span>
@@ -390,7 +462,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                         <th className="py-2.5 px-3">Asesor / Vendedor</th>
                         <th className="py-2.5 px-3">Método de Pago</th>
                         <th className="py-2.5 px-3 text-center">Estado</th>
-                        <th className="py-2.5 px-3 text-right">Total Ingreso</th>
+                        <th className="py-2.5 px-3 text-right">Recaudado Real</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E2DFD7]">
@@ -399,6 +471,9 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                         const formattedDate = isNaN(dateObj.getTime())
                           ? inv.created_at
                           : dateObj.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                        const totalVal = parseFloat(String(inv.total_amount || 0));
+                        const collectedVal = parseFloat(String(inv.collected_amount ?? totalVal));
+                        const pendingVal = parseFloat(String(inv.pending_balance ?? 0));
 
                         return (
                           <tr key={inv.id} className="hover:bg-[#FAF8F5]/80 transition-colors">
@@ -430,7 +505,12 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                               </span>
                             </td>
                             <td className="py-3 px-3 text-right font-mono font-bold text-[#161616] whitespace-nowrap">
-                              {formatCOP(parseFloat(String(inv.total_amount || 0)))}
+                              <span>{formatCOP(collectedVal)}</span>
+                              {(inv.is_credit_sale || pendingVal > 0.5) && (
+                                <span className="block text-[10px] font-normal text-[#76746E]">
+                                  Factura: {formatCOP(totalVal)} · Pend: {formatCOP(pendingVal)}
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -439,7 +519,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                     <tfoot>
                       <tr className="bg-[#FAF8F5] border-t-2 border-[#161616] font-mono font-bold text-xs">
                         <td colSpan={6} className="py-3 px-3 text-right uppercase text-[#76746E]">
-                          Total Ingresos ({filteredInvoices.length} facturas):
+                          Total Recaudado en Facturas ({filteredInvoices.length} registros):
                         </td>
                         <td className="py-3 px-3 text-right text-[#161616] text-sm">
                           {formatCOP(totalInvoicesSum)}
@@ -464,9 +544,11 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                       <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[#76746E] font-mono uppercase text-[10px] font-bold tracking-wider">
                         <th className="py-2.5 px-3">Fecha</th>
                         <th className="py-2.5 px-3">Tipo</th>
-                        <th className="py-2.5 px-3">Categoría</th>
+                        <th className="py-2.5 px-3">Categoría / PUC</th>
                         <th className="py-2.5 px-3">Concepto</th>
-                        <th className="py-2.5 px-3">Notas / Proveedor</th>
+                        <th className="py-2.5 px-3">Método</th>
+                        <th className="py-2.5 px-3">Responsable</th>
+                        <th className="py-2.5 px-3">Notas / Tercero</th>
                         <th className="py-2.5 px-3 text-right">Monto Gasto</th>
                         <th className="py-2.5 px-3 text-center">Acciones</th>
                       </tr>
@@ -492,15 +574,24 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                               </span>
                             </td>
                             <td className="py-3 px-3">
-                              <span className="text-[10px] uppercase font-mono font-bold text-[#76746E] px-2 py-0.5 bg-[#FAF8F5] rounded-none border border-[#E2DFD7]">
-                                {exp.category}
+                              <span className="text-[10px] uppercase font-mono font-bold text-[#76746E] px-2 py-0.5 bg-[#FAF8F5] rounded-none border border-[#E2DFD7] block w-fit">
+                                {exp.category_label || getCategoryLabel(exp.category)}
                               </span>
+                              {exp.puc_code && (
+                                <span className="text-[9px] font-mono text-[#76746E]">PUC {exp.puc_code}</span>
+                              )}
                             </td>
                             <td className="py-3 px-3 font-serif font-bold text-[#161616]">
                               {exp.concept}
                             </td>
+                            <td className="py-3 px-3 font-mono text-[11px] uppercase text-[#161616]">
+                              {exp.payment_method || 'transferencia'}
+                            </td>
+                            <td className="py-3 px-3 font-mono text-[11px] text-[#76746E]">
+                              {exp.created_by || 'Usuario'}
+                            </td>
                             <td className="py-3 px-3 font-mono text-[#76746E] text-[11px]">
-                              {exp.notes || '—'}
+                              {exp.supplier_name ? `${exp.supplier_name} ` : ''}{exp.notes || '—'}
                             </td>
                             <td className="py-3 px-3 text-right font-mono font-bold text-[#D9381E] whitespace-nowrap">
                               {formatCOP(parseFloat(exp.amount || '0'))}
@@ -508,11 +599,11 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                             <td className="py-3 px-3 text-center">
                               <button
                                 type="button"
-                                onClick={() => handleDeleteExpense(exp.id)}
+                                onClick={() => handleDeleteExpense(exp.id, exp.concept)}
                                 className="text-[#76746E] hover:text-[#C5221F] p-1 rounded-none hover:bg-white border border-transparent hover:border-[#E2DFD7] transition cursor-pointer"
-                                title="Eliminar gasto"
+                                title="Anular gasto con motivo"
                               >
-                                <span className="material-symbols-outlined text-[16px]">delete</span>
+                                <span className="material-symbols-outlined text-[16px]">block</span>
                               </button>
                             </td>
                           </tr>
@@ -521,7 +612,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
                     </tbody>
                     <tfoot>
                       <tr className="bg-[#FAF8F5] border-t-2 border-[#161616] font-mono font-bold text-xs">
-                        <td colSpan={5} className="py-3 px-3 text-right uppercase text-[#76746E]">
+                        <td colSpan={7} className="py-3 px-3 text-right uppercase text-[#76746E]">
                           Total Gastos ({filteredExpenses.length} registros):
                         </td>
                         <td className="py-3 px-3 text-right text-[#D9381E] text-sm">
@@ -659,158 +750,46 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({ clientId, on
             )}
           </div>
         </>
+      ))}
+
+      {activeSubTab === 'libros' && (
+        canFullPuc ? (
+          <AccountingLedgersTab clientId={clientId} month={selectedMonth} year={selectedYear} />
+        ) : (
+          <PaywallUpgradeBanner
+            title="Libro Diario y Auxiliar PUC Completo"
+            description="Registra comprobantes manuales, consulta libros oficiales por tercero y revisa asientos detallados desde el Plan Escala."
+            requiredPlanLabel="Escala"
+            currentPlanLabel={currentPlanLabel}
+          />
+        )
       )}
-
-      {/* Modal Registrar Gasto Operativo */}
-      {isExpenseModalOpen && createPortal(
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-[99999] animate-fade-in" onClick={(e) => e.stopPropagation()}>
-          <div className="bg-[#F6F4EE] border border-[#161616] rounded-none p-6 max-w-md w-full space-y-4 shadow-2xl relative z-[100000] text-left" onClick={(e) => e.stopPropagation()}>
-            
-            {/* Header del Modal */}
-            <div className="flex justify-between items-center border-b border-[#E2DFD7] pb-3">
-              <div>
-                <span className="text-[10px] font-mono tracking-widest text-[#D9381E] uppercase block font-bold">EGRESOS & COSTOS</span>
-                <h4 className="font-serif text-lg font-bold text-[#161616] flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#D9381E] text-[20px]">account_balance_wallet</span>
-                  Registrar Gasto del Negocio
-                </h4>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setIsExpenseModalOpen(false)} 
-                className="text-[#76746E] hover:text-[#161616] cursor-pointer bg-transparent border-0 flex items-center justify-center p-1"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
-            <form onSubmit={handleAddFixedExpense} className="space-y-3.5 text-xs">
-              {/* Selector de Tipo de Gasto */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Tipo de Gasto *</label>
-                <div className="grid grid-cols-2 gap-2 p-1 bg-white border border-[#E2DFD7] rounded-none">
-                  <button
-                    type="button"
-                    onClick={() => setExpenseType('fijo')}
-                    className={`py-1.5 px-3 text-xs font-mono font-bold rounded-none transition border-0 cursor-pointer uppercase tracking-wider ${
-                      expenseType === 'fijo' 
-                        ? 'bg-[#161616] text-[#F6F4EE]' 
-                        : 'bg-transparent text-[#76746E] hover:text-[#161616]'
-                    }`}
-                  >
-                    <span>📌 Fijo Recurrente</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExpenseType('ocasional')}
-                    className={`py-1.5 px-3 text-xs font-mono font-bold rounded-none transition border-0 cursor-pointer uppercase tracking-wider ${
-                      expenseType === 'ocasional' 
-                        ? 'bg-[#161616] text-[#F6F4EE]' 
-                        : 'bg-transparent text-[#76746E] hover:text-[#161616]'
-                    }`}
-                  >
-                    <span>⚡ Ocasional</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Concepto del Gasto */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Concepto del Gasto *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder={expenseType === 'fijo' ? "Ej. Arriendo de Local, Servicios, Nómina" : "Ej. Reparación, Mantenimiento, Papelería"}
-                  value={expenseConcept}
-                  onChange={(e) => setExpenseConcept(e.target.value)}
-                  className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] outline-none focus:border-[#161616]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Categoría</label>
-                  <select
-                    value={expenseCategory}
-                    onChange={(e) => setExpenseCategory(e.target.value)}
-                    className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] outline-none cursor-pointer focus:border-[#161616] font-mono"
-                  >
-                    <option value="operativo">Arriendo / Local</option>
-                    <option value="servicios">Servicios Públicos</option>
-                    <option value="tecnologia">Internet / Software</option>
-                    <option value="mantenimiento">Mantenimiento</option>
-                    <option value="insumos">Insumos / Materiales</option>
-                    <option value="transporte">Transporte / Fletes</option>
-                    <option value="otros">Otros Gastos</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Monto ($ COP) *</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    placeholder="2000000"
-                    value={expenseAmount}
-                    onChange={(e) => setExpenseAmount(e.target.value)}
-                    className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#D9381E] font-mono font-bold outline-none focus:border-[#161616]"
-                  />
-                </div>
-              </div>
-
-              {/* Fecha del Gasto */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E] flex items-center justify-between">
-                  <span>Fecha del Gasto *</span>
-                  <span className="text-[10px] text-[#D9381E] font-bold flex items-center gap-1 font-mono">
-                    <span className="material-symbols-outlined text-[13px]">history</span>
-                    Imputación Histórica
-                  </span>
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={expenseDate}
-                  onChange={(e) => setExpenseDate(e.target.value)}
-                  className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] outline-none focus:border-[#161616] font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Notas Adicionales</label>
-                <textarea
-                  placeholder="Detalles del gasto, número de factura o justificación..."
-                  value={expenseNotes}
-                  onChange={(e) => setExpenseNotes(e.target.value)}
-                  className="w-full bg-white border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] outline-none resize-none h-16 focus:border-[#161616]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-[#E2DFD7]">
-                <button
-                  type="button"
-                  onClick={() => setIsExpenseModalOpen(false)}
-                  className="px-4 py-2 border border-[#E2DFD7] bg-white text-[#161616] font-mono font-bold text-xs rounded-none hover:bg-[#FAF8F5] cursor-pointer uppercase tracking-wider"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingExpense}
-                  className="px-5 py-2 bg-[#D9381E] hover:bg-[#b82e18] text-white font-mono font-bold text-xs rounded-none cursor-pointer shadow-xs transition-colors flex items-center gap-1.5 border-0 uppercase tracking-wider"
-                >
-                  {savingExpense ? (
-                    <><span className="material-symbols-outlined text-[16px] animate-spin">sync</span> Guardando...</>
-                  ) : (
-                    <><span className="material-symbols-outlined text-[16px]">save</span> Guardar Gasto</>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+      {activeSubTab === 'impuestos' && (
+        canExogena ? (
+          <AccountingTaxExogenaTab clientId={clientId} month={selectedMonth} year={selectedYear} />
+        ) : (
+          <PaywallUpgradeBanner
+            title="Impuestos DIAN y Medios Magnéticos (Exógena)"
+            description="Genera formatos 1001–1009, conciliación fiscal Form 300/350 y reportes auditados listos para DIAN desde el Plan Escala."
+            requiredPlanLabel="Escala"
+            currentPlanLabel={currentPlanLabel}
+          />
+        )
+      )}
+      {activeSubTab === 'balance' && (
+        <AccountingTreasuryBalanceTab clientId={clientId} />
+      )}
+      {activeSubTab === 'puc' && (
+        (canFullPuc || canPeriodLocks) ? (
+          <AccountingPucTreeAndLocksTab clientId={clientId} />
+        ) : (
+          <PaywallUpgradeBanner
+            title="Árbol PUC Jerárquico y Cierres de Período"
+            description="Administra el Plan Único de Cuentas NIIF completo y bloquea períodos contables cerrados desde el Plan Escala."
+            requiredPlanLabel="Escala"
+            currentPlanLabel={currentPlanLabel}
+          />
+        )
       )}
     </div>
   );

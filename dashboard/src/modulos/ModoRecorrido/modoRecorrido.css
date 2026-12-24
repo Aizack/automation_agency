@@ -1,0 +1,191 @@
+/* Animaciones tipo videojuego y fijación limpia del menú lateral real durante el Tutorial */
+
+@keyframes frantTargetGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 56, 30, 0.78), 0 0 18px rgba(217, 56, 30, 0.42);
+    outline: 2px solid #D9381E;
+    outline-offset: 2px;
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(217, 56, 30, 0), 0 0 28px rgba(255, 120, 90, 0.85);
+    outline: 2.5px solid #FF8C73;
+    outline-offset: 3px;
+  }
+}
+
+@keyframes frantPointerBob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes frantXpPop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34px) scale(0.95);
+  }
+}
+
+@keyframes frantMascotFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes frantTitleUnlock {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(12px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes frantTargetZoomPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1.02);
+  }
+}
+
+.frant-game-spotlight {
+  position: relative !important;
+  animation: frantTargetGlow 1.3s ease-in-out infinite !important;
+  z-index: 35 !important;
+}
+
+.frant-game-spotlight-zoom {
+  position: relative !important;
+  transform-origin: center !important;
+  animation:
+    frantTargetGlow 1.3s ease-in-out infinite,
+    frantTargetZoomPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+  z-index: 45 !important;
+}
+
+.frant-game-pointer {
+  animation: frantPointerBob 0.85s ease-in-out infinite;
+}
+
+.frant-xp-float {
+  animation: frantXpPop 1.25s ease-out forwards;
+}
+
+.frant-mascot-float {
+  animation: frantMascotFloat 2.4s ease-in-out infinite;
+}
+
+.frant-title-pop {
+  animation: frantTitleUnlock 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.tutorial-erp-shell aside#sidebarExpandable {
+  top: 48px !important;
+  height: calc(100vh - 48px) !important;
+  z-index: 90 !important;
+}
+
+.tutorial-erp-shell .top-header-zen {
+  position: relative !important;
+  top: auto !important;
+  z-index: 30 !important;
+}
+
+/* Empuja modales/portales ERP debajo de la barra superior del tutorial (48px) para no tapar el botón cerrar × */
+body.frant-tutorial-active .fixed.inset-0:not([data-tutorial-layer="true"]) {
+  top: 48px !important;
+  height: calc(100vh - 48px) !important;
+  max-height: calc(100vh - 48px) !important;
+}
+
+body.frant-tutorial-active .fixed.inset-0:not([data-tutorial-layer="true"]) > div {
+  max-height: calc(100vh - 68px) !important;
+}
+
+/* Mantiene el menú lateral real de Frant ERP expandido mientras FrantBot señala opciones del menú */
+@media (min-width: 768px) {
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned {
+    width: 268px !important;
+    overflow-y: auto !important;
+    box-shadow: 10px 0 28px rgba(0, 0, 0, 0.08) !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .brand-info,
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .nav-section-title {
+    display: block !important;
+    opacity: 1 !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .nav-text {
+    display: flex !important;
+    opacity: 1 !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .sidebar-footer {
+    display: flex !important;
+    opacity: 1 !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .sub-menu.open {
+    display: flex !important;
+  }
+
+  .tutorial-erp-shell .content-area.tutorial-content-shifted {
+    margin-left: 268px !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned {
+    display: flex !important;
+    width: min(268px, 82vw) !important;
+    overflow-y: auto !important;
+    z-index: 105 !important;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.25) !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .brand-info,
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .nav-section-title {
+    display: block !important;
+    opacity: 1 !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .nav-text,
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .sidebar-footer {
+    display: flex !important;
+    opacity: 1 !important;
+  }
+
+  .tutorial-erp-shell aside#sidebarExpandable.tutorial-sidebar-pinned .sub-menu.open {
+    display: flex !important;
+  }
+}

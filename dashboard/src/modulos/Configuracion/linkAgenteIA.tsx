@@ -1,4 +1,6 @@
 ﻿import React, { useState } from 'react';
+import { WaPaymentMethodsCard } from './components/WaPaymentMethodsCard';
+import { WaMetaTemplatesCard } from './components/WaMetaTemplatesCard';
 
 interface AgentContact {
   id: string;
@@ -1244,6 +1246,8 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
                   </label>
                 </div>
 
+                <WaPaymentMethodsCard clientId={clientId} />
+
                 <div className="flex justify-between items-center pt-4 border-t border-[#E2DFD7]/60">
                   <button
                     type="button"
@@ -1604,6 +1608,22 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
                           </button>
                         </div>
                       )}
+
+                      {/* Aviso Transparente sobre Cobro Directo de Plantillas UTILITY en Meta */}
+                      <div className="p-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-xl text-[11px] text-[#78350F] space-y-1">
+                        <p className="font-bold flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[15px] text-amber-600">payments</span>
+                          Transparencia de Costos Meta Cloud API (Plantillas UTILITY / Marketing)
+                        </p>
+                        <p className="leading-relaxed">
+                          Los mensajes iniciados por tu negocio fuera de la ventana de 24 horas (recordatorios de citas, avisos de cartera, cobranzas, entrega de facturas o campañas masivas) consumen crédito de conversación de WhatsApp y <strong>Meta los factura directamente al método de pago configurado en tu Business Manager (WABA)</strong> sin ningún recargo adicional de Frant ERP. Las respuestas dentro de la ventana de 24h a clientes que te escriben primero tienen tarifa $0 en Meta.
+                        </p>
+                      </div>
+
+                      <WaMetaTemplatesCard
+                        clientId={clientId}
+                        isMetaConnected={Boolean(metaToken && metaPhoneNumberId)}
+                      />
 
                       {/* Botón Plegable para Opciones Avanzadas / Manuales */}
                       <div className="pt-2 border-t border-[#E2DFD7] flex items-center justify-between">

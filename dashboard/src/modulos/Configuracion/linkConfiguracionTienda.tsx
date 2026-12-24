@@ -2,11 +2,14 @@
 import { authFetch as fetch } from '../../utils/api';
 import { SaaSErpAppearanceSettings } from '../../components/SaaSErpAppearanceSettings';
 import { SaaSErpPrintingSettings } from '../Impresion/linkImpresion';
+import { WaPaymentMethodsCard } from './components/WaPaymentMethodsCard';
+import { LinkSuscripcionYBold } from './linkSuscripcionYBold';
+import { COLOMBIA_TAX_REGIMES } from '../../data/pucExpenseCategories';
 
 interface StoreSettingsProps {
   clientId: string;
   onProfileUpdated: () => void;
-  initialSubTab?: 'profile' | 'security' | 'email' | 'appearance' | 'printing';
+  initialSubTab?: 'profile' | 'security' | 'email' | 'appearance' | 'printing' | 'subscription';
 }
 
 export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId, onProfileUpdated, initialSubTab }) => {
@@ -18,11 +21,17 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
   const [invoiceFooter, setInvoiceFooter] = useState('');
   const [category, setCategory] = useState('optica');
   const [personType, setPersonType] = useState('persona_juridica');
+  const [taxRegime, setTaxRegime] = useState('no_responsable_iva');
+  const [defaultTaxRate, setDefaultTaxRate] = useState('0');
+  const [pricesIncludeTax, setPricesIncludeTax] = useState(true);
+  const [isWithholdingAgent, setIsWithholdingAgent] = useState(false);
+  const [municipalityCode, setMunicipalityCode] = useState('11001');
+  const [ciiuCode, setCiiuCode] = useState('4773');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logos, setLogos] = useState<Array<{ fileName: string, url: string }>>([]);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoBuster, setLogoBuster] = useState(Date.now());
-  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'security' | 'email' | 'appearance' | 'printing'>(initialSubTab || 'profile');
+  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'security' | 'email' | 'appearance' | 'printing' | 'subscription'>(initialSubTab || 'profile');
 
   useEffect(() => {
     if (initialSubTab) {
@@ -206,8 +215,15 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
           setPhone(json.data.phoneNumber || '');
           setEmail(json.data.email || '');
           setInvoiceFooter(json.data.invoiceFooter || '');
-          setCategory(json.data.category || 'optica');
+          const normalizedCat = json.data.category === 'general' ? 'comercio' : (json.data.category || 'optica');
+          setCategory(normalizedCat);
           setPersonType(json.data.personType || json.data.person_type || 'persona_juridica');
+          setTaxRegime(json.data.tax_regime || 'no_responsable_iva');
+          setDefaultTaxRate(String(json.data.default_tax_rate ?? 0));
+          setPricesIncludeTax(json.data.prices_include_tax !== undefined ? Boolean(json.data.prices_include_tax) : true);
+          setIsWithholdingAgent(Boolean(json.data.is_withholding_agent));
+          setMunicipalityCode(json.data.municipality_code || '11001');
+          setCiiuCode(json.data.ciiu_code || '4773');
           setLogoUrl(json.data.logo_url || null);
 
           // Cargar datos MFA
@@ -440,7 +456,13 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
           email,
           invoice_footer: invoiceFooter,
           category,
-          person_type: personType
+          person_type: personType,
+          tax_regime: taxRegime,
+          default_tax_rate: taxRegime === 'no_responsable_iva' ? 0 : (parseFloat(defaultTaxRate) || 0),
+          prices_include_tax: pricesIncludeTax,
+          is_withholding_agent: isWithholdingAgent,
+          municipality_code: municipalityCode.trim() || '11001',
+          ciiu_code: ciiuCode.trim() || '4773'
         })
       });
 
@@ -495,6 +517,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
         </button>
         <button
           type="button"
+          data-tour="tab-store-security"
           onClick={() => setActiveSubTab('security')}
           className={`pb-3.5 border-b-2 transition cursor-pointer flex items-center gap-2 ${
             activeSubTab === 'security'
@@ -518,6 +541,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
         </button>
         <button
           type="button"
+          data-tour="tab-store-email"
           onClick={() => setActiveSubTab('email')}
           className={`pb-3.5 border-b-2 transition cursor-pointer flex items-center gap-2 ${
             activeSubTab === 'email'
@@ -541,6 +565,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
         </button>
         <button
           type="button"
+          data-tour="tab-store-appearance"
           onClick={() => setActiveSubTab('appearance')}
           className={`pb-3.5 border-b-2 transition cursor-pointer flex items-center gap-2 ${
             activeSubTab === 'appearance'
@@ -555,6 +580,19 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
           <span className="bg-[#D9381E] text-white text-[10px] font-bold px-2 py-0.5 rounded-full font-mono">
             NUEVO
           </span>
+        </button>
+        <button
+          type="button"
+          data-tour="tab-store-subscription"
+          onClick={() => setActiveSubTab('subscription')}
+          className={`pb-3.5 border-b-2 transition cursor-pointer flex items-center gap-2 ${
+            activeSubTab === 'subscription'
+              ? 'border-[#D9381E] text-[#D9381E] font-bold'
+              : 'border-transparent text-[#6B6862] hover:text-[#161616]'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[18px] shrink-0">credit_card</span>
+          <span>Mi Plan & Suscripción</span>
         </button>
       </div>
 
@@ -580,12 +618,23 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
 
       {/* RENDER PESTAÑA 4: APARIENCIA, TEMAS & LEGIBILIDAD EN PORTÁTIL */}
       {activeSubTab === 'appearance' && (
-        <SaaSErpAppearanceSettings />
+        <div data-tour="panel-appearance-actions">
+          <SaaSErpAppearanceSettings />
+        </div>
       )}
 
       {/* RENDER PESTAÑA 5: IMPRESIÓN TÉRMICA & HARDWARE */}
       {activeSubTab === 'printing' && (
-        <SaaSErpPrintingSettings />
+        <div data-tour="panel-printing-actions">
+          <SaaSErpPrintingSettings />
+        </div>
+      )}
+
+      {/* RENDER PESTAÑA 6: PLAN Y SUSCRIPCIÓN */}
+      {activeSubTab === 'subscription' && (
+        <div data-tour="panel-subscription-actions">
+          <LinkSuscripcionYBold clientId={clientId} />
+        </div>
       )}
 
       {/* RENDER PESTAÑA 2: SEGURIDAD & AUTENTICACIÓN MFA */}
@@ -620,7 +669,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
             </div>
 
             {/* Cuadrícula de Métodos MFA de Doble Factor Oficiales */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            <div data-tour="panel-mfa-actions" className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
 
               {/* Opción 2: App Autenticadora (TOTP) */}
               <div className={`p-5 border rounded-sm space-y-3 transition ${mfaMethods.includes('totp') ? 'bg-[#FAF8F3] border-[#161616]' : 'bg-[#FFFFFF] border-[#E2DFD7]'}`}>
@@ -833,7 +882,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
 
             {/* ESTADO A: CONECTADO */}
             {(emailSettings?.connected || emailSettings?.isGmailConnected) ? (
-              <div className="space-y-6">
+              <div data-tour="panel-email-actions" className="space-y-6">
                 <div className="p-5 bg-[#FAF8F3] border border-[#161616] rounded-sm space-y-4">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
@@ -942,7 +991,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
               </div>
             ) : (
               /* ESTADO B: DESCONECTADO (SISTEMA GLOBAL) */
-              <div className="space-y-6">
+              <div data-tour="panel-email-actions" className="space-y-6">
                 <div className="p-6 bg-[#FAF8F3] border border-[#E2DFD7] space-y-4">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1">
@@ -1065,9 +1114,9 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
                   </p>
                   
                   <div className="pt-1 flex items-center gap-2">
-                    <label className="bg-[#D9381E] hover:bg-[#b82b14] text-white text-[10px] font-bold uppercase tracking-wider px-3.5 py-2 rounded-sm cursor-pointer transition-all inline-flex items-center gap-1.5 border-0 shadow-xs">
-                      <span className="material-symbols-outlined text-sm">cloud_upload</span>
-                      Cargar / Cambiar Logo
+                    <label className="bg-[#D9381E] hover:bg-[#b82b14] !text-white text-[10px] font-bold uppercase tracking-wider px-3.5 py-2 rounded-sm cursor-pointer transition-all inline-flex items-center gap-1.5 border-0 shadow-xs">
+                      <span className="material-symbols-outlined text-sm !text-white">cloud_upload</span>
+                      <span className="!text-white">Cargar / Cambiar Logo</span>
                       <input 
                         type="file" 
                         accept="image/*" 
@@ -1140,6 +1189,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
                   Categoría del Negocio *
                 </label>
                 <select
+                  data-tour="select-business-category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none transition-colors cursor-pointer"
@@ -1222,6 +1272,101 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
               </div>
             </div>
 
+            {/* Perfil Fiscal Colombia / DIAN / IVA */}
+            <div className="border-t border-[#E2DFD7] pt-5 mt-2 space-y-4">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#D9381E] block">
+                  Perfil Fiscal & Tributario (DIAN Colombia)
+                </span>
+                <p className="text-[11px] text-[#6B6862] mt-0.5">
+                  Define el régimen tributario real del negocio. Si eres No Responsable de IVA, tus ventas facturan automáticamente a tarifa 0% e IVA descontable pasa como costo.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Régimen Tributario *
+                  </label>
+                  <select
+                    data-tour="select-tax-regime"
+                    value={taxRegime}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTaxRegime(val);
+                      if (val === 'no_responsable_iva') setDefaultTaxRate('0');
+                      else if (val === 'inc_restaurante') setDefaultTaxRate('8');
+                      else if (val === 'responsable_iva' && defaultTaxRate === '0') setDefaultTaxRate('19');
+                    }}
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none cursor-pointer"
+                  >
+                    {COLOMBIA_TAX_REGIMES.map((r) => (
+                      <option key={r.value} value={r.value}>{r.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Tarifa Impuesto por Defecto (%)
+                  </label>
+                  <select
+                    value={taxRegime === 'no_responsable_iva' ? '0' : defaultTaxRate}
+                    disabled={taxRegime === 'no_responsable_iva'}
+                    onChange={(e) => setDefaultTaxRate(e.target.value)}
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none disabled:opacity-60"
+                  >
+                    <option value="0">0% (Exento / No Responsable)</option>
+                    <option value="5">5% (IVA Tarifa Diferencial)</option>
+                    <option value="8">8% (Impoconsumo INC)</option>
+                    <option value="19">19% (IVA Tarifa General)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Código DANE Municipio
+                  </label>
+                  <input
+                    type="text"
+                    value={municipalityCode}
+                    onChange={(e) => setMunicipalityCode(e.target.value)}
+                    placeholder="11001 (Bogotá), 05001 (Medellín)..."
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] font-mono outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Código Actividad Económica (CIIU)
+                  </label>
+                  <input
+                    type="text"
+                    value={ciiuCode}
+                    onChange={(e) => setCiiuCode(e.target.value)}
+                    placeholder="4773"
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] font-mono outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-6 pt-1">
+                <label className="flex items-center gap-2 text-xs text-[#161616] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pricesIncludeTax}
+                    onChange={(e) => setPricesIncludeTax(e.target.checked)}
+                    className="w-4 h-4 accent-[#D9381E]"
+                  />
+                  <span>Precios de catálogo ya incluyen impuestos</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-[#161616] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isWithholdingAgent}
+                    onChange={(e) => setIsWithholdingAgent(e.target.checked)}
+                    className="w-4 h-4 accent-[#D9381E]"
+                  />
+                  <span>Agente de Retención (practica Retefuente / ReteICA)</span>
+                </label>
+              </div>
+            </div>
+
             <div className="space-y-1.5 pt-2">
               <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
                 Términos de Garantía y Pie de Factura
@@ -1242,6 +1387,7 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
           <div className="pt-4 border-t border-[#E2DFD7] flex justify-end">
             <button
               type="submit"
+              data-tour="btn-save-store-profile"
               disabled={loading}
               className="bg-[#D9381E] hover:bg-[#b82b14] text-white font-bold text-[11px] uppercase tracking-[0.15em] px-7 py-3 rounded-none flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 border-0 shadow-sm"
             >
@@ -1336,336 +1482,15 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
         </div>
       </div>
 
-      {/* Sección Proveedor de Facturación Electrónica DIAN */}
-      <ElectronicInvoicingProviderSettings clientId={clientId} />
+      {/* Facturación Electrónica (Factus / Alegra / Siigo) centralizada en Habilitación DIAN para evitar duplicidad */}
 
       {/* Sección Cuentas Bancarias del Negocio */}
       <BankAccountsManager clientId={clientId} />
+
+      {/* Medios de Cobro Libres en WhatsApp (Llave Bre-B / BanRep, QR, Link Libre) */}
+      <WaPaymentMethodsCard clientId={clientId} />
         </>
       )}
-    </div>
-  );
-};
-
-const ElectronicInvoicingProviderSettings: React.FC<{ clientId: string }> = ({ clientId }) => {
-  const [provider, setProvider] = useState<'factus' | 'alegra' | 'siigo' | 'manual'>('factus');
-  const [alegraEmail, setAlegraEmail] = useState('');
-  const [alegraToken, setAlegraToken] = useState('');
-  const [siigoUsername, setSiigoUsername] = useState('');
-  const [siigoAccessKey, setSiigoAccessKey] = useState('');
-  const [siigoPartnerId, setSiigoPartnerId] = useState('');
-  const [testing, setTesting] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [saveSuccess, setSaveSuccess] = useState(false);
-
-  useEffect(() => {
-    fetch(`/api/clients/${clientId}/electronic-invoicing/config`)
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.success) {
-          setProvider(json.feProvider || 'factus');
-          const creds = json.feCredentials || {};
-          if (json.feProvider === 'alegra') {
-            setAlegraEmail(creds.email || '');
-            setAlegraToken(creds.token || '');
-          } else if (json.feProvider === 'siigo') {
-            setSiigoUsername(creds.username || '');
-            setSiigoAccessKey(creds.access_key || '');
-            setSiigoPartnerId(creds.partner_id || '');
-          }
-        }
-      })
-      .catch((err) => console.error('Error cargando configuración FE:', err));
-  }, [clientId]);
-
-  const handleTestConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-
-    let credentials: any = {};
-    if (provider === 'alegra') {
-      credentials = { email: alegraEmail, token: alegraToken };
-    } else if (provider === 'siigo') {
-      credentials = { username: siigoUsername, access_key: siigoAccessKey, partner_id: siigoPartnerId };
-    }
-
-    try {
-      const res = await fetch(`/api/clients/${clientId}/electronic-invoicing/test-connection`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, credentials }),
-      });
-      const json = await res.json();
-      setTestResult({ success: json.success, message: json.message || (json.success ? 'Conexión verificada con éxito.' : 'Error de conexión.') });
-    } catch (err: any) {
-      setTestResult({ success: false, message: `Error de conexión: ${err.message}` });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const handleSaveConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setSaveSuccess(false);
-
-    let credentials: any = {};
-    if (provider === 'alegra') {
-      credentials = { email: alegraEmail, token: alegraToken };
-    } else if (provider === 'siigo') {
-      credentials = { username: siigoUsername, access_key: siigoAccessKey, partner_id: siigoPartnerId };
-    }
-
-    try {
-      const res = await fetch(`/api/clients/${clientId}/electronic-invoicing/config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ feProvider: provider, feCredentials: credentials, feSettings: {} }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        setSaveSuccess(true);
-        setTimeout(() => setSaveSuccess(false), 3000);
-      } else {
-        alert(json.error || 'Error al guardar la configuración.');
-      }
-    } catch (err: any) {
-      alert(`Error de conexión: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6 pt-10 border-t border-[#E2DFD7]">
-      <div>
-        <span className="text-[11px] font-bold text-[#D9381E] uppercase tracking-[0.2em] block mb-1">
-          Facturación Electrónica Multi-Proveedor
-        </span>
-        <h4 className="font-serif font-normal text-2xl md:text-3xl text-[#161616] leading-none">
-          Proveedor de Facturas Electrónicas
-        </h4>
-        <p className="text-xs text-[#6B6862] mt-2 max-w-2xl leading-relaxed">
-          Elige si deseas emitir facturas electrónicas usando la integración del ERP (**Factus**) o conectar la cuenta que tu negocio ya tiene en **Alegra** o **Siigo**.
-        </p>
-      </div>
-
-      {saveSuccess && (
-        <div className="p-4 bg-[#FFFFFF] border-l-4 border-[#15803d] border-y border-r border-[#E2DFD7] text-[#161616] text-xs font-medium flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-[18px] text-[#15803d]">check_circle</span>
-            <span>¡Proveedor de Facturación Electrónica guardado con éxito!</span>
-          </div>
-          <span className="text-[10px] text-[#6B6862] font-mono">200 OK</span>
-        </div>
-      )}
-
-      {/* Selector de Proveedor en Tarjetas Nativas Wabi-Sabi */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Factus Card */}
-        <div
-          onClick={() => setProvider('factus')}
-          className={`p-5 border cursor-pointer transition-all bg-white relative shadow-sm ${
-            provider === 'factus'
-              ? 'border-2 border-[#D9381E] ring-2 ring-[#D9381E]/10'
-              : 'border-[#E2DFD7] hover:border-[#161616]'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-bold uppercase tracking-wider bg-[#FAF8F3] text-[#D9381E] px-2 py-0.5 border border-[#E2DFD7]">
-              Incluido en ERP
-            </span>
-            <span className="material-symbols-outlined text-[20px] text-[#D9381E]">
-              {provider === 'factus' ? 'radio_button_checked' : 'radio_button_unchecked'}
-            </span>
-          </div>
-          <h5 className="font-serif font-normal text-lg text-[#161616]">Factus API</h5>
-          <p className="text-[11px] text-[#6B6862] mt-1.5 leading-relaxed">
-            Emisión directa con la firma electrónica del sistema ERP sin costo de software adicional.
-          </p>
-        </div>
-
-        {/* Alegra Card */}
-        <div
-          onClick={() => setProvider('alegra')}
-          className={`p-5 border cursor-pointer transition-all bg-white relative shadow-sm ${
-            provider === 'alegra'
-              ? 'border-2 border-[#D9381E] ring-2 ring-[#D9381E]/10'
-              : 'border-[#E2DFD7] hover:border-[#161616]'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-bold uppercase tracking-wider bg-[#FAF8F3] text-[#161616] px-2 py-0.5 border border-[#E2DFD7]">
-              Cuenta Propia
-            </span>
-            <span className="material-symbols-outlined text-[20px] text-[#D9381E]">
-              {provider === 'alegra' ? 'radio_button_checked' : 'radio_button_unchecked'}
-            </span>
-          </div>
-          <h5 className="font-serif font-normal text-lg text-[#161616]">Alegra</h5>
-          <p className="text-[11px] text-[#6B6862] mt-1.5 leading-relaxed">
-            Conecta tu cuenta existente de Alegra mediante tu Correo y API Token corporativo.
-          </p>
-        </div>
-
-        {/* Siigo Card */}
-        <div
-          onClick={() => setProvider('siigo')}
-          className={`p-5 border cursor-pointer transition-all bg-white relative shadow-sm ${
-            provider === 'siigo'
-              ? 'border-2 border-[#D9381E] ring-2 ring-[#D9381E]/10'
-              : 'border-[#E2DFD7] hover:border-[#161616]'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-bold uppercase tracking-wider bg-[#FAF8F3] text-[#161616] px-2 py-0.5 border border-[#E2DFD7]">
-              Cuenta Propia
-            </span>
-            <span className="material-symbols-outlined text-[20px] text-[#D9381E]">
-              {provider === 'siigo' ? 'radio_button_checked' : 'radio_button_unchecked'}
-            </span>
-          </div>
-          <h5 className="font-serif font-normal text-lg text-[#161616]">Siigo Nube</h5>
-          <p className="text-[11px] text-[#6B6862] mt-1.5 leading-relaxed">
-            Conecta tu paquete contable Siigo Nube usando tu Usuario e API Access Key.
-          </p>
-        </div>
-      </div>
-
-      {/* Formulario de Credenciales según Proveedor */}
-      <form onSubmit={handleSaveConfig} className="bg-white border border-[#E2DFD7] p-6 space-y-4 shadow-sm">
-        <h5 className="font-serif font-normal text-lg text-[#161616] border-b border-[#E2DFD7] pb-3">
-          Credenciales de API — {provider.toUpperCase()}
-        </h5>
-
-        {provider === 'factus' && (
-          <div className="p-4 bg-[#FAF8F3] border border-[#E2DFD7] text-xs text-[#6B6862] leading-relaxed">
-            <span className="font-semibold text-[#161616]">Proveedor Activo: Factus API.</span> No requiere credenciales externas adicionales. El ERP gestiona automáticamente la firma digital y validación en la DIAN.
-          </div>
-        )}
-
-        {provider === 'alegra' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
-                  Correo Registrado en Alegra *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={alegraEmail}
-                  onChange={(e) => setAlegraEmail(e.target.value)}
-                  placeholder="ej. facturacion@miempresa.com"
-                  className="w-full bg-[#FAF8F3] focus:bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] outline-none"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
-                  Token API de Alegra *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={alegraToken}
-                  onChange={(e) => setAlegraToken(e.target.value)}
-                  placeholder="Token de API (Generado en Configuración > API)"
-                  className="w-full bg-[#FAF8F3] focus:bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] outline-none font-mono"
-                />
-              </div>
-            </div>
-            <p className="text-[11px] text-[#6B6862]">
-              💡 Encuentra tu Token de API ingresando a Alegra en **Configuración $\rightarrow$ Integraciones $\rightarrow$ Claves de API**.
-            </p>
-          </div>
-        )}
-
-        {provider === 'siigo' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
-                  Usuario / Correo Siigo *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={siigoUsername}
-                  onChange={(e) => setSiigoUsername(e.target.value)}
-                  placeholder="ej. usuario@empresa.com"
-                  className="w-full bg-[#FAF8F3] focus:bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] outline-none"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
-                  Clave de Acceso API (Access Key) *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={siigoAccessKey}
-                  onChange={(e) => setSiigoAccessKey(e.target.value)}
-                  placeholder="Access Key de Siigo API"
-                  className="w-full bg-[#FAF8F3] focus:bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] outline-none font-mono"
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
-                Partner ID (Opcional)
-              </label>
-              <input
-                type="text"
-                value={siigoPartnerId}
-                onChange={(e) => setSiigoPartnerId(e.target.value)}
-                placeholder="Partner ID para integradores Siigo"
-                className="w-full bg-[#FAF8F3] focus:bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] outline-none font-mono"
-              />
-            </div>
-            <p className="text-[11px] text-[#6B6862]">
-              💡 Genera tu Access Key ingresando a Siigo Nube en **Configuración $\rightarrow$ Integraciones de API**.
-            </p>
-          </div>
-        )}
-
-        {testResult && (
-          <div
-            className={`p-3 text-xs border flex items-center gap-2 ${
-              testResult.success
-                ? 'bg-white border-[#15803d] text-[#15803d]'
-                : 'bg-white border-[#D9381E] text-[#D9381E]'
-            }`}
-          >
-            <span className="material-symbols-outlined text-base">
-              {testResult.success ? 'check_circle' : 'error'}
-            </span>
-            <span>{testResult.message}</span>
-          </div>
-        )}
-
-        <div className="pt-3 border-t border-[#E2DFD7] flex items-center justify-between">
-          {provider !== 'factus' && provider !== 'manual' ? (
-            <button
-              type="button"
-              disabled={testing}
-              onClick={handleTestConnection}
-              className="px-4 py-2 border border-[#E2DFD7] bg-[#FAF8F3] hover:bg-white text-[11px] font-bold uppercase tracking-wider text-[#161616] cursor-pointer flex items-center gap-1.5 transition-all"
-            >
-              <span className="material-symbols-outlined text-sm">wifi_tethering</span>
-              {testing ? 'Verificando...' : 'Probar Conexión'}
-            </button>
-          ) : <div />}
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-6 py-2.5 bg-[#D9381E] hover:bg-[#b82b14] text-white text-[11px] font-bold uppercase tracking-[0.15em] cursor-pointer border-0 shadow-sm transition-all"
-          >
-            {saving ? 'Guardando...' : 'Guardar Proveedor'}
-          </button>
-        </div>
-      </form>
     </div>
   );
 };
@@ -1697,6 +1522,9 @@ interface BankAccount {
   account_type: string;
   account_number: string;
   account_holder?: string;
+  puc_code?: string;
+  initial_balance?: number | string;
+  current_balance?: number | string;
   is_active: boolean;
 }
 
@@ -1707,6 +1535,7 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
   const [accountType, setAccountType] = useState('ahorros');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
+  const [initialBalance, setInitialBalance] = useState('');
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -1753,7 +1582,8 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
           bank_name: effectiveBankName,
           account_type: accountType,
           account_number: accountNumber.trim(),
-          account_holder: accountHolder.trim()
+          account_holder: accountHolder.trim(),
+          initial_balance: initialBalance !== '' ? parseFloat(initialBalance) || 0 : 0
         })
       });
 
@@ -1763,6 +1593,7 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
         setCustomBankName('');
         setAccountNumber('');
         setAccountHolder('');
+        setInitialBalance('');
         setEditingId(null);
         fetchBankAccounts();
       } else {
@@ -1787,6 +1618,7 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
     setAccountType(acc.account_type);
     setAccountNumber(acc.account_number);
     setAccountHolder(acc.account_holder || '');
+    setInitialBalance(acc.initial_balance !== undefined ? String(acc.initial_balance) : '');
   };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
@@ -1824,7 +1656,7 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
         {/* Formulario Agregar / Editar Cuenta (5 Columnas) */}
-        <form onSubmit={handleSave} className="lg:col-span-5 bg-[#FFFFFF] border border-[#E2DFD7] p-6 space-y-4 shadow-sm">
+        <form data-tour="form-new-bank-account" onSubmit={handleSave} className="lg:col-span-5 bg-[#FFFFFF] border border-[#E2DFD7] p-6 space-y-4 shadow-sm">
           <div className="border-b border-[#E2DFD7] pb-3 mb-2 flex items-center justify-between">
             <h5 className="font-serif font-normal text-lg text-[#161616]">
               {editingId ? 'Editar Cuenta Bancaria' : 'Registrar Nueva Cuenta'}
@@ -1874,9 +1706,10 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
                 onChange={(e) => setAccountType(e.target.value)}
                 className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none cursor-pointer"
               >
-                <option value="ahorros">Ahorros</option>
-                <option value="corriente">Corriente</option>
-                <option value="nequi">Nequi / Daviplata</option>
+                <option value="ahorros">Ahorros (PUC 1120)</option>
+                <option value="corriente">Corriente (PUC 1110)</option>
+                <option value="nequi">Nequi (PUC 1120)</option>
+                <option value="daviplata">Daviplata (PUC 1120)</option>
               </select>
             </div>
             <div className="space-y-1.5">
@@ -1894,24 +1727,40 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
-              Titular / NIT
-            </label>
-            <input
-              type="text"
-              value={accountHolder}
-              onChange={(e) => setAccountHolder(e.target.value)}
-              placeholder="Nombre de la empresa o NIT titular"
-              className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                Titular / NIT
+              </label>
+              <input
+                type="text"
+                value={accountHolder}
+                onChange={(e) => setAccountHolder(e.target.value)}
+                placeholder="Nombre empresa o NIT"
+                className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                Saldo Inicial (COP)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={initialBalance}
+                onChange={(e) => setInitialBalance(e.target.value)}
+                placeholder="0"
+                className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none p-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none font-mono"
+              />
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E2DFD7]">
             {editingId && (
               <button
                 type="button"
-                onClick={() => { setEditingId(null); setSelectedBankSelect('Bancolombia'); setCustomBankName(''); setAccountNumber(''); setAccountHolder(''); }}
+                onClick={() => { setEditingId(null); setSelectedBankSelect('Bancolombia'); setCustomBankName(''); setAccountNumber(''); setAccountHolder(''); setInitialBalance(''); }}
                 className="px-4 py-2 border border-[#E2DFD7] text-[11px] font-semibold text-[#6B6862] hover:bg-[#FAF8F3] hover:text-[#161616] rounded-none cursor-pointer transition-all uppercase tracking-wider"
               >
                 Cancelar
@@ -1919,6 +1768,7 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
             )}
             <button
               type="submit"
+              data-tour="btn-save-bank-account"
               disabled={loading}
               className="px-5 py-2.5 bg-[#D9381E] hover:bg-[#b82b14] text-white text-[11px] font-bold uppercase tracking-[0.12em] rounded-none cursor-pointer transition-all border-0 shadow-sm"
             >
@@ -1988,8 +1838,19 @@ const BankAccountsManager: React.FC<{ clientId: string }> = ({ clientId }) => {
 
                   <div className="border-t border-dashed border-[#E2DFD7] pt-2.5 space-y-1">
                     <div className="text-[10px] text-[#6B6862] uppercase tracking-wider">Número de Cuenta</div>
-                    <div className="font-mono text-sm font-bold text-[#161616] tracking-wider">
-                      #{acc.account_number}
+                    <div className="font-mono text-sm font-bold text-[#161616] tracking-wider flex items-center justify-between gap-2">
+                      <span>#{acc.account_number}</span>
+                      {acc.puc_code && (
+                        <span className="text-[10px] px-1.5 py-0.5 bg-[#FAF8F3] border border-[#E2DFD7] text-[#6B6862]">
+                          PUC {acc.puc_code}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] pt-1">
+                      <span className="text-[#6B6862]">Saldo Contable:</span>
+                      <span className="font-mono font-bold text-[#1E4620]">
+                        ${Number(acc.current_balance ?? acc.initial_balance ?? 0).toLocaleString('es-CO')}
+                      </span>
                     </div>
                     {acc.account_holder && (
                       <div className="text-[11px] text-[#6B6862] truncate pt-0.5">

@@ -1,7 +1,5 @@
 export { LinkSoporteIA } from './linkSoporteIA';
 export { ChangeRequestCard } from './components/ChangeRequestCard';
-export type {
-  AiChangeRequest,
-  SupportChatMessage,
-  SoporteIAModuleProps,
-} from './types/soporteIA.types';
+export { TopBarCopilot } from './components/TopBarCopilot';
+export { SuperAdminTicketsPanel } from './components/SuperAdminTicketsPanel';
+export * from './types/soporteIA.types';

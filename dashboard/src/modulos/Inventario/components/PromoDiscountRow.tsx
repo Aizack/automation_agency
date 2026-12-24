@@ -26,6 +26,7 @@ export const PromoDiscountRow: React.FC<{
         <div className="flex items-center gap-1.5 max-w-[120px]">
           <input
             type="number"
+            step="any"
             min={0}
             max={100}
             value={pct}

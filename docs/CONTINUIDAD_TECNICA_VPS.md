@@ -53,3 +53,6 @@
    - Aún quedan componentes antiguos/globales (`LegalConsentGate.tsx`, `Login.tsx`, `ActivateAccount.tsx`, `SaaSErpInvoices2.tsx`, etc.) por migrar gradualmente a `dashboard/src/modulos/`.
 4. **Botones en UI para Links de Pago Bold:**
    - Conectar botones en Facturación / Cartera / Cockpit contra `/api/clients/:clientId/bold/*` cuando el cliente quiera activar links con tarjeta/PSE/botón.
+5. **Modo Recorrido / Demo Space (Onboarding Guiado por Módulos — NO implementar aún):**
+   - Espacio / pestaña dedicada que se abre en el primer ingreso del usuario con un menú lateral por temas/módulos para enseñar cada función y acción del ERP de forma segura.
+   - Documentado en detalle con sus pre-requisitos de verificación previa (auditoría de módulos cerrados, aislamiento total de datos/DIAN/IA, segmentación por vertical/rol/plan y diseño modular Nivel 3) en `docs/PENDIENTE_MODO_RECORRIDO_DEMO_SPACE.md`.

@@ -23,7 +23,21 @@ export interface Employee {
   activity_status?: 'active' | 'inactive';
   payment_method?: 'cash' | 'transfer';
   bank_name?: string | null;
+  bank_account_type?: string | null;
   bank_account_number?: string | null;
+  document_type?: string | null;
+  document_number?: string | null;
+  email?: string | null;
+  address?: string | null;
+  municipality_code?: string | null;
+  worker_type_code?: string | null;
+  worker_subtype_code?: string | null;
+  integral_salary?: boolean;
+  high_risk_pension?: boolean;
+  eps_name?: string | null;
+  afp_name?: string | null;
+  arl_risk_level?: number | null;
+  termination_date?: string | null;
 }
 
 export interface Department {
@@ -45,6 +59,9 @@ export interface EmployeesModuleProps {
   clientId: string;
   category?: string;
   viewMode?: 'personal' | 'turnos';
+  canPayroll?: boolean;
+  canAiCv?: boolean;
+  currentPlanLabel?: string;
 }
 
 export interface EmployeeTask {

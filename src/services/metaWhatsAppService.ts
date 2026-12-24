@@ -1,5 +1,7 @@
 import { pool } from '../database/postgres';
 import { routeIncomingMessage } from '../core/router';
+import { consumeWaCustomerImages } from './tenantPaymentMethodsService';
+import { handleOwnerLoginFlowSubmission } from './whatsappOwnerFlowService';
 import { getClientById, updateClient } from '../database/clientsCrud';
 
 export class MetaWhatsAppService {
@@ -187,6 +189,345 @@ export class MetaWhatsAppService {
   }
 
   /**
+   * Envía cualquier plantilla aprobada de Meta WhatsApp Cloud API (MARKETING, UTILITY, Carruseles o Flows).
+   */
+  static async sendMetaTemplateMessage(
+    phoneNumberId: string,
+    toPhone: string,
+    templateName: string,
+    languageCode: string = 'es',
+    components: any[] = [],
+    accessToken: string
+  ): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      if (!toPhone || !templateName) {
+        return { success: false, error: 'toPhone o templateName inválido' };
+      }
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
+      const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+
+      const templateObj: any = {
+        name: templateName,
+        language: { code: languageCode || 'es' },
+      };
+      if (Array.isArray(components) && components.length > 0) {
+        templateObj.components = components;
+      }
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: destination,
+          type: 'template',
+          template: templateObj,
+        }),
+      });
+
+      const resData: any = await response.json();
+      if (!response.ok) {
+        console.warn(`[Meta Template Sender] ⚠️ Error enviando ${templateName} a ${destination}:`, resData);
+        return { success: false, error: resData.error?.message || 'Error enviando plantilla en Meta' };
+      }
+      return { success: true, data: resData };
+    } catch (error: any) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Envía mensaje interactivo con hasta 3 botones de respuesta ($0 tokens IA).
+   */
+  static async sendMetaInteractiveButtons(
+    phoneNumberId: string,
+    toPhone: string,
+    bodyText: string,
+    buttons: Array<{ id: string; title: string }>,
+    accessToken: string,
+    headerText?: string
+  ): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      if (!toPhone || !buttons || buttons.length === 0) {
+        return { success: false, error: 'Destinatario o botones requeridos' };
+      }
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
+      const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+
+      const interactive: any = {
+        type: 'button',
+        body: { text: String(bodyText).slice(0, 1024) },
+        action: {
+          buttons: buttons.slice(0, 3).map((b) => ({
+            type: 'reply',
+            reply: { id: String(b.id).slice(0, 256), title: String(b.title).slice(0, 20) },
+          })),
+        },
+      };
+      if (headerText) interactive.header = { type: 'text', text: String(headerText).slice(0, 60) };
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: destination,
+          type: 'interactive',
+          interactive,
+        }),
+      });
+      const resData: any = await response.json();
+      if (!response.ok) {
+        return { success: false, error: resData.error?.message || 'Error enviando botones Meta' };
+      }
+      return { success: true, data: resData };
+    } catch (error: any) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Envía mensaje interactivo tipo lista desplegable (ej. menú o sedes, $0 tokens IA).
+   */
+  static async sendMetaInteractiveList(
+    phoneNumberId: string,
+    toPhone: string,
+    bodyText: string,
+    buttonLabel: string,
+    sections: Array<{ title: string; rows: Array<{ id: string; title: string; description?: string }> }>,
+    accessToken: string
+  ): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      if (!toPhone || !sections?.length) return { success: false, error: 'Destinatario o secciones requeridas' };
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
+      const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: destination,
+          type: 'interactive',
+          interactive: {
+            type: 'list',
+            body: { text: String(bodyText).slice(0, 1024) },
+            action: {
+              button: String(buttonLabel || 'Opciones').slice(0, 20),
+              sections: sections.slice(0, 10).map((sec) => ({
+                title: String(sec.title).slice(0, 24),
+                rows: sec.rows.slice(0, 10).map((r) => ({
+                  id: String(r.id).slice(0, 200),
+                  title: String(r.title).slice(0, 24),
+                  description: r.description ? String(r.description).slice(0, 72) : undefined,
+                })),
+              })),
+            },
+          },
+        }),
+      });
+      const resData: any = await response.json();
+      if (!response.ok) {
+        return { success: false, error: resData.error?.message || 'Error enviando lista Meta' };
+      }
+      return { success: true, data: resData };
+    } catch (error: any) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Envía un documento PDF/XML por URL pública vía Meta Cloud API ($0 IA).
+   */
+  static async sendMetaDocumentMessage(
+    phoneNumberId: string,
+    toPhone: string,
+    documentUrl: string,
+    filename: string,
+    caption: string,
+    accessToken: string
+  ): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      if (!toPhone || !documentUrl) return { success: false, error: 'Destinatario o URL inválidos' };
+      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
+      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
+      const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: destination,
+          type: 'document',
+          document: {
+            link: documentUrl,
+            filename: String(filename || 'documento.pdf').slice(0, 120),
+            caption: caption ? String(caption).slice(0, 1024) : undefined,
+          },
+        }),
+      });
+      const resData: any = await response.json();
+      if (!response.ok) {
+        return { success: false, error: resData.error?.message || 'Error enviando documento Meta' };
+      }
+      return { success: true, data: resData };
+    } catch (error: any) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Despachador proactivo unificado Multi-Tenant sobre Meta Cloud API:
+   * Resuelve credenciales del tenant (o matriz) y envía texto/botones/plantilla UTILITY.
+   */
+  static async dispatchTenantMessage(
+    clientId: string,
+    toPhone: string,
+    payload: {
+      text: string;
+      buttons?: Array<{ id: string; title: string }>;
+      templateName?: string;
+      templateParams?: string[];
+      documentUrl?: string;
+      filename?: string;
+    }
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      const credRes = await pool.query(
+        `SELECT c.meta_phone_number_id, c.meta_wa_token,
+                p.meta_phone_number_id AS parent_phone_id, p.meta_wa_token AS parent_wa_token
+         FROM clients c
+         LEFT JOIN clients p ON c.parent_client_id = p.id
+         WHERE c.id = $1 LIMIT 1`,
+        [clientId]
+      );
+      const row = credRes.rows[0] || {};
+      const phoneId = row.meta_phone_number_id || row.parent_phone_id || process.env.META_PHONE_NUMBER_ID || '';
+      const token = row.meta_wa_token || row.parent_wa_token || process.env.META_WA_TOKEN || '';
+
+      if (!phoneId || !token) {
+        return { success: false, error: 'Credenciales Meta Cloud API no configuradas para este tenant.' };
+      }
+
+      if (payload.documentUrl) {
+        const docRes = await this.sendMetaDocumentMessage(
+          phoneId,
+          toPhone,
+          payload.documentUrl,
+          payload.filename || 'comprobante.pdf',
+          payload.text,
+          token
+        );
+        if (docRes.success) return { success: true };
+      }
+
+      if (payload.buttons && payload.buttons.length > 0) {
+        const btnRes = await this.sendMetaInteractiveButtons(phoneId, toPhone, payload.text, payload.buttons, token);
+        if (btnRes.success) return { success: true };
+      }
+
+      const txtRes = await this.sendMetaTextMessage(phoneId, toPhone, payload.text, token);
+      if (txtRes.success) return { success: true };
+
+      // Fallback automático a plantilla UTILITY aprobada si estamos fuera de la ventana de 24h
+      if (payload.templateName) {
+        const components =
+          payload.templateParams && payload.templateParams.length > 0
+            ? [{ type: 'body', parameters: payload.templateParams.map((p) => ({ type: 'text', text: String(p) })) }]
+            : [];
+        const tplRes = await this.sendMetaTemplateMessage(phoneId, toPhone, payload.templateName, 'es', components, token);
+        if (tplRes.success) return { success: true };
+        return { success: false, error: tplRes.error || txtRes.error };
+      }
+
+      return { success: false, error: txtRes.error };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Error enviando notificación Meta' };
+    }
+  }
+
+  /**
+   * Despacha mensajes SaaS/legales (Preaviso Día 12 Ley 1480 y ciclo de mora) SIEMPRE desde el
+   * WABA oficial maestro de Frant ERP / Diaz Lab, nunca dependiendo de la WABA del tenant.
+   */
+  static async dispatchPlatformMasterMessage(
+    toPhone: string,
+    payload: {
+      text: string;
+      templateName?: string;
+      templateParams?: string[];
+    }
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      let phoneId = String(process.env.PLATFORM_WABA_PHONE_NUMBER_ID || process.env.META_PHONE_NUMBER_ID || '').trim();
+      let token = String(process.env.PLATFORM_WABA_ACCESS_TOKEN || process.env.META_WA_TOKEN || '').trim();
+
+      if (!phoneId || !token) {
+        const masterRes = await pool.query(
+          `SELECT meta_phone_number_id, meta_wa_token
+           FROM clients
+           WHERE id IN ('admin', 'client_admin')
+             AND meta_phone_number_id IS NOT NULL
+             AND meta_wa_token IS NOT NULL
+           ORDER BY (id = 'admin') DESC
+           LIMIT 1`
+        );
+        const master = masterRes.rows[0];
+        if (master) {
+          phoneId = String(master.meta_phone_number_id || '').trim();
+          token = String(master.meta_wa_token || '').trim();
+        }
+      }
+
+      if (!phoneId || !token) {
+        return { success: false, error: 'WABA maestro de plataforma Frant ERP / Diaz Lab no configurado.' };
+      }
+
+      const cleanPhone = String(toPhone || '').replace(/\D/g, '');
+      if (!cleanPhone) {
+        return { success: false, error: 'Teléfono destino inválido.' };
+      }
+
+      const txtRes = await this.sendMetaTextMessage(phoneId, cleanPhone, payload.text, token);
+      if (txtRes.success) return { success: true };
+
+      if (payload.templateName) {
+        const components =
+          payload.templateParams && payload.templateParams.length > 0
+            ? [{ type: 'body', parameters: payload.templateParams.map((p) => ({ type: 'text', text: String(p) })) }]
+            : [];
+        const tplRes = await this.sendMetaTemplateMessage(phoneId, cleanPhone, payload.templateName, 'es', components, token);
+        if (tplRes.success) return { success: true };
+        return { success: false, error: tplRes.error || txtRes.error };
+      }
+
+      return { success: false, error: txtRes.error };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Error despachando desde WABA maestro.' };
+    }
+  }
+
+  /**
    * Procesa la carga útil (Payload) de mensajes entrantes enviados por el Webhook de Meta.
    */
   static async processIncomingMetaWebhook(payload: any): Promise<void> {
@@ -247,6 +588,42 @@ export class MetaWhatsAppService {
 
             console.log(`[Meta Webhook] 📩 Mensaje (${msg.type}) recibido de ${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber})${msg.type === 'text' ? `: "${msg.text.body}"` : ''}`);
 
+            // Interceptar respuestas de WhatsApp Flows (Login Modo Dueño) antes de cualquier registro de chat o Gemini
+            if (msg.type === 'interactive' && msg.interactive?.nfm_reply?.response_json) {
+              // 1. Resolver tenantId antes de autenticar el Flow
+              let flowTenantId = 'admin';
+              let flowMetaToken = process.env.META_WA_TOKEN || '';
+              try {
+                const flowTenantRes = await pool.query(
+                  `SELECT id, meta_wa_token FROM clients
+                   WHERE meta_phone_number_id = $1
+                      OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', 'g'), 10) )
+                      OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', 'g'), 10) )
+                   LIMIT 1`,
+                  [phoneNumberId, displayPhoneNumber || '']
+                );
+                if (flowTenantRes.rows.length > 0) {
+                  flowTenantId = flowTenantRes.rows[0].id;
+                  flowMetaToken = flowTenantRes.rows[0].meta_wa_token || flowMetaToken;
+                }
+              } catch {}
+
+              const ownerFlowResult = await handleOwnerLoginFlowSubmission({
+                clientId: flowTenantId,
+                senderPhone,
+                rawResponseJson: String(msg.interactive.nfm_reply.response_json),
+              });
+              if (ownerFlowResult.handled && ownerFlowResult.directReply && flowMetaToken) {
+                await this.sendMetaTextMessage(phoneNumberId, senderPhone, ownerFlowResult.directReply, flowMetaToken, msg.id);
+                await pool.query(
+                  `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+                   VALUES ($1, $2, $3, $4, 0, 0, 0)`,
+                  [flowTenantId, senderPhone, ownerFlowResult.redactedLogText || '[WhatsApp Flow]', ownerFlowResult.directReply]
+                ).catch(() => {});
+                continue;
+              }
+            }
+
             // 1. Buscar qué tenant / cliente posee este phoneNumberId o displayPhoneNumber
             let tenantId = 'admin';
             let metaToken = process.env.META_WA_TOKEN || '';
@@ -275,10 +652,55 @@ export class MetaWhatsAppService {
               continue;
             }
 
+            // 1.a Captura no bloqueante de atribución Click-to-WhatsApp (referral.ctwa_clid)
+            if (msg.referral?.ctwa_clid) {
+              try {
+                const contactName = contact?.profile?.name ? String(contact.profile.name).slice(0, 140) : null;
+                const cleanNoCountry = senderPhone.replace(/^57/, '');
+                await pool.query(
+                  `UPDATE crm_customers
+                   SET last_ctwa_clid = $3,
+                       last_ad_source_id = $4,
+                       last_ad_headline = $5
+                   WHERE client_id = $1
+                     AND (phone = $2 OR phone = $6 OR phone = $7)`,
+                  [
+                    tenantId,
+                    senderPhone,
+                    String(msg.referral.ctwa_clid),
+                    msg.referral.source_id ? String(msg.referral.source_id) : null,
+                    msg.referral.headline ? String(msg.referral.headline) : null,
+                    cleanNoCountry,
+                    `+${senderPhone}`,
+                  ]
+                );
+
+                await pool.query(
+                  `INSERT INTO marketing_leads
+                   (client_id, customer_name, customer_phone, source_channel, ctwa_clid, ad_source_id, ad_headline, score, stage)
+                   VALUES ($1, $2, $3, 'whatsapp_ctwa', $4, $5, $6, 55, 'tibio')`,
+                  [
+                    tenantId,
+                    contactName,
+                    senderPhone,
+                    String(msg.referral.ctwa_clid),
+                    msg.referral.source_id ? String(msg.referral.source_id) : null,
+                    msg.referral.headline ? String(msg.referral.headline) : null,
+                  ]
+                );
+              } catch (ctwaErr: any) {
+                console.warn('[Meta Webhook CTWA] Error guardando ctwa_clid:', ctwaErr?.message);
+              }
+            }
+
             // 1.b Resolver el texto a procesar según el tipo de mensaje (texto, nota de voz, imagen, botones, otros)
             const resolved = await this.resolveIncomingContent(msg, tenantId, senderPhone, metaToken, phoneNumberId);
             if (resolved.directReply) {
               await this.sendMetaTextMessage(phoneNumberId, senderPhone, resolved.directReply, metaToken, msg.id);
+              const queuedMediaDirect = consumeWaCustomerImages(tenantId, senderPhone);
+              for (const media of queuedMediaDirect) {
+                await this.sendMetaImageMessage(phoneNumberId, senderPhone, media.url, media.caption, metaToken);
+              }
               if (resolved.logMessageText) {
                 try {
                   await pool.query(
@@ -293,6 +715,29 @@ export class MetaWhatsAppService {
             }
             if (!resolved.text) continue;
             const messageBody = resolved.text;
+
+            // 1.c Manejo automático de bajas promocionales (Habeas Data: SALIR / STOP)
+            if (/^\s*(salir|stop|dar de baja|cancelar suscripcion|no mas)\s*[.!]?\s*$/i.test(messageBody)) {
+              try {
+                const cleanNoCountry = senderPhone.replace(/^57/, '');
+                await pool.query(
+                  `UPDATE crm_customers
+                   SET marketing_unsubscribed = TRUE
+                   WHERE client_id = $1 AND (phone = $2 OR phone = $3 OR phone = $4)`,
+                  [tenantId, senderPhone, cleanNoCountry, `+${senderPhone}`]
+                );
+              } catch (optErr: any) {
+                console.warn('[Meta Webhook Opt-Out] Error actualizando baja:', optErr?.message);
+              }
+              await this.sendMetaTextMessage(
+                phoneNumberId,
+                senderPhone,
+                'Listo, hemos dado de baja tu número de nuestras comunicaciones promocionales.',
+                metaToken,
+                msg.id
+              );
+              continue;
+            }
 
             // 2. Procesar el mensaje a través del motor de Agentes IA (Gemini 3.8 Flash)
             const botPhone = displayPhoneNumber || phoneNumberId;
@@ -314,6 +759,10 @@ export class MetaWhatsAppService {
             // 3. Responder al usuario en WhatsApp vía Meta Graph API
             if (responseText && senderPhone) {
               await this.sendMetaTextMessage(phoneNumberId, senderPhone, responseText, metaToken, incomingMessageId);
+              const queuedMedia = consumeWaCustomerImages(tenantId, senderPhone);
+              for (const media of queuedMedia) {
+                await this.sendMetaImageMessage(phoneNumberId, senderPhone, media.url, media.caption, metaToken);
+              }
             }
           }
         }
@@ -352,10 +801,17 @@ export class MetaWhatsAppService {
         return { text: msg.text.body };
 
       case 'interactive': {
+        if (msg.interactive?.nfm_reply?.response_json) {
+          return { text: `[WhatsApp Flow] ${String(msg.interactive.nfm_reply.response_json)}` };
+        }
+        const btnId = msg.interactive?.button_reply?.id || msg.interactive?.list_reply?.id;
         const title =
           msg.interactive?.button_reply?.title ||
           msg.interactive?.list_reply?.title ||
           msg.interactive?.nfm_reply?.body;
+        if (btnId && /^btn_/i.test(String(btnId))) {
+          return { text: String(btnId) };
+        }
         return title ? { text: String(title) } : { directReply: MEDIA_REPLIES.other, logMessageText: '[Interacción sin texto]' };
       }
 
@@ -560,7 +1016,7 @@ export class MetaWhatsAppService {
         }
       }
 
-      // Auto-suscribir app a webhooks de WABA si fue provisto
+      // Auto-suscribir app a webhooks de WABA y aprovisionar plantillas UTILITY esenciales si fue provisto
       if (wabaId) {
         try {
           await fetch(`https://graph.facebook.com/v20.0/${wabaId}/subscribed_apps`, {
@@ -573,6 +1029,14 @@ export class MetaWhatsAppService {
           console.log(`[Meta Embedded Signup] Webhook suscrito a WABA ${wabaId}.`);
         } catch (subErr) {
           console.warn('[Meta Embedded Signup] Advertencia suscribiendo WABA a webhooks:', subErr);
+        }
+
+        try {
+          const { ensureTenantOperationalTemplates } = await import('./metaTemplateProvisionerService');
+          await ensureTenantOperationalTemplates(clientId);
+          console.log(`[Meta Embedded Signup] Plantillas UTILITY sincronizadas para ${clientId}.`);
+        } catch (tplErr: any) {
+          console.warn('[Meta Embedded Signup] Advertencia aprovisionando plantillas UTILITY:', tplErr?.message);
         }
       }
 

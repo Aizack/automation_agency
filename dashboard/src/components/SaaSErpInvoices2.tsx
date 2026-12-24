@@ -94,8 +94,12 @@ export const SaaSErpInvoices2: React.FC<SaaSErpInvoices2Props> = ({ clientId }) 
     // Plan & Electronic Invoicing Status
     const [planStatus, setPlanStatus] = useState<{
         planTier?: string;
-        limit?: number;
+        planName?: string;
+        isBillingExempt?: boolean;
+        viewerSuperadminBypass?: boolean;
+        isUnlimited?: boolean;
         used?: number;
+        limit?: number;
         allowed?: boolean;
     }>({});
 
@@ -421,9 +425,11 @@ export const SaaSErpInvoices2: React.FC<SaaSErpInvoices2Props> = ({ clientId }) 
                         <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-container border border-outline/10 text-xs">
                             <span className="material-symbols-outlined text-[16px] text-primary">verified</span>
                             <div>
-                                <span className="font-bold text-on-surface uppercase">{planStatus.planTier}</span>
+                                <span className="font-bold text-on-surface uppercase">
+                                  {planStatus.isBillingExempt ? 'Full Cortesía ∞' : planStatus.viewerSuperadminBypass ? 'SuperAdmin Full' : planStatus.planTier}
+                                </span>
                                 <span className="text-[10px] text-on-surface-variant block">
-                                    DIAN: {planStatus.used || 0} / {planStatus.limit || '∞'}
+                                    DIAN: {planStatus.used || 0} / {planStatus.isUnlimited ? '∞' : (planStatus.limit || '∞')}
                                 </span>
                             </div>
                         </div>
@@ -763,6 +769,7 @@ export const SaaSErpInvoices2: React.FC<SaaSErpInvoices2Props> = ({ clientId }) 
                                             <label className="text-[10px] font-bold text-on-surface-variant block mb-1">Precio Unitario ($)</label>
                                             <input
                                                 type="number"
+                                                step="any"
                                                 value={it.price}
                                                 onChange={(e) => handleItemChange(idx, 'price', e.target.value)}
                                                 className="bg-surface-container border border-outline/20 rounded-lg p-2 text-xs focus:border-primary text-on-surface outline-none w-full font-mono"
@@ -775,6 +782,7 @@ export const SaaSErpInvoices2: React.FC<SaaSErpInvoices2Props> = ({ clientId }) 
                                                 <label className="text-[10px] font-bold text-on-surface-variant block mb-1">% Desc.</label>
                                                 <input
                                                     type="number"
+                                                    step="any"
                                                     min="0"
                                                     max="100"
                                                     value={it.discountPercentage}
@@ -919,6 +927,7 @@ export const SaaSErpInvoices2: React.FC<SaaSErpInvoices2Props> = ({ clientId }) 
                                                 <label className="text-[10px] font-bold text-on-surface-variant block">Costo de Envío ($)</label>
                                                 <input
                                                     type="number"
+                                                    step="any"
                                                     value={deliveryFee}
                                                     onChange={(e) => setDeliveryFee(Number(e.target.value))}
                                                     className="bg-surface-container border border-outline/20 rounded-lg p-2 text-xs focus:border-primary text-on-surface outline-none w-full font-mono"

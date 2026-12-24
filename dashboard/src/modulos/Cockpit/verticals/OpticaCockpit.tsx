@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { ShiftClockLabel } from '../../../components/ShiftClockLabel';
 import { authFetch as fetch, getStoredToken } from '../../../utils/api';
 import { TodayDeliveriesWidget } from '../../Domicilios/widgets/TodayDeliveriesWidget';
 import { QuickCarteraWidget } from '../widgets/QuickCarteraWidget';
@@ -180,7 +181,6 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
   const [shiftStatus, setShiftStatus] = useState<'no_started' | 'working' | 'lunch' | 'finished'>('no_started');
   const [shiftStartTs, setShiftStartTs] = useState<number | null>(null);
   const [shiftClockInLabel, setShiftClockInLabel] = useState<string>('');
-  const [shiftTimer, setShiftTimer] = useState('00:00:00');
   const [shiftBusy, setShiftBusy] = useState(false);
 
   // --- 2. KPIs superiores ---
@@ -285,24 +285,48 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
     }
   }, [clientId, employeeId]);
 
-  useEffect(() => {
-    if (shiftStatus !== 'working' || !shiftStartTs) {
-      if (shiftStatus === 'no_started' || shiftStatus === 'finished') setShiftTimer('00:00:00');
-      return;
-    }
-    const tick = () => {
-      const elapsed = Math.max(0, Date.now() - shiftStartTs);
-      const h = Math.floor(elapsed / 3600000);
-      const m = Math.floor((elapsed % 3600000) / 60000);
-      const s = Math.floor((elapsed % 60000) / 1000);
-      setShiftTimer(
-        `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-      );
+  const modalHandlersRef = useRef<{
+    onInvoiceCreated: () => void;
+    onCrmCreated: (createdCustomer: any) => void;
+  }>({
+    onInvoiceCreated: () => {},
+    onCrmCreated: () => {},
+  });
+
+  const invoiceModalMode = useMemo(() => {
+    if (!invoiceModalState.open) return undefined;
+    return {
+      initialCustomer: invoiceModalState.customer,
+      onClose: () => setInvoiceModalState({ open: false, customer: null }),
+      onCreated: () => modalHandlersRef.current.onInvoiceCreated(),
     };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [shiftStatus, shiftStartTs]);
+  }, [invoiceModalState.open, invoiceModalState.customer]);
+
+  const crmModalMode = useMemo(() => {
+    if (!crmCreateModalState.open) return undefined;
+    return {
+      initialName: crmCreateModalState.initialName,
+      onClose: () => setCrmCreateModalState({ open: false, initialName: '' }),
+      onCreated: (createdCustomer: any) => modalHandlersRef.current.onCrmCreated(createdCustomer),
+    };
+  }, [crmCreateModalState.open, crmCreateModalState.initialName]);
+
+  const cashModalModeObj = useMemo(() => {
+    if (!cashModalMode) return undefined;
+    return {
+      mode: cashModalMode,
+      onClose: () => setCashModalMode(null),
+      onCompleted: () => setRefreshTick((t) => t + 1),
+    };
+  }, [cashModalMode]);
+
+  const expenseModalMode = useMemo(() => {
+    if (!expenseModalOpen) return undefined;
+    return {
+      onClose: () => setExpenseModalOpen(false),
+      onCreated: () => setRefreshTick((t) => t + 1),
+    };
+  }, [expenseModalOpen]);
 
   const handleShiftAction = async (
     action: 'clock-in' | 'lunch-start' | 'lunch-end' | 'clock-out',
@@ -939,9 +963,12 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
                 ? 'TURNO FINALIZADO:'
                 : 'TURNO SIN INICIAR:'}
             </span>
-            <span className="font-mono text-base font-bold text-[#161616] tracking-wider">
-              {shiftTimer}
-            </span>
+            <ShiftClockLabel
+              shiftStatus={shiftStatus}
+              shiftStartTs={shiftStartTs}
+              idleLabel="00:00:00"
+              className="font-mono text-base font-bold text-[#161616] tracking-wider"
+            />
           </div>
           <span className="text-xs text-[#76746E] border-l border-[#E2DFD7] pl-3">
             {activeUserName}
@@ -992,6 +1019,7 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
           )}
           <button
             type="button"
+            data-tour="cockpit-quick-action"
             onClick={() => setInvoiceModalState({ open: true, customer: null })}
             className="px-3.5 py-1.5 bg-[#D9381E] hover:bg-[#B82D16] text-white font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer"
           >
@@ -999,6 +1027,7 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
           </button>
           <button
             type="button"
+            data-tour="cockpit-refresh-btn"
             onClick={() => setRefreshTick((t) => t + 1)}
             title="Sincronizar datos"
             className="px-2.5 py-1.5 bg-white hover:bg-[#FAF8F5] border border-[#E2DFD7] text-[#161616] font-mono text-[11px] font-bold uppercase cursor-pointer"
@@ -1096,6 +1125,7 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
           <div className="relative">
             <input
               type="text"
+              data-tour="cockpit-search-input"
               value={patientQuery}
               onChange={(e) => {
                 const val = e.target.value;
@@ -1633,59 +1663,51 @@ export const OpticaCockpit: React.FC<OpticaCockpitProps> = ({
       )}
 
       {/* POPUP REAL: FACTURACIÓN POS / DIAN (Reutiliza LinkFacturacion -> CreateInvoiceModal sin salir del Cockpit) */}
-      {invoiceModalState.open && (
+      {(() => {
+        modalHandlersRef.current = {
+          onInvoiceCreated: () => {
+            setRefreshTick((t) => t + 1);
+            if (selectedPatient) loadPatientDetails(selectedPatient);
+          },
+          onCrmCreated: (createdCustomer: any) => {
+            setRefreshTick((t) => t + 1);
+            if (createdCustomer?.id) {
+              setPatientQuery(`${createdCustomer.name || ''} ${createdCustomer.last_name || ''}`.trim());
+              handleSelectPatient(createdCustomer);
+            }
+          },
+        };
+        return null;
+      })()}
+      {invoiceModalMode && (
         <LinkFacturacion
           clientId={clientId}
-          modalOnlyMode={{
-            initialCustomer: invoiceModalState.customer,
-            onClose: () => setInvoiceModalState({ open: false, customer: null }),
-            onCreated: () => {
-              setRefreshTick((t) => t + 1);
-              if (selectedPatient) loadPatientDetails(selectedPatient);
-            },
-          }}
+          modalOnlyMode={invoiceModalMode}
         />
       )}
 
       {/* POPUP REAL: REGISTRAR NUEVO CLIENTE (Reutiliza el modal oficial de LinkCRM con fórmula óptica) */}
-      {crmCreateModalState.open && (
+      {crmModalMode && (
         <LinkCRM
           clientId={clientId}
           category={clientProfile?.category || 'optica'}
-          modalOnlyMode={{
-            initialName: crmCreateModalState.initialName,
-            onClose: () => setCrmCreateModalState({ open: false, initialName: '' }),
-            onCreated: (createdCustomer) => {
-              setRefreshTick((t) => t + 1);
-              if (createdCustomer?.id) {
-                setPatientQuery(`${createdCustomer.name || ''} ${createdCustomer.last_name || ''}`.trim());
-                handleSelectPatient(createdCustomer);
-              }
-            },
-          }}
+          modalOnlyMode={crmModalMode}
         />
       )}
 
       {/* POPUP REAL: APERTURA / ARQUEO & CIERRE DE CAJA (Reutiliza los modales oficiales de LinkCaja) */}
-      {cashModalMode && (
+      {cashModalModeObj && (
         <LinkCaja
           clientId={clientId}
-          modalOnlyMode={{
-            mode: cashModalMode,
-            onClose: () => setCashModalMode(null),
-            onCompleted: () => setRefreshTick((t) => t + 1),
-          }}
+          modalOnlyMode={cashModalModeObj}
         />
       )}
 
       {/* POPUP REAL: REGISTRAR GASTO RÁPIDO (Reutiliza el formulario oficial de LinkGastos) */}
-      {expenseModalOpen && (
+      {expenseModalMode && (
         <LinkGastos
           clientId={clientId}
-          modalOnlyMode={{
-            onClose: () => setExpenseModalOpen(false),
-            onCreated: () => setRefreshTick((t) => t + 1),
-          }}
+          modalOnlyMode={expenseModalMode}
         />
       )}
 

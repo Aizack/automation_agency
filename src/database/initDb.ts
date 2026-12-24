@@ -1,4 +1,5 @@
 import { pool } from './postgres';
+import { seedAccountingAccountsForClient } from '../data/pucColombiaSeed';
 
 let initDatabasePromise: Promise<void> | null = null;
 
@@ -22,7 +23,7 @@ export const initDatabase = async () => {
                 name VARCHAR(100) NOT NULL,
                 phone_number VARCHAR(20) UNIQUE NOT NULL,
                 system_prompt TEXT NOT NULL,
-                active_tools TEXT[] DEFAULT '{}',
+                active_tools TEXT[] DEFAULT ARRAY['consultarInventario','agendarCita','crearPedido'],
                 status VARCHAR(20) DEFAULT 'active',
                 agent_phone VARCHAR(20),
                 drive_folder_id VARCHAR(100),
@@ -38,7 +39,14 @@ export const initDatabase = async () => {
             );
         `);
         
-        // Ejecutar alter table por si la tabla ya existía sin estas columnas
+        // Garantizar que comercios creados tengan herramientas básicas de ventas/citas/pedidos activas
+        await pool.query(`
+            ALTER TABLE clients ALTER COLUMN active_tools SET DEFAULT ARRAY['consultarInventario','agendarCita','crearPedido'];
+            UPDATE clients
+            SET active_tools = ARRAY['consultarInventario','agendarCita','crearPedido']
+            WHERE id != 'admin'
+              AND (active_tools IS NULL OR cardinality(active_tools) = 0);
+        `);
         await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS agent_phone VARCHAR(20);`);
         await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS drive_folder_id VARCHAR(100);`);
         await pool.query(`ALTER TABLE clients ADD COLUMN IF NOT EXISTS username VARCHAR(50) UNIQUE;`);
@@ -998,6 +1006,7 @@ export const initDatabase = async () => {
             );
 
             ALTER TABLE invoice_installments ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50) DEFAULT NULL;
+            ALTER TABLE invoice_installments ADD COLUMN IF NOT EXISTS bank_account_id UUID;
 
             CREATE TABLE IF NOT EXISTS formulas (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1220,6 +1229,7 @@ export const initDatabase = async () => {
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fe_provider_used VARCHAR(30);
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS external_invoice_id VARCHAR(100);
             ALTER TABLE invoices ADD COLUMN IF NOT EXISTS external_pdf_url TEXT;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS external_xml_url TEXT;
         `);
 
         await pool.query(`
@@ -1536,9 +1546,11 @@ export const initDatabase = async () => {
                 ai_diagnosis TEXT,
                 ai_action_taken TEXT,
                 stack_trace TEXT,
+                context_meta JSONB DEFAULT '{}'::jsonb,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS context_meta JSONB DEFAULT '{}'::jsonb;
 
             -- Tabla de Comisiones de Vendedores (Cruzadas con Metas)
             CREATE TABLE IF NOT EXISTS employee_commissions (
@@ -1682,7 +1694,841 @@ export const initDatabase = async () => {
             );
             CREATE INDEX IF NOT EXISTS idx_bold_links_client_status
                 ON bold_payment_links(client_id, status, created_at DESC);
+
+            -- =================================================================
+            -- MÓDULO 14: CEREBRO DE MARKETING, META SOCIAL GRAPH & CAPI
+            -- =================================================================
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_pixel_id VARCHAR(100);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_ad_account_id VARCHAR(100);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_business_id VARCHAR(100);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_social_user_token_enc TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_page_id VARCHAR(100);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_page_name VARCHAR(150);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_page_token_enc TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_ig_user_id VARCHAR(100);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_ig_username VARCHAR(120);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_social_scopes TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS meta_social_connected_at TIMESTAMP;
+
+            ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS opt_in_granted BOOLEAN DEFAULT TRUE;
+            ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS opt_in_source VARCHAR(80);
+            ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS last_ctwa_clid TEXT;
+            ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS last_ad_source_id VARCHAR(120);
+            ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS last_ad_headline TEXT;
+
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS marketing_campaign_id UUID;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS ctwa_clid TEXT;
+
+            CREATE TABLE IF NOT EXISTS marketing_brain_sessions (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                title VARCHAR(180) NOT NULL DEFAULT 'Sesión de Marketing',
+                brand_vertical VARCHAR(60) DEFAULT 'optica',
+                macro_objective VARCHAR(30) NOT NULL DEFAULT 'sales',
+                sku_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+                budget_cop NUMERIC(14, 2) NOT NULL DEFAULT 0,
+                logistics_cost_cop NUMERIC(14, 2) NOT NULL DEFAULT 0,
+                break_even_units INT NOT NULL DEFAULT 0,
+                target_units_2x INT NOT NULL DEFAULT 0,
+                linked_sales_goal_id UUID REFERENCES sales_goals(id) ON DELETE SET NULL,
+                viability_status VARCHAR(30) NOT NULL DEFAULT 'viable',
+                viability_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+                status VARCHAR(30) NOT NULL DEFAULT 'draft',
+                ai_mode VARCHAR(30) NOT NULL DEFAULT 'api',
+                total_tokens_used INT NOT NULL DEFAULT 0,
+                estimated_cost_usd NUMERIC(10, 6) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_mkt_brain_sessions_client
+                ON marketing_brain_sessions(client_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS marketing_campaign_nodes (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                session_id UUID NOT NULL REFERENCES marketing_brain_sessions(id) ON DELETE CASCADE,
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                node_key VARCHAR(40) NOT NULL,
+                parent_keys JSONB NOT NULL DEFAULT '[]'::jsonb,
+                status VARCHAR(30) NOT NULL DEFAULT 'pending',
+                model_used VARCHAR(80),
+                tokens_in INT NOT NULL DEFAULT 0,
+                tokens_out INT NOT NULL DEFAULT 0,
+                input_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+                output_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                policy_warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(session_id, node_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_mkt_nodes_session
+                ON marketing_campaign_nodes(session_id, node_key);
+
+            CREATE TABLE IF NOT EXISTS marketing_creative_assets (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                session_id UUID REFERENCES marketing_brain_sessions(id) ON DELETE SET NULL,
+                title VARCHAR(180) NOT NULL,
+                format VARCHAR(30) NOT NULL DEFAULT 'reel',
+                angle VARCHAR(40) NOT NULL DEFAULT 'oferta',
+                product_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+                slides_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                hook_text TEXT,
+                primary_text TEXT,
+                headline VARCHAR(120),
+                description_text VARCHAR(120),
+                media_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+                remotion_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+                channel VARCHAR(40) NOT NULL DEFAULT 'instagram_fb',
+                scheduled_for TIMESTAMP,
+                meta_post_id VARCHAR(120),
+                meta_ig_media_id VARCHAR(120),
+                wa_template_name VARCHAR(120),
+                policy_status VARCHAR(30) NOT NULL DEFAULT 'approved',
+                policy_notes JSONB NOT NULL DEFAULT '[]'::jsonb,
+                status VARCHAR(30) NOT NULL DEFAULT 'draft',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_mkt_assets_client
+                ON marketing_creative_assets(client_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS marketing_leads (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                crm_customer_id UUID REFERENCES crm_customers(id) ON DELETE SET NULL,
+                session_id UUID REFERENCES marketing_brain_sessions(id) ON DELETE SET NULL,
+                customer_name VARCHAR(150),
+                customer_phone VARCHAR(30),
+                source_channel VARCHAR(50) NOT NULL DEFAULT 'whatsapp_ctwa',
+                ctwa_clid TEXT,
+                ad_source_id VARCHAR(120),
+                ad_headline TEXT,
+                leadgen_id VARCHAR(120),
+                catalog_order_id UUID,
+                score INT NOT NULL DEFAULT 30,
+                stage VARCHAR(30) NOT NULL DEFAULT 'tibio',
+                ai_signals JSONB NOT NULL DEFAULT '{}'::jsonb,
+                capi_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+                capi_event_name VARCHAR(60),
+                capi_last_response JSONB,
+                capi_sent_at TIMESTAMP,
+                revenue_cop NUMERIC(14, 2) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_mkt_leads_client_stage
+                ON marketing_leads(client_id, stage, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS marketing_ad_spy_items (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                network VARCHAR(40) NOT NULL DEFAULT 'meta_co',
+                query_term VARCHAR(150),
+                ad_copy TEXT NOT NULL,
+                ad_url TEXT,
+                advertiser_name VARCHAR(150),
+                ai_breakdown JSONB NOT NULL DEFAULT '{}'::jsonb,
+                safe_adaptation JSONB NOT NULL DEFAULT '{}'::jsonb,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_mkt_adspy_client
+                ON marketing_ad_spy_items(client_id, created_at DESC);
         `);
+
+        // ── SUSCRIPCIONES SAAS, PASARELAS, TOPES IA Y DUAL BAG DIAN (FE/DS vs CUNE) ──
+        await pool.query(`
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS is_billing_exempt BOOLEAN DEFAULT FALSE;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_exempt_reason VARCHAR(120);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS fiscal_mode VARCHAR(30) DEFAULT 'disabled';
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS has_dian_included BOOLEAN DEFAULT TRUE;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS dian_annual_docs_limit INT DEFAULT 0;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS dian_annual_docs_used INT DEFAULT 0;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS dian_bag_start_at TIMESTAMP;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS dian_bag_expires_at TIMESTAMP;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_dian_status VARCHAR(30) DEFAULT 'disabled';
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_test_set_id VARCHAR(100);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_numbering_range_id VARCHAR(50);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_docs_limit INT DEFAULT 0;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_docs_used INT DEFAULT 0;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_bag_start_at TIMESTAMP;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_bag_expires_at TIMESTAMP;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS fe_credentials_enc TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS last_nightly_summary_date VARCHAR(20);
+            ALTER TABLE appointments ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN DEFAULT FALSE;
+
+            CREATE TABLE IF NOT EXISTS saas_plans (
+                id VARCHAR(30) PRIMARY KEY,
+                display_name VARCHAR(80) NOT NULL,
+                price_with_dian_cop NUMERIC(14, 2) NOT NULL DEFAULT 0,
+                price_without_dian_cop NUMERIC(14, 2),
+                annual_price_cop NUMERIC(14, 2),
+                startup_90d_price_cop NUMERIC(14, 2),
+                annual_fe_ds_limit INT NOT NULL DEFAULT 0,
+                annual_cune_limit INT NOT NULL DEFAULT 0,
+                monthly_ai_turns_limit INT NOT NULL DEFAULT 500,
+                monthly_audio_limit INT NOT NULL DEFAULT 100,
+                max_branches INT NOT NULL DEFAULT 1,
+                max_operational_users INT,
+                max_app_employees INT,
+                features_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS tenant_subscriptions (
+                client_id VARCHAR(50) PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
+                plan_tier VARCHAR(30) NOT NULL DEFAULT 'esencial',
+                billing_rail VARCHAR(20) NOT NULL DEFAULT 'manual',
+                billing_cycle VARCHAR(20) NOT NULL DEFAULT 'monthly',
+                has_dian BOOLEAN NOT NULL DEFAULT TRUE,
+                is_billing_exempt BOOLEAN NOT NULL DEFAULT FALSE,
+                status VARCHAR(30) NOT NULL DEFAULT 'active',
+                gateway_provider VARCHAR(30),
+                trial_started_at TIMESTAMP,
+                trial_ends_at TIMESTAMP,
+                trial_notice_sent BOOLEAN DEFAULT FALSE,
+                current_period_start TIMESTAMP,
+                current_period_end TIMESTAMP,
+                cycles_paid_year INT NOT NULL DEFAULT 0,
+                startup_90d_paid BOOLEAN NOT NULL DEFAULT FALSE,
+                month_12_free_applied BOOLEAN NOT NULL DEFAULT FALSE,
+                grace_started_at TIMESTAMP,
+                dunning_stage INT NOT NULL DEFAULT 0,
+                last_dunning_at TIMESTAMP,
+                dunning_day20_sent BOOLEAN DEFAULT FALSE,
+                dunning_day45_sent BOOLEAN DEFAULT FALSE,
+                cancel_at_period_end BOOLEAN DEFAULT FALSE,
+                cancelled_at TIMESTAMP,
+                cancel_reason TEXT,
+                consent_accepted_at TIMESTAMP,
+                consent_ip VARCHAR(64),
+                addons_json JSONB DEFAULT '{}'::jsonb,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS tenant_payment_methods (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                gateway VARCHAR(30) NOT NULL DEFAULT 'davipay_epayco',
+                customer_gateway_id VARCHAR(120) NOT NULL,
+                card_token_id VARCHAR(150) NOT NULL,
+                card_brand VARCHAR(40),
+                card_last4 VARCHAR(8),
+                card_exp_month VARCHAR(4),
+                card_exp_year VARCHAR(6),
+                holder_name VARCHAR(150),
+                holder_doc_type VARCHAR(10),
+                holder_doc_number VARCHAR(30),
+                holder_email VARCHAR(150),
+                is_default BOOLEAN DEFAULT TRUE,
+                status VARCHAR(30) DEFAULT 'active',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS saas_billing_invoices (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                gateway VARCHAR(30) NOT NULL,
+                gateway_tx_id VARCHAR(120),
+                reference_code VARCHAR(100) NOT NULL UNIQUE,
+                concept VARCHAR(200) NOT NULL,
+                amount_cop NUMERIC(14, 2) NOT NULL,
+                billing_cycle VARCHAR(30),
+                status VARCHAR(30) NOT NULL DEFAULT 'pending',
+                is_trial_day15_startup BOOLEAN DEFAULT FALSE,
+                raw_response JSONB,
+                paid_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_monthly_usage (
+                client_id VARCHAR(50) NOT NULL,
+                period CHAR(7) NOT NULL,
+                ai_turns_used INT NOT NULL DEFAULT 0,
+                audio_count_used INT NOT NULL DEFAULT 0,
+                extra_turns_purchased INT NOT NULL DEFAULT 0,
+                extra_audios_purchased INT NOT NULL DEFAULT 0,
+                warned_80_pct BOOLEAN NOT NULL DEFAULT FALSE,
+                warned_100_pct BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (client_id, period)
+            );
+        `);
+
+        // Seed idempotente del catálogo oficial cerrado v3.2
+        await pool.query(`
+            INSERT INTO saas_plans (id, display_name, price_with_dian_cop, price_without_dian_cop, annual_price_cop, startup_90d_price_cop, annual_fe_ds_limit, annual_cune_limit, monthly_ai_turns_limit, monthly_audio_limit, max_branches, max_operational_users, max_app_employees)
+            VALUES
+              ('trial', 'Trial 14 Días', 0, 0, NULL, NULL, 0, 0, 150, 30, 1, 3, 5),
+              ('esencial', 'Plan Esencial', 129000, 129000, 1238400, NULL, 0, 0, 500, 100, 1, 3, 5),
+              ('crecimiento', 'Plan Crecimiento', 269000, 269000, 2582400, NULL, 0, 0, 1500, 300, 2, NULL, NULL),
+              ('escala', 'Plan Escala', 549000, 549000, 5270400, NULL, 0, 0, 4000, 800, 3, NULL, NULL)
+            ON CONFLICT (id) DO UPDATE SET
+              display_name = EXCLUDED.display_name,
+              price_with_dian_cop = EXCLUDED.price_with_dian_cop,
+              price_without_dian_cop = EXCLUDED.price_without_dian_cop,
+              annual_price_cop = EXCLUDED.annual_price_cop,
+              startup_90d_price_cop = EXCLUDED.startup_90d_price_cop,
+              annual_fe_ds_limit = EXCLUDED.annual_fe_ds_limit,
+              annual_cune_limit = EXCLUDED.annual_cune_limit,
+              monthly_ai_turns_limit = EXCLUDED.monthly_ai_turns_limit,
+              monthly_audio_limit = EXCLUDED.monthly_audio_limit,
+              max_branches = EXCLUDED.max_branches,
+              max_operational_users = EXCLUDED.max_operational_users,
+              max_app_employees = EXCLUDED.max_app_employees,
+              updated_at = NOW();
+
+            ALTER TABLE tenant_subscriptions ADD COLUMN IF NOT EXISTS is_billing_exempt BOOLEAN DEFAULT FALSE;
+
+            -- Garantizar acceso Full Ilimitado (Sin Cobro) al SuperAdmin (Diaz Lab / admin) y a Optica Nuevo Horizonte (Cortesía Familiar)
+            UPDATE clients
+            SET is_billing_exempt = TRUE,
+                billing_exempt_reason = COALESCE(billing_exempt_reason, 'Plataforma Matriz / SuperAdmin'),
+                plan_tier = 'escala',
+                status = 'active'
+            WHERE id IN ('admin', 'client_admin')
+              AND (COALESCE(is_billing_exempt, FALSE) = FALSE OR COALESCE(plan_tier, '') != 'escala');
+
+            UPDATE clients
+            SET is_billing_exempt = TRUE,
+                billing_exempt_reason = 'Cortesía Full Indefinida (Óptica Familiar)',
+                plan_tier = 'escala',
+                status = 'active'
+            WHERE (
+                id IN ('client_tnqpeqj4', 'client_7fc4wswo')
+                OR LOWER(COALESCE(name, '')) LIKE '%optica nuevo horizonte%'
+                OR LOWER(COALESCE(name, '')) LIKE '%óptica nuevo horizonte%'
+                OR parent_client_id IN (
+                    SELECT id FROM clients
+                    WHERE id IN ('client_tnqpeqj4', 'client_7fc4wswo')
+                       OR LOWER(COALESCE(name, '')) LIKE '%optica nuevo horizonte%'
+                       OR LOWER(COALESCE(name, '')) LIKE '%óptica nuevo horizonte%'
+                )
+            )
+              AND (COALESCE(is_billing_exempt, FALSE) = FALSE OR COALESCE(plan_tier, '') != 'escala')
+              AND billing_exempt_reason IS NULL;
+        `);
+
+        // ── CONTABILIDAD PUC/NIIF, TESORERÍA, DOCUMENTOS SOPORTE, IMPUESTOS, NÓMINA DIAN Y PLANEACIÓN (SECCIÓN 1 OFICIAL) ──
+        await pool.query(`
+            -- 1.1 Catálogo Contable Jerárquico PUC / NIIF Colombia
+            CREATE TABLE IF NOT EXISTS accounting_accounts (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                puc_code VARCHAR(20) NOT NULL,
+                name VARCHAR(180) NOT NULL,
+                account_class SMALLINT NOT NULL,
+                level SMALLINT NOT NULL DEFAULT 4,
+                allows_entries BOOLEAN NOT NULL DEFAULT TRUE,
+                nature VARCHAR(10) NOT NULL CHECK (nature IN ('debito', 'credito')),
+                financial_statement VARCHAR(25) NOT NULL DEFAULT 'balance_general',
+                parent_code VARCHAR(20),
+                account_use VARCHAR(40) DEFAULT 'ninguno',
+                niif_reference VARCHAR(160),
+                requires_third_party BOOLEAN NOT NULL DEFAULT TRUE,
+                requires_cost_center BOOLEAN NOT NULL DEFAULT FALSE,
+                is_reconcilable BOOLEAN NOT NULL DEFAULT FALSE,
+                tax_category VARCHAR(30) DEFAULT 'no_aplica',
+                default_withholding_concept VARCHAR(30),
+                category_key VARCHAR(60),
+                dian_exogena_format VARCHAR(10),
+                dian_exogena_concept VARCHAR(10),
+                linked_entity_type VARCHAR(40),
+                linked_entity_id UUID,
+                default_tax_rate NUMERIC(5,2) DEFAULT 0.00,
+                deductible_pct NUMERIC(5,2) NOT NULL DEFAULT 100.00,
+                is_deductible_default BOOLEAN DEFAULT TRUE,
+                is_system BOOLEAN DEFAULT TRUE,
+                is_active BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(client_id, puc_code)
+            );
+            CREATE INDEX IF NOT EXISTS idx_accounting_accounts_client ON accounting_accounts(client_id);
+            CREATE INDEX IF NOT EXISTS idx_accounting_accounts_parent ON accounting_accounts(client_id, parent_code);
+
+            -- 1.2 Libro Diario, Líneas Auxiliares y Cierres Contables
+            CREATE TABLE IF NOT EXISTS accounting_entries (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                cost_center_id VARCHAR(50),
+                entry_number VARCHAR(40) NOT NULL,
+                entry_date DATE NOT NULL,
+                period_month_year VARCHAR(7) NOT NULL,
+                source_type VARCHAR(40) NOT NULL,
+                source_id UUID,
+                description TEXT NOT NULL,
+                total_debit NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                total_credit NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                status VARCHAR(20) DEFAULT 'posted',
+                reversed_by_entry_id UUID,
+                created_by VARCHAR(150),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_acc_entries_client_period ON accounting_entries(client_id, period_month_year);
+            CREATE INDEX IF NOT EXISTS idx_acc_entries_source ON accounting_entries(client_id, source_type, source_id);
+            ALTER TABLE accounting_entries ADD COLUMN IF NOT EXISTS reference_doc_type VARCHAR(30);
+            ALTER TABLE accounting_entries ADD COLUMN IF NOT EXISTS reference_doc_id UUID;
+
+            CREATE TABLE IF NOT EXISTS accounting_entry_lines (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                entry_id UUID NOT NULL REFERENCES accounting_entries(id) ON DELETE CASCADE,
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                cost_center_id VARCHAR(50),
+                puc_code VARCHAR(20) NOT NULL,
+                account_name VARCHAR(180) NOT NULL,
+                dian_exogena_format VARCHAR(10),
+                dian_concept_code VARCHAR(10),
+                deductible_pct NUMERIC(5,2) DEFAULT 100.00,
+                third_party_name VARCHAR(150),
+                third_party_doc_type VARCHAR(10),
+                third_party_doc_number VARCHAR(30),
+                third_party_dv VARCHAR(2),
+                base_amount NUMERIC(14,2) DEFAULT 0.00,
+                tax_amount NUMERIC(14,2) DEFAULT 0.00,
+                debit NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                credit NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                is_reconciled BOOLEAN DEFAULT FALSE,
+                reconciled_at TIMESTAMP,
+                line_notes TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_acc_lines_puc_third ON accounting_entry_lines(client_id, puc_code, third_party_doc_number);
+
+            CREATE TABLE IF NOT EXISTS accounting_period_locks (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                period_month_year VARCHAR(7) NOT NULL,
+                is_locked BOOLEAN DEFAULT TRUE,
+                locked_by VARCHAR(150),
+                locked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                notes TEXT,
+                UNIQUE(client_id, period_month_year)
+            );
+
+            -- 1.3 Documentos Soporte y Traslados de Tesorería
+            CREATE TABLE IF NOT EXISTS support_documents (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                document_number VARCHAR(40) NOT NULL,
+                supplier_id UUID REFERENCES suppliers(id) ON DELETE SET NULL,
+                provider_name VARCHAR(150) NOT NULL,
+                provider_doc_type VARCHAR(10) NOT NULL DEFAULT 'CC',
+                provider_doc_number VARCHAR(30) NOT NULL,
+                provider_dv VARCHAR(2),
+                concept TEXT NOT NULL,
+                puc_code VARCHAR(20) DEFAULT '511025',
+                dian_concept_code VARCHAR(10) DEFAULT '5002',
+                subtotal_amount NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                withholding_concept VARCHAR(40) DEFAULT 'honorarios',
+                withholding_rate NUMERIC(5,2) DEFAULT 10.00,
+                withholding_amount NUMERIC(14,2) DEFAULT 0.00,
+                net_payable_amount NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                payment_method VARCHAR(40) DEFAULT 'transferencia',
+                bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL,
+                status VARCHAR(20) DEFAULT 'draft',
+                cuds VARCHAR(150),
+                external_document_id VARCHAR(100),
+                external_pdf_url TEXT,
+                linked_expense_id UUID,
+                issue_date DATE DEFAULT CURRENT_DATE,
+                created_by VARCHAR(150),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_support_docs_client_date ON support_documents(client_id, issue_date DESC);
+
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS supplier_id UUID REFERENCES suppliers(id) ON DELETE SET NULL;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS provider_dv VARCHAR(2);
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS provider_phone VARCHAR(40);
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS provider_email VARCHAR(150);
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS provider_address VARCHAR(200);
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS municipality_code VARCHAR(10) DEFAULT '11001';
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS description TEXT;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS ica_rate NUMERIC(5,2) DEFAULT 0;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS ica_amount NUMERIC(14,2) DEFAULT 0;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS total_amount NUMERIC(14,2) DEFAULT 0;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS dian_status VARCHAR(30) DEFAULT 'pending';
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS accounting_entry_id UUID;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS external_xml_url TEXT;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS qr_code_url TEXT;
+
+            CREATE TABLE IF NOT EXISTS treasury_transfers (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                transfer_date DATE NOT NULL DEFAULT CURRENT_DATE,
+                period_month_year VARCHAR(7) NOT NULL,
+                source_type VARCHAR(40) NOT NULL DEFAULT 'caja_general',
+                source_puc_code VARCHAR(20) NOT NULL DEFAULT '110505',
+                destination_bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL,
+                destination_puc_code VARCHAR(20) NOT NULL DEFAULT '112005',
+                destination_label VARCHAR(150) NOT NULL,
+                amount NUMERIC(14,2) NOT NULL,
+                reference_number VARCHAR(80),
+                notes TEXT,
+                receipt_url TEXT,
+                shift_id UUID REFERENCES cash_shifts(id) ON DELETE SET NULL,
+                accounting_entry_id UUID REFERENCES accounting_entries(id) ON DELETE SET NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'active',
+                created_by_user_id VARCHAR(100),
+                created_by_user_name VARCHAR(150),
+                annulled_reason TEXT,
+                annulled_by VARCHAR(150),
+                annulled_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_treasury_transfers_client_date ON treasury_transfers(client_id, transfer_date);
+            ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS shift_id UUID REFERENCES cash_shifts(id) ON DELETE SET NULL;
+            ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS accounting_entry_id UUID REFERENCES accounting_entries(id) ON DELETE SET NULL;
+            ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS annulled_reason TEXT;
+            ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS annulled_by VARCHAR(150);
+            ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS annulled_at TIMESTAMP;
+
+            CREATE TABLE IF NOT EXISTS payment_gateways (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                name VARCHAR(80) NOT NULL,
+                gateway_key VARCHAR(60) NOT NULL,
+                provider_type VARCHAR(40) DEFAULT 'pasarela',
+                default_commission_pct NUMERIC(5,2) DEFAULT 0,
+                default_retefuente_pct NUMERIC(5,2) DEFAULT 0,
+                default_reteica_pct NUMERIC(5,2) DEFAULT 0,
+                puc_code VARCHAR(20) DEFAULT '111505',
+                is_active BOOLEAN DEFAULT TRUE,
+                is_system BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_gateways_client_name ON payment_gateways(client_id, LOWER(name));
+
+            -- 1.4 Nómina Persistida (Res. 000013 DIAN y Control Multi-NIT Factus)
+            CREATE TABLE IF NOT EXISTS payroll_runs (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                issuer_tax_id VARCHAR(50) NOT NULL,
+                period_month_year VARCHAR(7) NOT NULL,
+                frequency VARCHAR(20) NOT NULL DEFAULT 'mensual',
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                total_employees INT DEFAULT 0,
+                total_devengado NUMERIC(14,2) DEFAULT 0.00,
+                total_deducido NUMERIC(14,2) DEFAULT 0.00,
+                total_neto_pagar NUMERIC(14,2) DEFAULT 0.00,
+                total_aportes_empleador NUMERIC(14,2) DEFAULT 0.00,
+                total_provisiones NUMERIC(14,2) DEFAULT 0.00,
+                accounting_entry_id UUID,
+                closed_by VARCHAR(150),
+                closed_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_payroll_runs_issuer_period
+                ON payroll_runs(issuer_tax_id, period_month_year)
+                WHERE status != 'annulled';
+
+            CREATE TABLE IF NOT EXISTS payroll_run_items (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                payroll_run_id UUID NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                employee_id UUID NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+                employee_name VARCHAR(150) NOT NULL,
+                employee_document VARCHAR(40),
+                document_number VARCHAR(30),
+                consecutive_number VARCHAR(40),
+                base_salary NUMERIC(14,2) DEFAULT 0.00,
+                transport_allowance NUMERIC(14,2) DEFAULT 0.00,
+                surcharges_amount NUMERIC(14,2) DEFAULT 0.00,
+                commissions_amount NUMERIC(14,2) DEFAULT 0.00,
+                gross_earnings NUMERIC(14,2) DEFAULT 0.00,
+                health_deduction NUMERIC(14,2) DEFAULT 0.00,
+                pension_deduction NUMERIC(14,2) DEFAULT 0.00,
+                advances_deduction NUMERIC(14,2) DEFAULT 0.00,
+                net_payment NUMERIC(14,2) DEFAULT 0.00,
+                employer_social_security NUMERIC(14,2) DEFAULT 0.00,
+                employer_provisions NUMERIC(14,2) DEFAULT 0.00,
+                total_employer_cost NUMERIC(14,2) DEFAULT 0.00,
+                cune VARCHAR(150),
+                qr_code_url TEXT,
+                external_document_id VARCHAR(100),
+                external_pdf_url TEXT,
+                dian_status VARCHAR(30) DEFAULT 'pending',
+                dian_error_message TEXT,
+                adjustment_type VARCHAR(20),
+                predecessor_cune VARCHAR(150),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            ALTER TABLE payroll_run_items ADD COLUMN IF NOT EXISTS breakdown JSONB DEFAULT '{}'::jsonb;
+
+            -- 1.5 Planes Estratégicos IA CFO
+            CREATE TABLE IF NOT EXISTS financial_ai_plans (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                period_month_year VARCHAR(7) NOT NULL,
+                model_used VARCHAR(80),
+                prompt_tokens INT DEFAULT 0,
+                output_tokens INT DEFAULT 0,
+                snapshot_metrics JSONB NOT NULL,
+                ai_plan JSONB NOT NULL,
+                created_by VARCHAR(150),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            -- 1.6 ALTER TABLE no destructivos sobre tablas existentes
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_regime VARCHAR(40) DEFAULT 'no_responsable_iva';
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS default_tax_rate NUMERIC(5,2) DEFAULT 0.00;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS prices_include_tax BOOLEAN DEFAULT TRUE;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS is_withholding_agent BOOLEAN DEFAULT FALSE;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS municipality_code VARCHAR(10);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS ciiu_code VARCHAR(10);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_dian_enabled BOOLEAN DEFAULT FALSE;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_numbering_prefix VARCHAR(10) DEFAULT 'NE';
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_last_consecutive INT DEFAULT 0;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_package_name VARCHAR(60);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS payroll_package_expires_at DATE;
+
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS document_type VARCHAR(10) DEFAULT 'NIT';
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS document_number VARCHAR(30);
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS dv VARCHAR(2);
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS tax_regime VARCHAR(40) DEFAULT 'no_responsable_iva';
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS municipality_code VARCHAR(10);
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS is_withholding_exempt BOOLEAN DEFAULT FALSE;
+            ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS default_puc_code VARCHAR(20) DEFAULT '519525';
+
+            ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS income_puc_code VARCHAR(20) DEFAULT '413503';
+            ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS inventory_puc_code VARCHAR(20) DEFAULT '143503';
+            ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS cogs_puc_code VARCHAR(20) DEFAULT '613501';
+            ALTER TABLE product_categories ADD COLUMN IF NOT EXISTS default_tax_rate NUMERIC(5,2) DEFAULT 0.00;
+
+            ALTER TABLE products ADD COLUMN IF NOT EXISTS tax_type VARCHAR(20) DEFAULT 'exento';
+            ALTER TABLE products ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(5,2) DEFAULT 0.00;
+            ALTER TABLE products ADD COLUMN IF NOT EXISTS tax_included BOOLEAN DEFAULT TRUE;
+            ALTER TABLE products ADD COLUMN IF NOT EXISTS income_puc_code VARCHAR(20);
+            ALTER TABLE products ADD COLUMN IF NOT EXISTS inventory_puc_code VARCHAR(20);
+            ALTER TABLE products ADD COLUMN IF NOT EXISTS cogs_puc_code VARCHAR(20);
+
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS document_type VARCHAR(10) DEFAULT 'FV';
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS subtotal NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS tax_breakdown JSONB DEFAULT '[]'::jsonb;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS withholding_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS total_cost_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS reference_invoice_id UUID REFERENCES invoices(id) ON DELETE SET NULL;
+
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS cost_price NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS subtotal NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS tax_type VARCHAR(20) DEFAULT 'exento';
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(5,2) DEFAULT 0.00;
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS item_name VARCHAR(200);
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS puc_income_code VARCHAR(20);
+            ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS puc_cost_code VARCHAR(20);
+
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_invoice_number VARCHAR(60);
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS subtotal NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS withholding_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20) DEFAULT 'por_pagar';
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS due_date DATE;
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) DEFAULT 'transferencia';
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL;
+            ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(14,2) DEFAULT 0.00;
+
+            ALTER TABLE lab_jobs ADD COLUMN IF NOT EXISTS lab_cost NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE lab_jobs ADD COLUMN IF NOT EXISTS lab_invoice_number VARCHAR(60);
+            ALTER TABLE lab_jobs ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20) DEFAULT 'por_pagar';
+
+            ALTER TABLE cash_shifts ADD COLUMN IF NOT EXISTS cash_transfers NUMERIC(12,2) DEFAULT 0.00;
+
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS payment_method VARCHAR(40) DEFAULT 'efectivo';
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS puc_code VARCHAR(20);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS dian_concept_code VARCHAR(10);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS external_source VARCHAR(30);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS supplier_id UUID REFERENCES suppliers(id) ON DELETE SET NULL;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS third_party_name VARCHAR(150);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS third_party_doc_type VARCHAR(10) DEFAULT 'NIT';
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS third_party_doc_number VARCHAR(30);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS third_party_dv VARCHAR(2);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS invoice_reference VARCHAR(60);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS subtotal_amount NUMERIC(14,2);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(5,2) DEFAULT 0.00;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS withholding_rate NUMERIC(5,2) DEFAULT 0.00;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS withholding_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS receipt_url TEXT;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'active';
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS net_paid NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS branch_id VARCHAR(50);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS accounting_entry_id UUID;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS due_date DATE;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(100);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS created_by_user_name VARCHAR(150);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS annulled_reason TEXT;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS annulled_by VARCHAR(150);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS annulled_at TIMESTAMP;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20);
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(14,2) DEFAULT 0.00;
+            ALTER TABLE monthly_fixed_expenses ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP;
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS credit_note_total NUMERIC(14,2) DEFAULT 0.00;
+
+            ALTER TABLE business_bank_accounts ADD COLUMN IF NOT EXISTS puc_code VARCHAR(20);
+            ALTER TABLE business_bank_accounts ADD COLUMN IF NOT EXISTS initial_balance NUMERIC(14,2) DEFAULT 0.00;
+
+            ALTER TABLE enterprise_loans ADD COLUMN IF NOT EXISTS puc_code VARCHAR(20) DEFAULT '210530';
+            ALTER TABLE enterprise_loans ADD COLUMN IF NOT EXISTS bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL;
+            ALTER TABLE enterprise_loans ADD COLUMN IF NOT EXISTS linked_entry_id UUID;
+            ALTER TABLE enterprise_loans ADD COLUMN IF NOT EXISTS creditor_nit VARCHAR(30);
+            ALTER TABLE enterprise_loans ADD COLUMN IF NOT EXISTS disbursement_date DATE;
+
+            ALTER TABLE enterprise_initial_investment ADD COLUMN IF NOT EXISTS puc_code VARCHAR(20) DEFAULT '152405';
+            ALTER TABLE enterprise_initial_investment ADD COLUMN IF NOT EXISTS bank_account_id UUID REFERENCES business_bank_accounts(id) ON DELETE SET NULL;
+            ALTER TABLE enterprise_initial_investment ADD COLUMN IF NOT EXISTS linked_entry_id UUID;
+
+            ALTER TABLE business_assets ADD COLUMN IF NOT EXISTS puc_code VARCHAR(20) DEFAULT '152405';
+            ALTER TABLE business_liabilities ADD COLUMN IF NOT EXISTS puc_code VARCHAR(20) DEFAULT '210530';
+
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS document_type VARCHAR(10) DEFAULT 'CC';
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS document_number VARCHAR(30);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS email VARCHAR(150);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS address VARCHAR(200);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS municipality_code VARCHAR(10);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS worker_type_code VARCHAR(10) DEFAULT '01';
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS worker_subtype_code VARCHAR(10) DEFAULT '00';
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS integral_salary BOOLEAN DEFAULT FALSE;
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS high_risk_pension BOOLEAN DEFAULT FALSE;
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS eps_name VARCHAR(100);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS afp_name VARCHAR(100);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS arl_risk_level SMALLINT DEFAULT 1;
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_name VARCHAR(100);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account_type VARCHAR(20) DEFAULT 'ahorros';
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(50);
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS termination_date DATE;
+
+            -- Soporte PWA Offline-First (idempotencia + anti-cheat) y Modo Guía / Demo Space persistente
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS offline_client_ref VARCHAR(120);
+            ALTER TABLE invoices ADD COLUMN IF NOT EXISTS offline_anti_cheat_meta JSONB;
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_client_offline_ref
+              ON invoices(client_id, offline_client_ref)
+              WHERE offline_client_ref IS NOT NULL;
+
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS has_seen_demo_space BOOLEAN DEFAULT FALSE;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS onboarding_tour_completed_at TIMESTAMP;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS onboarding_guide_progress JSONB DEFAULT '{}'::jsonb;
+
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS has_seen_demo_space BOOLEAN DEFAULT FALSE;
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS onboarding_tour_completed_at TIMESTAMP;
+            ALTER TABLE employees ADD COLUMN IF NOT EXISTS onboarding_guide_progress JSONB DEFAULT '{}'::jsonb;
+
+            -- Métodos de cobro libre en WhatsApp (Llave Bre-B/BanRep, QR propio, link externo libre, notas) y Flow Login
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_payment_key VARCHAR(180);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_payment_qr_url TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_payment_link TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_payment_notes TEXT;
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_login_flow_id VARCHAR(100);
+        `);
+
+        // Seed idempotente del catálogo PUC (196 nodos) y backfill no destructivo (DS-% y categorías heredadas)
+        try {
+            const existingClientsRes = await pool.query(`
+                SELECT c.id
+                FROM clients c
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM accounting_accounts a WHERE a.client_id = c.id LIMIT 1
+                )
+            `);
+            for (const row of existingClientsRes.rows) {
+                await seedAccountingAccountsForClient(row.id);
+            }
+
+            // Backfill seguro de categorías heredadas en monthly_fixed_expenses sin puc_code
+            await pool.query(`
+                UPDATE monthly_fixed_expenses
+                SET
+                    category = CASE
+                        WHEN LOWER(COALESCE(category, '')) = 'operativo' THEN 'arriendo'
+                        WHEN LOWER(COALESCE(category, '')) = 'administrativo' THEN 'otros'
+                        WHEN LOWER(COALESCE(category, '')) = 'nomina' THEN 'nomina_sueldos'
+                        WHEN LOWER(COALESCE(category, '')) = 'domicilios' THEN 'transporte_fletes'
+                        WHEN LOWER(COALESCE(category, '')) = 'marketing' THEN 'publicidad'
+                        WHEN LOWER(COALESCE(category, '')) = 'servicios' THEN 'servicios_publicos'
+                        ELSE COALESCE(NULLIF(LOWER(TRIM(category)), ''), 'otros')
+                    END,
+                    puc_code = CASE
+                        WHEN LOWER(COALESCE(category, '')) IN ('operativo', 'arriendo') THEN '512010'
+                        WHEN LOWER(COALESCE(category, '')) IN ('nomina', 'nomina_sueldos') THEN '510506'
+                        WHEN LOWER(COALESCE(category, '')) IN ('domicilios', 'transporte_fletes') THEN '519545'
+                        WHEN LOWER(COALESCE(category, '')) IN ('marketing', 'publicidad') THEN '529560'
+                        WHEN LOWER(COALESCE(category, '')) IN ('servicios', 'servicios_publicos') THEN '513525'
+                        WHEN LOWER(COALESCE(category, '')) = 'internet_software' THEN '513535'
+                        WHEN LOWER(COALESCE(category, '')) = 'honorarios_medicos' THEN '511030'
+                        WHEN LOWER(COALESCE(category, '')) = 'honorarios_contables' THEN '511025'
+                        WHEN LOWER(COALESCE(category, '')) = 'papeleria' THEN '519530'
+                        WHEN LOWER(COALESCE(category, '')) = 'insumos_aseo' THEN '519525'
+                        WHEN LOWER(COALESCE(category, '')) = 'mantenimiento' THEN '514520'
+                        WHEN LOWER(COALESCE(category, '')) = 'impuestos' THEN '511505'
+                        WHEN LOWER(COALESCE(category, '')) = 'gastos_bancarios' THEN '530505'
+                        WHEN LOWER(COALESCE(category, '')) = 'comisiones_pasarela' THEN '530515'
+                        WHEN LOWER(COALESCE(category, '')) = 'gmf_4x1000' THEN '530595'
+                        WHEN LOWER(COALESCE(category, '')) = 'no_deducibles' THEN '539520'
+                        ELSE '529595'
+                    END,
+                    dian_concept_code = CASE
+                        WHEN LOWER(COALESCE(category, '')) IN ('operativo', 'arriendo') THEN '5005'
+                        WHEN LOWER(COALESCE(category, '')) IN ('nomina', 'nomina_sueldos', 'comisiones_ventas') THEN '5001'
+                        WHEN LOWER(COALESCE(category, '')) IN ('honorarios_medicos', 'honorarios_contables') THEN '5002'
+                        WHEN LOWER(COALESCE(category, '')) IN ('domicilios', 'transporte_fletes', 'marketing', 'publicidad', 'servicios', 'servicios_publicos', 'internet_software', 'mantenimiento', 'comisiones_pasarela') THEN '5004'
+                        WHEN LOWER(COALESCE(category, '')) IN ('impuestos', 'gmf_4x1000') THEN '5015'
+                        WHEN LOWER(COALESCE(category, '')) = 'gastos_bancarios' THEN '5006'
+                        ELSE '5016'
+                    END
+                WHERE puc_code IS NULL OR TRIM(puc_code) = '';
+            `);
+
+            // Marcar documentos soporte legados (DS-%) fuera de FV y migrarlos de forma segura a support_documents
+            await pool.query(`
+                UPDATE invoices
+                SET document_type = 'DS'
+                WHERE invoice_number LIKE 'DS-%'
+                  AND COALESCE(document_type, 'FV') != 'DS';
+            `);
+
+            await pool.query(`
+                INSERT INTO support_documents (
+                    client_id, document_number, provider_name, provider_doc_type, provider_doc_number,
+                    concept, puc_code, dian_concept_code, subtotal_amount, withholding_concept,
+                    withholding_rate, withholding_amount, net_payable_amount, payment_method,
+                    status, cuds, external_document_id, external_pdf_url, issue_date, created_by
+                )
+                SELECT
+                    i.client_id,
+                    i.invoice_number,
+                    COALESCE(NULLIF(i.customer_name, ''), 'Proveedor / Contratista'),
+                    COALESCE(NULLIF(i.customer_document_type, ''), 'CC'),
+                    COALESCE(NULLIF(i.customer_document_number, ''), '222222222222'),
+                    'Documento Soporte migrado de historial',
+                    '511025',
+                    '5002',
+                    COALESCE(i.total_amount, 0),
+                    'honorarios',
+                    0,
+                    COALESCE(i.withholding_amount, 0),
+                    GREATEST(0, COALESCE(i.total_amount, 0) - COALESCE(i.withholding_amount, 0)),
+                    COALESCE(i.payment_method, 'transferencia'),
+                    CASE
+                        WHEN i.electronic_status IN ('accepted', 'sandbox') THEN i.electronic_status
+                        WHEN i.status = 'annulled' THEN 'annulled'
+                        ELSE 'draft'
+                    END,
+                    i.cufe,
+                    i.external_invoice_id,
+                    i.external_pdf_url,
+                    COALESCE(i.created_at::date, CURRENT_DATE),
+                    'migracion_historica'
+                FROM invoices i
+                WHERE (i.invoice_number LIKE 'DS-%' OR i.document_type = 'DS')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM support_documents sd
+                      WHERE sd.client_id = i.client_id AND sd.document_number = i.invoice_number
+                  );
+            `);
+        } catch (seedErr: any) {
+            console.warn("[DB Init] ⚠️ Advertencia ejecutando seed PUC / backfill Fase 1:", seedErr?.message);
+        }
 
         // Sincronización de contact_name a full_name en users para corregir nombres de tienda en accesos
         await pool.query(`
@@ -1693,6 +2539,21 @@ export const initDatabase = async () => {
               AND c.contact_name IS NOT NULL
               AND c.contact_name != ''
               AND (u.full_name IS NULL OR u.full_name != c.contact_name);
+        `);
+
+        // Almacén JSON aislado por usuario para la tienda plantilla Tutorial (/aprende)
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS tutorial_workspaces (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                owner_key VARCHAR(220) UNIQUE NOT NULL,
+                email VARCHAR(180),
+                password_hash VARCHAR(255),
+                display_name VARCHAR(120),
+                progress_json JSONB DEFAULT '{}'::jsonb,
+                sandbox_state_json JSONB DEFAULT '{}'::jsonb,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
         `);
 
         console.log("[DB Init] ✅ Tablas de Finanzas, Inversión, Préstamos, Tickets, Variantes y Comisiones inicializadas.");

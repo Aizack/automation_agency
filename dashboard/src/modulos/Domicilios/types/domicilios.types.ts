@@ -1,6 +1,8 @@
 export interface DomiciliosModuleProps {
   clientId: string;
   defaultDeliveryGuyId?: string;
+  isPro?: boolean;
+  currentPlanLabel?: string;
 }
 
 export interface DeliveryInvoice {

@@ -192,6 +192,7 @@ export const EmployeeHrActionsModal: React.FC<EmployeeHrActionsModalProps> = ({
               </label>
               <input
                 type="number"
+                step="any"
                 value={advanceAmount}
                 onChange={(e) => setAdvanceAmount(e.target.value)}
                 placeholder="Ej: 200000"

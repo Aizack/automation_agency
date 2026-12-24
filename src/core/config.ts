@@ -32,6 +32,9 @@ export interface ClientConfig {
   country?: string;
   country_code?: string;
   timezone?: string;
+  planTier?: string;
+  isBillingExempt?: boolean;
+  billingExemptReason?: string | null;
 }
 
 /**
@@ -68,7 +71,10 @@ export const getClientConfigByPhone = async (phone: string): Promise<ClientConfi
         slug,
         meta_phone_number_id AS "metaPhoneNumberId",
         meta_waba_id AS "metaWabaId",
-        meta_wa_token AS "metaWaToken"
+        meta_wa_token AS "metaWaToken",
+        COALESCE(plan_tier, 'esencial') AS "planTier",
+        COALESCE(is_billing_exempt, FALSE) AS "isBillingExempt",
+        billing_exempt_reason AS "billingExemptReason"
        FROM clients 
        WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE(COALESCE($1, ''), '\\D', 'g'), 10)
           OR meta_phone_number_id = $1
@@ -117,7 +123,10 @@ export const getClientConfigById = async (id: string): Promise<ClientConfig | nu
         slug,
         meta_phone_number_id AS "metaPhoneNumberId",
         meta_waba_id AS "metaWabaId",
-        meta_wa_token AS "metaWaToken"
+        meta_wa_token AS "metaWaToken",
+        COALESCE(plan_tier, 'esencial') AS "planTier",
+        COALESCE(is_billing_exempt, FALSE) AS "isBillingExempt",
+        billing_exempt_reason AS "billingExemptReason"
        FROM clients 
        WHERE id = $1 LIMIT 1`,
       [id]

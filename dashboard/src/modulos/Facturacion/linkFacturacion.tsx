@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Invoice, Product, InvoiceItemInput, FacturacionModuleProps } from './types/invoice.types';
 import { 
     formatPrice, 
@@ -20,10 +20,16 @@ import {
     fetchEmailPreviewApi,
     sendInvoiceEmailApi,
     fetchEmailLogsApi,
-    createInvoiceApi,
     quickCreateCustomerApi,
     scanSkuApi
 } from './functions/invoiceApi';
+import {
+    loadCatalogSnapshot,
+    refreshServerClockAnchor,
+    saveCatalogSnapshot,
+    submitInvoiceWithOfflineFallback
+} from './functions/offlinePosDb';
+import { OfflineSyncBanner } from './components/OfflineSyncBanner';
 
 // Modales satélites del módulo Facturación
 import { AnnulInvoiceModal } from './modals/AnnulInvoiceModal';
@@ -35,6 +41,7 @@ import { GmailNotConnectedModal } from './modals/GmailNotConnectedModal';
 import { GlobalEmailHistoryModal } from './modals/GlobalEmailHistoryModal';
 import { InvoiceDetailModal } from './modals/InvoiceDetailModal';
 import { CreateInvoiceModal } from './modals/CreateInvoiceModal';
+import { HighDiscountConfirmModal, type HighDiscountConfirmItem } from './modals/HighDiscountConfirmModal';
 
 // Modales externos compartidos
 import { AuditLogModal } from '../../components/AuditLogModal';
@@ -42,11 +49,13 @@ import { HistoricalInvoicesModal } from '../../components/HistoricalInvoicesModa
 import { SaaSErpInvoicePrintModal } from '../Impresion/modals/InvoicePrintModal';
 import { ProcessInstallmentPaymentModal } from '../../components/ProcessInstallmentPaymentModal';
 import { formatLocalDate, formatLocalTime } from '../../utils/dateTime';
+import { isBillingReadOnlyRole } from '../../utils/roleAccess';
 
-export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: rawClientId, modalOnlyMode }) => {
+export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: rawClientId, readOnly: propReadOnly, modalOnlyMode }) => {
     const clientId = (rawClientId && rawClientId !== 'undefined')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
+    const isBillingReadOnly = isBillingReadOnlyRole(propReadOnly);
 
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
@@ -162,6 +171,9 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
 
     // Form fields nueva factura
     const [formStep, setFormStep] = useState<number>(1);
+    const [isSubmittingInvoice, setIsSubmittingInvoice] = useState<boolean>(false);
+    const [invoiceSubmitError, setInvoiceSubmitError] = useState<string | null>(null);
+    const [highDiscountItemsPending, setHighDiscountItemsPending] = useState<HighDiscountConfirmItem[]>([]);
     const [invoiceNumber, setInvoiceNumber] = useState('');
     const [issueDate, setIssueDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
     const [customerName, setCustomerName] = useState('');
@@ -202,6 +214,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
     });
     const [abono, setAbono] = useState('0');
     const [abonoPaymentMethod, setAbonoPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_credito' | 'tarjeta_debito' | 'sistecredito' | 'addi'>('efectivo');
+    const [abonoBankAccountId, setAbonoBankAccountId] = useState('');
     const [dueDate, setDueDate] = useState('');
 
     // Logística
@@ -274,12 +287,48 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             const empData = results[4].status === 'fulfilled' ? results[4].value : { success: false };
             const tblData = results[5].status === 'fulfilled' ? results[5].value : { success: false };
 
-            if (prodData?.success) setProducts(prodData.products || []);
-            if (crmData?.success) setCrmCustomers(crmData.customers || []);
-            if (clientData?.success) setClientProfile(clientData.data || null);
-            if (bankData?.success) setBankAccounts(bankData.accounts || []);
-            if (empData?.success) setEmployees(empData.employees || []);
+            const fetchedProducts = prodData?.success ? (prodData.products || []) : null;
+            const fetchedCustomers = crmData?.success ? (crmData.customers || []) : null;
+            const fetchedProfile = clientData?.success ? (clientData.data || null) : null;
+            const fetchedBanks = bankData?.success ? (bankData.accounts || []) : null;
+            const fetchedEmps = empData?.success ? (empData.employees || []) : null;
+
+            if (fetchedProducts) setProducts(fetchedProducts);
+            if (fetchedCustomers) setCrmCustomers(fetchedCustomers);
+            if (fetchedProfile) setClientProfile(fetchedProfile);
+            if (fetchedBanks) setBankAccounts(fetchedBanks);
+            if (fetchedEmps) setEmployees(fetchedEmps);
             if (tblData?.success) setTables(tblData.tables || []);
+
+            if (fetchedProducts || fetchedCustomers) {
+                const nextNum = invData && invData.success
+                    ? getNextInvoiceNumber(invData.invoices || [])
+                    : 'F-1001';
+                void saveCatalogSnapshot({
+                    clientId,
+                    updatedAt: new Date().toISOString(),
+                    products: fetchedProducts || [],
+                    customers: fetchedCustomers || [],
+                    bankAccounts: fetchedBanks || [],
+                    employees: fetchedEmps || [],
+                    storeProfile: fetchedProfile,
+                    nextInvoiceNumber: nextNum,
+                });
+                void refreshServerClockAnchor(clientId);
+            } else {
+                const snap = await loadCatalogSnapshot(clientId);
+                if (snap) {
+                    setProducts((prev) => (prev.length > 0 ? prev : (snap.products || [])));
+                    setCrmCustomers((prev) => (prev.length > 0 ? prev : (snap.customers || [])));
+                    if (snap.storeProfile) setClientProfile((prev: any) => prev || snap.storeProfile);
+                    setBankAccounts((prev) => (prev.length > 0 ? prev : (snap.bankAccounts || [])));
+                    setEmployees((prev) => (prev.length > 0 ? prev : (snap.employees || [])));
+                    if (snap.nextInvoiceNumber) {
+                        setInvoiceNumber((prev) => (!prev || prev === 'F-1001' ? snap.nextInvoiceNumber : prev));
+                    }
+                    setFetchError(null);
+                }
+            }
         } catch (err: any) {
             console.error('Error cargando datos de facturación:', err);
             setFetchError(`Error al cargar datos de facturación: ${err?.message || 'Error de red'}`);
@@ -318,6 +367,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
     const totals = calculateInvoiceTotals({
         selectedItems,
         category: clientProfile?.category,
+        taxRegime: clientProfile?.tax_regime,
         taxMode,
         includeTip,
         tipPercentage,
@@ -350,9 +400,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 return;
             }
 
-            setInvoices(prev => prev.map(inv => inv.id === invoiceId ? { ...inv, cufe: data.cufe, qr_code_url: data.qrCodeUrl, electronic_status: 'accepted' } : inv));
+            const resolvedStatus = data.electronicStatus || 'accepted';
+            setInvoices(prev => prev.map(inv => inv.id === invoiceId ? { ...inv, cufe: data.cufe, qr_code_url: data.qrCodeUrl, electronic_status: resolvedStatus, external_pdf_url: data.externalPdfUrl || inv.external_pdf_url, external_xml_url: data.externalXmlUrl || inv.external_xml_url } : inv));
             if (selectedInvoice && selectedInvoice.id === invoiceId) {
-                setSelectedInvoice(prev => prev ? { ...prev, cufe: data.cufe, qr_code_url: data.qrCodeUrl, electronic_status: 'accepted' } : null);
+                setSelectedInvoice(prev => prev ? { ...prev, cufe: data.cufe, qr_code_url: data.qrCodeUrl, electronic_status: resolvedStatus, external_pdf_url: data.externalPdfUrl || prev.external_pdf_url, external_xml_url: data.externalXmlUrl || prev.external_xml_url } : null);
             }
             loadPlanStatus();
 
@@ -361,7 +412,13 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             else if (data.whatsappSent) channelsMsg = '\n\n📲 Documento enviado a WhatsApp.';
             else if (data.emailSent) channelsMsg = '\n\n✉️ Notificación enviada al Correo.';
 
-            alert(`⚡ ¡Factura Electrónica DIAN emitida exitosamente con CUFE y QR!${channelsMsg}`);
+            if (resolvedStatus === 'sandbox') {
+                alert('📝 Factura guardada como Borrador / Sandbox sin timbrado DIAN.');
+            } else if (resolvedStatus === 'pending_dian') {
+                alert('⏳ Factura enviada al proveedor y en proceso de validación DIAN. Refresca en unos segundos.');
+            } else {
+                alert(`⚡ ¡Factura Electrónica DIAN emitida exitosamente con CUFE y QR!${channelsMsg}`);
+            }
         } catch (err: any) {
             alert(`Error procesando factura electrónica: ${err.message}`);
         } finally {
@@ -554,6 +611,9 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                     item.categoryId = p.category_id || item.categoryId;
                     item.price = parseFloat(p.price);
                     item.discountPercentage = p.promo_discount ? parseFloat(p.promo_discount) : 0;
+                    item.taxType = p.tax_type || undefined;
+                    item.taxRate = p.tax_rate !== undefined && p.tax_rate !== null ? Number(p.tax_rate) : undefined;
+                    item.taxIncluded = p.tax_included !== undefined && p.tax_included !== null ? Boolean(p.tax_included) : true;
                 }
             } else if (field === 'quantity') {
                 item.quantity = Math.max(1, parseInt(value, 10) || 1);
@@ -580,6 +640,12 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             item.productSearch = sug.displayName;
             item.price = Number(sug.price) || 0;
             item.discountPercentage = Number(sug.discountPercentage) || 0;
+            const matchedProd = products.find(p => p.id === sug.productId);
+            if (matchedProd) {
+                item.taxType = matchedProd.tax_type || undefined;
+                item.taxRate = matchedProd.tax_rate !== undefined && matchedProd.tax_rate !== null ? Number(matchedProd.tax_rate) : undefined;
+                item.taxIncluded = matchedProd.tax_included !== undefined && matchedProd.tax_included !== null ? Boolean(matchedProd.tax_included) : true;
+            }
             if (sug.categoryId) item.categoryId = sug.categoryId;
             if (sug.variantId) item.variantId = sug.variantId;
             if (sug.variantName) item.variantName = sug.variantName;
@@ -611,7 +677,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         productType: 'inventory',
                         lensDesign: '',
                         lensMaterial: '',
-                        lensTreatment: ''
+                        lensTreatment: '',
+                        taxType: prod.tax_type || undefined,
+                        taxRate: prod.tax_rate !== undefined && prod.tax_rate !== null ? Number(prod.tax_rate) : undefined,
+                        taxIncluded: prod.tax_included !== undefined && prod.tax_included !== null ? Boolean(prod.tax_included) : true,
                     };
                     setSelectedItems(prev => (prev.length === 1 && !prev[0].productId && !prev[0].productName) ? [newItem] : [...prev, newItem]);
                     setBarcodeScanInput('');
@@ -624,19 +693,8 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         }
     };
 
-    const handleCreateInvoiceSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (selectedItems.length === 0 || selectedItems.some(i => i.productType === 'inventory' && !i.productId)) {
-            alert('Por favor selecciona un producto válido en todas las líneas.');
-            return;
-        }
-
-        for (const item of selectedItems) {
-            if (item.discountPercentage > 50) {
-                const name = item.productType === 'lens' ? 'Lente' : (products.find(p => p.id === item.productId)?.name || 'Producto');
-                if (!confirm(`⚠️ Descuento del ${item.discountPercentage}% para "${name}". ¿Confirmar?`)) return;
-            }
-        }
+    const executeInvoiceSubmission = async () => {
+        if (isSubmittingInvoice) return;
 
         const cleanFee = deliveryMethod === 'domicilio' ? (parseFloat(deliveryFee) || 0) : 0;
         const itemsPayload: any[] = selectedItems.map(item => ({
@@ -686,6 +744,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             installmentFrequency: paymentMethod === 'credito' ? installmentFrequency : null,
             abono: paymentMethod === 'credito' ? parseFloat(abono) || 0 : 0,
             abonoPaymentMethod: (paymentMethod === 'credito' && (parseFloat(abono) || 0) > 0) ? abonoPaymentMethod : null,
+            abonoBankAccountId:
+                paymentMethod === 'credito' && (parseFloat(abono) || 0) > 0 && abonoPaymentMethod === 'transferencia' && abonoBankAccountId
+                    ? abonoBankAccountId
+                    : null,
             deliveryMethod,
             deliveryFee: cleanFee,
             deliveryAddress: customerAddress,
@@ -694,9 +756,17 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         };
 
         try {
-            const data = await createInvoiceApi(clientId, body);
+            setIsSubmittingInvoice(true);
+            setInvoiceSubmitError(null);
+            const data = await submitInvoiceWithOfflineFallback(clientId, body);
             if (data.success) {
-                loadBillingData();
+                if (data.offlineQueued && data.invoice) {
+                    setInvoices((prev) => [data.invoice, ...prev]);
+                    alert(`Factura #${data.invoice.invoice_number} guardada en modo Offline (IndexedDB). Se sincronizará automáticamente al volver internet.`);
+                } else {
+                    loadBillingData();
+                }
+                setHighDiscountItemsPending([]);
                 setIsFormOpen(false);
                 setFormStep(1);
                 if (modalOnlyMode) {
@@ -704,11 +774,49 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                     modalOnlyMode.onClose();
                 }
             } else {
-                alert(`Error: ${data.error}`);
+                setInvoiceSubmitError(data.error || 'No se pudo emitir la factura.');
             }
-        } catch {
-            alert('Error al registrar la factura.');
+        } catch (err: any) {
+            setInvoiceSubmitError(err?.message ? `Error al registrar la factura: ${err.message}` : 'Error de conexión al registrar la factura.');
+        } finally {
+            setIsSubmittingInvoice(false);
         }
+    };
+
+    const handleCreateInvoiceSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isSubmittingInvoice) return;
+        setInvoiceSubmitError(null);
+
+        if (selectedItems.length === 0 || selectedItems.some(i => i.productType === 'inventory' && !i.productId)) {
+            setInvoiceSubmitError('Por favor selecciona un producto válido en todas las líneas del Paso 2.');
+            return;
+        }
+
+        const highDiscounts: HighDiscountConfirmItem[] = selectedItems
+            .filter(item => (item.discountPercentage || 0) > 50)
+            .map(item => {
+                const name = item.productType === 'lens'
+                    ? (item.productName || 'Servicio de Lentes')
+                    : (item.productName || products.find(p => p.id === item.productId)?.name || 'Producto');
+                const qty = item.quantity || 1;
+                const price = item.price || 0;
+                const pct = item.discountPercentage || 0;
+                return {
+                    name,
+                    discountPercentage: pct,
+                    quantity: qty,
+                    originalPrice: price,
+                    finalLineTotal: qty * price * (1 - pct / 100),
+                };
+            });
+
+        if (highDiscounts.length > 0) {
+            setHighDiscountItemsPending(highDiscounts);
+            return;
+        }
+
+        await executeInvoiceSubmission();
     };
 
     const openQuickCustomerModal = (prefillValue?: string) => {
@@ -774,6 +882,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         <button
                             key={c.id}
                             type="button"
+                            data-tour="dropdown-pos-customer-option"
                             onClick={() => {
                                 setCustomerName(c.last_name ? `${c.name} ${c.last_name}` : c.name);
                                 setCustomerPhone(c.phone || '');
@@ -846,6 +955,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         setTransferDestinationAccount('');
         setAbono('0');
         setAbonoPaymentMethod('efectivo');
+        setAbonoBankAccountId('');
         setInstallmentsCount(1);
         setInstallmentFrequency('mensual');
         setFirstDueDate(getDefaultFirstDueDate('mensual'));
@@ -855,8 +965,92 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         setDeliveryDate(new Date().toISOString().split('T')[0]);
         setDeliveryDateTouched(false);
         setNotes('');
+        setInvoiceSubmitError(null);
+        setHighDiscountItemsPending([]);
         setFormStep(1);
     };
+
+    // Escucha apertura/prellenado desde el Copiloto Superior ("Nueva Factura" / buscar producto o cliente)
+    const pendingCopilotProductIdRef = useRef<string | null>(null);
+    const applyCopilotInvoicePrefillRef = useRef<(prefill?: any) => void>(() => undefined);
+    applyCopilotInvoicePrefillRef.current = (prefill: any = {}) => {
+        resetForm();
+        if (prefill?.customerName) setCustomerName(String(prefill.customerName));
+        if (prefill?.customerDocumentNumber) setCustomerDocumentNumber(String(prefill.customerDocumentNumber));
+        if (prefill?.customerPhone) setCustomerPhone(String(prefill.customerPhone));
+        if (prefill?.customerEmail) setCustomerEmail(String(prefill.customerEmail));
+        if (prefill?.customerAddress) setCustomerAddress(String(prefill.customerAddress));
+
+        if (prefill?.productId) {
+            const matched = products.find((p) => String(p.id) === String(prefill.productId));
+            if (matched) {
+                handleItemChange(0, 'productId', String(matched.id));
+            } else {
+                pendingCopilotProductIdRef.current = String(prefill.productId);
+                if (prefill?.productName) {
+                    handleItemChange(0, 'productSearch', String(prefill.productName));
+                }
+            }
+        }
+        setIsFormOpen(true);
+    };
+
+    useEffect(() => {
+        try {
+            const rawPrefill = sessionStorage.getItem('frant_copilot_invoice_prefill');
+            if (rawPrefill !== null) {
+                sessionStorage.removeItem('frant_copilot_invoice_prefill');
+                const parsed = rawPrefill ? JSON.parse(rawPrefill) : {};
+                applyCopilotInvoicePrefillRef.current(parsed);
+            }
+        } catch {
+            // Ignorar si almacenamiento restringido
+        }
+        const onOpenFromCopilot = (e: Event) => {
+            try {
+                sessionStorage.removeItem('frant_copilot_invoice_prefill');
+            } catch {
+                // Ignorar
+            }
+            applyCopilotInvoicePrefillRef.current((e as CustomEvent)?.detail || {});
+        };
+        window.addEventListener('frant:open-create-invoice-modal', onOpenFromCopilot);
+        return () => window.removeEventListener('frant:open-create-invoice-modal', onOpenFromCopilot);
+    }, []);
+
+    useEffect(() => {
+        const pendingId = pendingCopilotProductIdRef.current;
+        if (!pendingId || products.length === 0) return;
+        const matched = products.find((p) => String(p.id) === pendingId);
+        if (matched) {
+            pendingCopilotProductIdRef.current = null;
+            setSelectedItems((prev) => {
+                const copy = [...prev];
+                const cur = copy[0] || {
+                    productId: '',
+                    categoryId: '',
+                    productSearch: '',
+                    quantity: 1,
+                    price: 0,
+                    discountPercentage: 0,
+                    productType: 'inventory' as const,
+                };
+                copy[0] = {
+                    ...cur,
+                    productId: matched.id,
+                    productName: matched.name,
+                    productSearch: matched.name,
+                    categoryId: matched.category_id || cur.categoryId,
+                    price: parseFloat(String(matched.price || 0)) || 0,
+                    discountPercentage: matched.promo_discount ? parseFloat(String(matched.promo_discount)) : 0,
+                    taxType: matched.tax_type || undefined,
+                    taxRate: matched.tax_rate !== undefined && matched.tax_rate !== null ? Number(matched.tax_rate) : undefined,
+                    taxIncluded: matched.tax_included !== undefined && matched.tax_included !== null ? Boolean(matched.tax_included) : true,
+                };
+                return copy;
+            });
+        }
+    }, [products]);
 
     // Modales de Impresión de Factura y Cobro de Cuotas (Nivel 3 Modulado)
     const [invoiceToPrint, setInvoiceToPrint] = useState<any | null>(null);
@@ -928,11 +1122,22 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         return new Date(b.created_at || b.due_date).getTime() - new Date(a.created_at || a.due_date).getTime();
     });
 
+    const initializedModalKeyRef = useRef<string | null>(null);
+
+    // Efecto para modo popup externo (Cockpit): inicializar una sola vez por apertura sin reiniciar pasos
     useEffect(() => {
-        if (!modalOnlyMode) return;
+        if (!modalOnlyMode) {
+            initializedModalKeyRef.current = null;
+            return;
+        }
+        const c = modalOnlyMode.initialCustomer;
+        const initKey = c ? `cust:${c.document_number || ''}:${c.name || ''}:${c.phone || ''}` : 'open';
+        if (initializedModalKeyRef.current === initKey) {
+            return;
+        }
+        initializedModalKeyRef.current = initKey;
         setIsFormOpen(true);
         setFormStep(1);
-        const c = modalOnlyMode.initialCustomer;
         if (c) {
             const fullName = `${c.name || ''} ${c.last_name || ''}`.trim();
             setCustomerName(fullName);
@@ -948,6 +1153,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         <div className={modalOnlyMode ? '' : 'space-y-6 text-[#161616] font-sans'}>
             {!modalOnlyMode && (
                 <>
+            <OfflineSyncBanner clientId={clientId} onSynced={loadBillingData} />
             {fetchError && (
                 <div className="p-3 bg-[#FFF5F5] border-l-4 border-[#D9381E] text-xs text-[#D9381E] font-mono">
                     {fetchError}
@@ -989,13 +1195,16 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         <span className="material-symbols-outlined text-[16px] text-blue-600">history_edu</span>
                         HISTORIAL DE CORREOS
                     </button>
-                    <button
-                        type="button"
-                        onClick={() => { resetForm(); setIsFormOpen(true); }}
-                        className="bg-[#161616] hover:bg-[#D9381E] text-white text-[12px] font-bold py-2.5 px-5 flex items-center gap-2 transition-all cursor-pointer border-0 uppercase tracking-widest shadow-sm shrink-0"
-                    >
-                        + CREAR FACTURA
-                    </button>
+                    {!isBillingReadOnly && (
+                        <button
+                            type="button"
+                            data-tour="btn-new-invoice"
+                            onClick={() => { resetForm(); setIsFormOpen(true); }}
+                            className="bg-[#161616] hover:bg-[#D9381E] text-white text-[12px] font-bold py-2.5 px-5 flex items-center gap-2 transition-all cursor-pointer border-0 uppercase tracking-widest shadow-sm shrink-0"
+                        >
+                            + CREAR FACTURA
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -1065,23 +1274,40 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                             </span>
                             <span className="text-xs font-bold uppercase text-[#D9381E] tracking-wider flex items-center gap-1.5">
                                 <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0"></span>
-                                <span>{planStatus.planTier === 'enterprise' ? 'Enterprise IA' : planStatus.planTier === 'pro' ? 'Plan Pro' : 'Plan Básico'}</span>
+                                <span>
+                                  {planStatus.isBillingExempt
+                                    ? 'Full Cortesía ∞'
+                                    : planStatus.viewerSuperadminBypass
+                                    ? `SuperAdmin Full (${planStatus.actualPlanName || 'Sin Restricción'})`
+                                    : planStatus.planTier === 'escala' || planStatus.planTier === 'enterprise'
+                                    ? 'Plan Escala'
+                                    : planStatus.planTier === 'crecimiento' || planStatus.planTier === 'pro'
+                                    ? 'Plan Crecimiento'
+                                    : planStatus.planTier === 'trial'
+                                    ? 'Trial 14 Días'
+                                    : 'Plan Esencial'}
+                                </span>
                             </span>
                         </div>
                         <div className="mt-4 flex items-end justify-between gap-4">
                             <div>
                                 <h2 className="font-serif text-4xl sm:text-5xl text-[#161616] font-normal leading-none font-mono flex items-baseline gap-2">
-                                    {planStatus.used || 0} <span className="font-sans text-sm text-[#6B6862] font-normal">/ {planStatus.limit >= 99999 ? '∞' : (planStatus.limit || 10)}</span>
+                                    {planStatus.used || 0}{' '}
+                                    <span className="font-sans text-sm text-[#6B6862] font-normal">
+                                      / {planStatus.isUnlimited ? '∞' : (planStatus.limit || 0)}
+                                    </span>
                                 </h2>
-                                <p className="text-[#6B6862] text-xs mt-3 font-sans">Facturas electrónicas DIAN emitidas este mes</p>
+                                <p className="text-[#6B6862] text-xs mt-3 font-sans">Documentos DIAN emitidos (Bolsa Anual por NIT)</p>
                             </div>
-                            {planStatus.planTier === 'basic' && (
+                            {!planStatus.isBillingExempt &&
+                              !planStatus.viewerSuperadminBypass &&
+                              (planStatus.planTier === 'esencial' || planStatus.planTier === 'basic' || planStatus.planTier === 'trial' || !planStatus.allowed) && (
                                 <button
                                     type="button"
                                     onClick={() => setShowUpgradeModal(true)}
                                     className="bg-[#D9381E] hover:bg-[#b82e18] text-white font-bold text-[11px] px-3.5 py-2 transition uppercase tracking-wider cursor-pointer border-0 shrink-0"
                                 >
-                                    Upgrade Pro
+                                    Ampliar Cupo / Plan
                                 </button>
                             )}
                         </div>
@@ -1196,6 +1422,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         <label className="text-[10px] text-[#6B6862] font-bold uppercase tracking-wider">Monto Mínimo ($)</label>
                         <input
                             type="number"
+                            step="any"
                             placeholder="Ej: 50000"
                             value={minAmount}
                             onChange={(e) => setMinAmount(e.target.value)}
@@ -1206,6 +1433,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         <label className="text-[10px] text-[#6B6862] font-bold uppercase tracking-wider">Monto Máximo ($)</label>
                         <input
                             type="number"
+                            step="any"
                             placeholder="Ej: 500000"
                             value={maxAmount}
                             onChange={(e) => setMaxAmount(e.target.value)}
@@ -1410,7 +1638,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                                             >
                                                 <span className="material-symbols-outlined text-[16px]">visibility</span>
                                             </button>
-                                            {inv.status !== 'paid' && (
+                                            {!isBillingReadOnly && inv.status !== 'paid' && (
                                                 <>
                                                     <button 
                                                         onClick={() => handleOpenPayModal(inv)}
@@ -1459,7 +1687,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                                             >
                                                 <span className="material-symbols-outlined text-[16px]">history</span>
                                             </button>
-                                            {inv.status !== ('annulled' as any) && inv.status !== ('anulada' as any) && (
+                                            {!isBillingReadOnly && inv.status !== ('annulled' as any) && inv.status !== ('anulada' as any) && (
                                                 <button 
                                                     onClick={() => openAnnulModal(inv)}
                                                     className="p-1.5 bg-white hover:bg-red-50 text-[#D9381E] border border-[#E2DFD7] hover:border-[#D9381E] rounded-none transition cursor-pointer flex items-center justify-center font-bold"
@@ -1546,6 +1774,8 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 setAbono={setAbono}
                 abonoPaymentMethod={abonoPaymentMethod}
                 setAbonoPaymentMethod={setAbonoPaymentMethod}
+                abonoBankAccountId={abonoBankAccountId}
+                setAbonoBankAccountId={setAbonoBankAccountId}
                 installmentsCount={installmentsCount}
                 setInstallmentsCount={setInstallmentsCount}
                 installmentFrequency={installmentFrequency}
@@ -1571,6 +1801,18 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 tipAmount={totals.tipAmount}
                 totalAmount={totals.totalAmount}
                 employees={employees}
+                isSubmitting={isSubmittingInvoice}
+                submitError={invoiceSubmitError}
+            />
+
+            <HighDiscountConfirmModal
+                items={highDiscountItemsPending}
+                isSubmitting={isSubmittingInvoice}
+                onCancel={() => setHighDiscountItemsPending([])}
+                onConfirm={async () => {
+                    setHighDiscountItemsPending([]);
+                    await executeInvoiceSubmission();
+                }}
             />
 
             <InvoiceDetailModal
@@ -1594,6 +1836,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 onPrintPOS={handlePrintPOS}
                 onOpenAnnulModal={openAnnulModal}
                 onGenerateElectronicInvoice={handleGenerateElectronic}
+                readOnly={isBillingReadOnly}
             />
 
             {/* Modal de Vista Previa e Impresión de Facturas (Media Carta y POS 80mm) */}

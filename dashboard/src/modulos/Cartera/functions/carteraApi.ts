@@ -1,5 +1,5 @@
 import { authFetch as fetch } from '../../../utils/api';
-import type { CarteraInvoice, CarteraInstallment, PaymentActionType, CarteraPaymentMethod } from '../types/cartera.types';
+import type { BankAccountOption, CarteraInvoice, CarteraInstallment, PaymentActionType, CarteraPaymentMethod } from '../types/cartera.types';
 import { formatCOP } from './carteraCalculators';
 
 /**
@@ -30,7 +30,40 @@ export interface RegisterPaymentPayload {
     amount: number;
     actionType: PaymentActionType;
     paymentMethod: CarteraPaymentMethod | null;
+    bankAccountId?: string | null;
 }
+
+export const fetchCarteraBankAccountsApi = async (clientId: string): Promise<BankAccountOption[]> => {
+    const res = await fetch(`/api/clients/${clientId}/bank-accounts`);
+    const json = await res.json();
+    if (!json.success) return [];
+    const list: BankAccountOption[] = json.bankAccounts || json.accounts || json.data || [];
+    return list.filter((acc) => acc.is_active !== false);
+};
+
+export interface PayFullInvoicePayload {
+    paid_by_name?: string;
+    payment_method?: CarteraPaymentMethod | string;
+    bank_account_id?: string | null;
+    amount?: number;
+}
+
+export const payFullInvoiceDirectApi = async (
+    clientId: string,
+    invoiceId: string,
+    payload: PayFullInvoicePayload
+): Promise<{ success: boolean; error?: string; accountingEntryId?: string | null }> => {
+    const res = await fetch(`/api/clients/${clientId}/invoices/${invoiceId}/pay`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!json.success) {
+        throw new Error(json.error || 'Error al registrar el pago de la factura.');
+    }
+    return json;
+};
 
 /**
  * Registra un pago, abono, acumulación o refinanciación sobre una cuota.

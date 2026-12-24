@@ -521,6 +521,7 @@ export const PublicRestaurantMenu: React.FC<PublicRestaurantMenuProps> = ({ clie
                                 />
                                 <input
                                     type="number"
+                                    step="any"
                                     placeholder="Precio ($)"
                                     value={additionPrice}
                                     onChange={(e) => setAdditionPrice(e.target.value)}

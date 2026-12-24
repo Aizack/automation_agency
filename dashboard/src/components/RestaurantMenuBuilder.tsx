@@ -513,6 +513,7 @@ export const RestaurantMenuBuilder: React.FC<RestaurantMenuBuilderProps> = ({ cl
                                     <label className="text-xs font-bold text-on-surface-variant">Precio de Venta ($ COP) *</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         placeholder="45000"
                                         value={dishPrice}
                                         onChange={(e) => setDishPrice(e.target.value)}
@@ -584,6 +585,7 @@ export const RestaurantMenuBuilder: React.FC<RestaurantMenuBuilderProps> = ({ cl
                                     />
                                     <input
                                         type="number"
+                                        step="any"
                                         placeholder="Precio ($)"
                                         value={modPrice}
                                         onChange={(e) => setModPrice(e.target.value)}
@@ -637,6 +639,7 @@ export const RestaurantMenuBuilder: React.FC<RestaurantMenuBuilderProps> = ({ cl
                                         <label className="text-[10px] font-bold text-on-surface-variant block">Cantidad/Gramaje</label>
                                         <input
                                             type="number"
+                                            step="any"
                                             placeholder="Ej: 300"
                                             value={rawQty}
                                             onChange={(e) => setRawQty(e.target.value)}

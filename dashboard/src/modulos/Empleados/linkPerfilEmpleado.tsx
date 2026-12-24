@@ -922,6 +922,7 @@ export const LinkPerfilEmpleado: React.FC<EmployeeProfileModuleProps> = ({
                                     <label className="text-[11px] uppercase font-bold text-[#6B6862]">Monto ($ COP) *</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         value={advAmount}
                                         onFocus={(e) => e.target.select()}
                                         onChange={(e) => setAdvAmount(e.target.value)}

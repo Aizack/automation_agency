@@ -31,6 +31,7 @@ export { DeliveryStopCard } from './Domicilios/components/DeliveryStopCard';
 export { OrquestadorInventario } from './orquestadorInventario';
 export { LinkInventario } from './Inventario/linkInventario';
 export { UniversalStockSearchWidget } from './Inventario/widgets/UniversalStockSearchWidget';
+export { ProductFormModal, SaaSErpProductFormModal } from './Inventario/modals/ProductFormModal';
 export { BarcodeSVG } from './Inventario/components/BarcodeSVG';
 export { InventoryRotationView } from './Inventario/components/InventoryRotationView';
 
@@ -47,15 +48,18 @@ export { OrquestadorEmpleados, OrquestadorPerfilEmpleado } from './orquestadorEm
 export { LinkEmpleados } from './Empleados/linkEmpleados';
 export { LinkPerfilEmpleado } from './Empleados/linkPerfilEmpleado';
 
-// Módulo 8: Finanzas (Contabilidad, Gastos, Cotizaciones)
+// Módulo 8: Finanzas (Contabilidad, Gastos, Cotizaciones, Documentos Soporte)
 export {
   OrquestadorContabilidad,
   OrquestadorGastos,
   OrquestadorCotizaciones,
+  OrquestadorDocumentosSoporte,
 } from './orquestadorFinanzas';
 export { LinkContabilidad } from './Finanzas/linkContabilidad';
 export { LinkGastos } from './Finanzas/linkGastos';
 export { LinkCotizaciones } from './Finanzas/linkCotizaciones';
+export { LinkDocumentosSoporte } from './Finanzas/linkDocumentosSoporte';
+export { TreasuryTransferModal } from './Finanzas/modals/TreasuryTransferModal';
 
 // Módulo 9: Clínica & Óptica (Citas, Fórmulas, Laboratorio)
 export {
@@ -73,6 +77,7 @@ export {
   OrquestadorAgenteIA,
   OrquestadorConfiguracionTienda,
 } from './orquestadorConfiguracion';
+export { LinkSuscripcionYBold } from './Configuracion';
 
 // Módulo 11 (Todo-en-Uno): Cockpit Mostrador 360°
 export { OrquestadorCockpit } from './orquestadorCockpit';
@@ -94,3 +99,24 @@ export {
   SaaSErpInvoicePrintModal,
   SaaSErpPrintingSettings,
 } from './Impresion';
+
+// Módulo 14: Marketing Digital & Cerebro Astryx
+export { OrquestadorMarketing } from './orquestadorMarketing';
+export {
+  LinkMarketing,
+  MarketingBrainPanel,
+  MarketingStudioPanel,
+  MarketingMetaConnectModal,
+} from './Marketing';
+
+// Módulo 15: Planeación Empresarial, Liquidez Real & IA CFO
+export { OrquestadorPlaneacion } from './orquestadorPlaneacion';
+export {
+  LinkPlaneacion,
+  LiquidityAndSimulatorPanel,
+  AiCfoStrategyPanel,
+} from './Planeacion';
+
+// Módulo 16: Modo Recorrido / Demo Space Interactivo + Mascota Oficial FrantBot
+export { OrquestadorModoRecorrido } from './orquestadorModoRecorrido';
+export { LinkModoRecorrido, LiveErpSpotlightBar, FrantBotMascot } from './ModoRecorrido';

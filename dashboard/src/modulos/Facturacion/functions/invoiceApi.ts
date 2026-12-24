@@ -65,11 +65,21 @@ export const saveReceiptUrlApi = async (clientId: string, invoiceId: string, rec
     return res.json();
 };
 
-export const payInvoiceApi = async (clientId: string, invoiceId: string, paidByName: string) => {
+export const payInvoiceApi = async (
+    clientId: string,
+    invoiceId: string,
+    paidByName: string,
+    options?: { paymentMethod?: string; bankAccountId?: string; amount?: number }
+) => {
     const res = await fetch(`/api/clients/${clientId}/invoices/${invoiceId}/pay`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paid_by_name: paidByName })
+        body: JSON.stringify({
+            paid_by_name: paidByName,
+            ...(options?.paymentMethod ? { payment_method: options.paymentMethod } : {}),
+            ...(options?.bankAccountId ? { bank_account_id: options.bankAccountId } : {}),
+            ...(options?.amount !== undefined ? { amount: options.amount } : {}),
+        })
     });
     return res.json();
 };

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
 import { AuditLogModal } from '../../components/AuditLogModal';
@@ -627,8 +627,16 @@ export const LinkCRM: React.FC<CRMModuleProps> = ({ clientId: rawClientId, categ
     const totalCompaniesCount = customers.filter(c => c.customer_type === 'empresa').length;
     const followUpCount = customers.filter(c => isNeedsFollowUp(c)).length;
 
+    const crmModalInitKeyRef = useRef<string | null>(null);
+
     useEffect(() => {
-        if (!modalOnlyMode) return;
+        if (!modalOnlyMode) {
+            crmModalInitKeyRef.current = null;
+            return;
+        }
+        const key = `open:${modalOnlyMode.initialName || ''}`;
+        if (crmModalInitKeyRef.current === key) return;
+        crmModalInitKeyRef.current = key;
         setSelectedCust(null);
         setCustType('persona');
         setCustName(modalOnlyMode.initialName || '');

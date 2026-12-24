@@ -145,14 +145,31 @@ export const authorizeClientAccess = async (
   // Priorizar clientId de la ruta (evitando que req.params.id tome el ID del recurso individual)
   const targetClientId = req.params.clientId || req.params.id;
 
-  // Si es SuperAdministrador Global de la plataforma o Administrador, tiene acceso completo
-  if (req.user.role === 'superadmin' || req.user.role === 'admin' || (req.user as any).is_global_admin) {
+  // Únicamente el SuperAdministrador Global de la plataforma tiene acceso multi-tenant sin restricción
+  if (
+    req.user.role === 'superadmin' ||
+    (req.user as any).is_global_admin ||
+    (req.user.role === 'admin' && (req.user.clientId === 'client_admin' || req.user.clientId === 'admin'))
+  ) {
     return next();
   }
 
   const userTenantId = req.user.clientId || req.user.id;
   if (!targetClientId || !userTenantId) {
     return next();
+  }
+
+  // Si es colaborador con lista explícita de sedes permitidas, bloquear cualquier sede fuera de su lista
+  if (req.user.role === 'employee') {
+    const allowedBranches = Array.isArray((req.user as any).allowedBranches)
+      ? (req.user as any).allowedBranches.map((b: any) => String(b))
+      : [];
+    if (allowedBranches.length > 0 && targetClientId !== userTenantId && !allowedBranches.includes(String(targetClientId))) {
+      return res.status(403).json({
+        success: false,
+        error: 'Acceso denegado. No estás habilitado para operar esta sucursal.',
+      });
+    }
   }
 
   // Coincidencia directa

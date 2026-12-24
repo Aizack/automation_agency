@@ -26,6 +26,7 @@ export interface InvoiceDetailModalProps {
     onPrintPOS: (invoiceId: string) => void;
     onOpenAnnulModal: (invoice: Invoice) => void;
     onGenerateElectronicInvoice: (invoiceId: string) => void;
+    readOnly?: boolean;
 }
 
 export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
@@ -48,7 +49,8 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
     onPrintInvoice,
     onPrintPOS,
     onOpenAnnulModal,
-    onGenerateElectronicInvoice
+    onGenerateElectronicInvoice,
+    readOnly = false
 }) => {
     if (!isOpen || !selectedInvoice) return null;
 
@@ -419,7 +421,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                             <span className="truncate">Imprimir (80mm)</span>
                         </button>
 
-                        {selectedInvoice.status !== ('annulled' as any) && selectedInvoice.status !== ('anulada' as any) && (
+                        {!readOnly && selectedInvoice.status !== ('annulled' as any) && selectedInvoice.status !== ('anulada' as any) && (
                             <button
                                 type="button"
                                 onClick={() => onOpenAnnulModal(selectedInvoice)}
@@ -432,16 +434,18 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                         )}
 
                         {!selectedInvoice.cufe ? (
-                            <button
-                                type="button"
-                                disabled={generatingElectronicId === selectedInvoice.id}
-                                onClick={() => onGenerateElectronicInvoice(selectedInvoice.id)}
-                                className="bg-[#D9381E] hover:bg-[#b82e18] text-white font-bold text-[11px] py-2 px-2.5 rounded-none transition cursor-pointer flex items-center justify-center gap-1 shadow-sm disabled:opacity-50 truncate uppercase tracking-wider border-0"
-                                title="Emitir factura electrónica DIAN oficial"
-                            >
-                                <span className="material-symbols-outlined text-[14px] shrink-0">bolt</span>
-                                <span className="truncate">{generatingElectronicId === selectedInvoice.id ? 'Emitiendo...' : 'Factura DIAN'}</span>
-                            </button>
+                            !readOnly ? (
+                                <button
+                                    type="button"
+                                    disabled={generatingElectronicId === selectedInvoice.id}
+                                    onClick={() => onGenerateElectronicInvoice(selectedInvoice.id)}
+                                    className="bg-[#D9381E] hover:bg-[#b82e18] text-white font-bold text-[11px] py-2 px-2.5 rounded-none transition cursor-pointer flex items-center justify-center gap-1 shadow-sm disabled:opacity-50 truncate uppercase tracking-wider border-0"
+                                    title="Emitir factura electrónica DIAN oficial"
+                                >
+                                    <span className="material-symbols-outlined text-[14px] shrink-0">bolt</span>
+                                    <span className="truncate">{generatingElectronicId === selectedInvoice.id ? 'Emitiendo...' : 'Factura DIAN'}</span>
+                                </button>
+                            ) : null
                         ) : (
                             <div 
                                 className="bg-[#E6F4EA] text-[#1E4620] border border-[#A8DADC] font-bold text-[11px] py-2 px-2.5 rounded-none flex items-center justify-center gap-1 select-none truncate uppercase tracking-wider"
@@ -450,6 +454,32 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                                 <span className="material-symbols-outlined text-[14px] shrink-0">verified</span>
                                 <span className="truncate">DIAN OK</span>
                             </div>
+                        )}
+
+                        {selectedInvoice.external_pdf_url && (
+                            <a
+                                href={selectedInvoice.external_pdf_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bg-white hover:bg-[#FAF8F5] border border-[#E2DFD7] text-[#161616] font-semibold text-[11px] py-2 px-2.5 rounded-none transition flex items-center justify-center gap-1 truncate uppercase tracking-wider no-underline"
+                                title="Descargar PDF DIAN oficial"
+                            >
+                                <span className="material-symbols-outlined text-[14px] shrink-0 text-[#D9381E]">picture_as_pdf</span>
+                                <span className="truncate">PDF DIAN</span>
+                            </a>
+                        )}
+
+                        {selectedInvoice.external_xml_url && (
+                            <a
+                                href={selectedInvoice.external_xml_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bg-white hover:bg-[#FAF8F5] border border-[#E2DFD7] text-[#161616] font-semibold text-[11px] py-2 px-2.5 rounded-none transition flex items-center justify-center gap-1 truncate uppercase tracking-wider no-underline"
+                                title="Descargar archivo XML DIAN"
+                            >
+                                <span className="material-symbols-outlined text-[14px] shrink-0 text-[#1E4620]">code</span>
+                                <span className="truncate">XML DIAN</span>
+                            </a>
                         )}
 
                         <button

@@ -107,6 +107,31 @@ export const exportDataToExcel = <T>(
 };
 
 /**
+ * Exporta múltiples hojas estructuradas a un mismo libro Excel (.xlsx) para reportes contables y Exógena DIAN.
+ */
+export const exportMultiSheetExcel = (
+  filename: string,
+  sheets: Array<{ name: string; headers: string[]; rows: Array<Array<string | number>> }>
+) => {
+  const wb = XLSX.utils.book_new();
+  sheets.forEach((s, idx) => {
+    const ws = XLSX.utils.aoa_to_sheet([s.headers, ...s.rows]);
+    ws['!cols'] = s.headers.map((h, colIdx) => {
+      let maxLen = h.length;
+      s.rows.forEach((r) => {
+        const len = String(r[colIdx] ?? '').length;
+        if (len > maxLen) maxLen = len;
+      });
+      return { wch: Math.min(Math.max(maxLen + 3, 12), 48) };
+    });
+    const safeName = (s.name || `Hoja_${idx + 1}`).replace(/[\\/*?:[\]]/g, '').slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, safeName);
+  });
+  const cleanFilename = filename.toLowerCase().endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  XLSX.writeFile(wb, cleanFilename);
+};
+
+/**
  * Exporta un dataset a formato CSV optimizado para Microsoft Excel en español (Colombia / Latam)
  * Incluye BOM UTF-8 (\uFEFF) y directiva sep=; para que Excel separe las columnas en celdas automáticamente.
  */

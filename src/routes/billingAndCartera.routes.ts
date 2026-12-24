@@ -19,7 +19,22 @@ import {
 } from './shared';
 import { encryptToken, decryptToken, signOAuthState, verifyOAuthState } from '../services/cryptoService';
 import { GEMINI_LITE_PRIMARY, GEMINI_LITE_MODELS, buildGeminiConfig } from '../config/geminiModels';
-import { runFactusDianTestSet, emitFactusInvoice } from '../services/factusService';
+import {
+  runFactusDianTestSet,
+  emitFactusInvoice,
+} from '../services/factusService';
+import { getEffectiveTenantPlan } from '../services/subscriptionService';
+import { isSuperAdminUser } from '../config/rolePermissions';
+import { recordInvoiceAccountingEntry } from '../services/accountingAutomationService';
+import { validateOfflineInvoiceSync } from '../services/offlinePosSecurityService';
+import {
+  payFullInvoiceWithAccounting,
+  paySingleInstallmentWithAccounting,
+  applyCreditNoteWithAccounting,
+  ServiceHttpError,
+} from '../services/invoiceLifecycleService';
+import { resolveSafeInvoiceVariantId } from '../services/productVariantSyncService';
+import { isFinanceWriteRole } from '../config/rolePermissions';
 import {
   generate6DigitOtp,
   generateBackupCodes,
@@ -31,7 +46,12 @@ import {
   createTrustedDevice,
   isTrustedDevice,
 } from '../services/mfaService';
-import { sendEmailOtp, getStoreEmailConfig, sendEmailForClient } from '../services/emailService';
+import { sendEmailOtp, getStoreEmailConfig } from '../services/emailService';
+import {
+  buildInvoiceEmailContent,
+  loadInvoiceEmailContext,
+  dispatchAndLogInvoiceEmail,
+} from '../services/invoiceEmailDispatchService';
 import {
   createClient,
   getClientById,
@@ -70,10 +90,16 @@ import {
   recordEmployeePresence,
 } from '../middlewares/authMiddleware';
 import { logReqAudit, logAudit } from '../services/auditService';
-import { processElectronicInvoice, checkElectronicInvoicePermission } from '../services/electronicInvoiceService';
+import {
+  processElectronicInvoice,
+  checkElectronicInvoicePermission,
+  getElectronicInvoicingConfigForClient,
+  saveElectronicInvoicingConfigForClient,
+  getAlegraResourcesForClient,
+  testElectronicInvoicingConnection,
+  triggerAutoElectronicInvoiceIfEnabled,
+} from '../services/electronicInvoiceService';
 import { FaqMiningService } from '../services/faqMiningService';
-import { testAlegraConnection } from '../services/alegraService';
-import { testSiigoConnection } from '../services/siigoService';
 import { getInvoicePrintData, generatePOSThermalTicketHTML } from '../services/pdfGeneratorService';
 import { AIAgent } from '../agents/base';
 import { getClientConfigById } from '../core/config';
@@ -86,7 +112,9 @@ import { SupportAiService } from '../services/supportAiService';
 import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
+import { MarketingService } from '../services/marketingService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
+import { getTenantLocalDateStr, isWithinLey2300ContactWindow } from '../utils/dateTime';
 
 export function registerBillingAndCarteraRoutes(app: Express) {
 // --- SAAS ERP: COTIZACIONES Y PROSPECTOS COMERCIALES ---
@@ -200,16 +228,114 @@ app.post('/api/clients/:clientId/quotes/:quoteId/convert-to-invoice', authentica
     const invoice = invRes.rows[0];
 
     const items = typeof quote.items === 'string' ? JSON.parse(quote.items) : (quote.items || []);
+    const isQuoteItemUuid = (val: unknown): val is string =>
+      typeof val === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+    let resolvedCustomerId: string | null = null;
+    if (quote.customer_document) {
+      const custRes = await dbClient.query(
+        `SELECT id FROM crm_customers WHERE client_id = $1 AND document_number = $2 LIMIT 1`,
+        [clientId, String(quote.customer_document).trim()]
+      );
+      resolvedCustomerId = custRes.rows[0]?.id || null;
+    }
+    if (!resolvedCustomerId && quote.customer_name) {
+      const custRes = await dbClient.query(
+        `SELECT id FROM crm_customers
+         WHERE client_id = $1 AND (LOWER(CONCAT(name, ' ', last_name)) LIKE LOWER(CONCAT('%', $2, '%')) OR LOWER(name) LIKE LOWER(CONCAT('%', $2, '%')))
+         ORDER BY created_at DESC LIMIT 1`,
+        [clientId, String(quote.customer_name).trim()]
+      );
+      resolvedCustomerId = custRes.rows[0]?.id || null;
+    }
+
+    let resolvedFormulaId: string | null = null;
+    if (resolvedCustomerId) {
+      const formulaRes = await dbClient.query(
+        `SELECT id FROM formulas WHERE client_id = $1 AND customer_id = $2 ORDER BY created_at DESC LIMIT 1`,
+        [clientId, resolvedCustomerId]
+      );
+      resolvedFormulaId = formulaRes.rows[0]?.id || null;
+    }
+
     for (const item of items) {
-      if (item.product_id) {
-        const qty = item.quantity || 1;
+      const rawProdId = item.product_id || item.productId || null;
+      const validProdId = isQuoteItemUuid(rawProdId) ? rawProdId : null;
+      const rawVariantId = item.variant_id || item.variantId || null;
+      const variantName = item.variant_name || item.variantName || null;
+      const validVariantId = await resolveSafeInvoiceVariantId(
+        dbClient,
+        String(clientId),
+        validProdId,
+        rawVariantId,
+        variantName
+      );
+
+      const lensDesign = item.lens_design || item.lensDesign || null;
+      const lensMaterial = item.lens_material || item.lensMaterial || null;
+      const lensTreatment = item.lens_treatment || item.lensTreatment || null;
+      const itemType = item.product_type || item.productType || 'inventory';
+      const itemName = item.name || item.productName || (itemType === 'lens' ? 'Servicio de Lentes' : 'Producto Cotizado');
+      const isLensSale =
+        itemType === 'lens' ||
+        Boolean(lensDesign || lensMaterial || lensTreatment) ||
+        String(itemName).toLowerCase().includes('lente');
+
+      const qty = Math.max(1, Number(item.quantity || 1));
+      const unitPrice = Number(item.unit_price ?? item.price ?? 0);
+      const itemSubtotal = Number(item.subtotal ?? unitPrice * qty);
+
+      if (validProdId && !isLensSale) {
         await dbClient.query(
           `UPDATE products SET stock = GREATEST(0, stock - $1) WHERE id = $2 AND client_id = $3`,
-          [qty, item.product_id, clientId]
+          [qty, validProdId, clientId]
         );
+      }
+
+      await dbClient.query(
+        `INSERT INTO invoice_items (
+          invoice_id, product_id, variant_id, variant_name, quantity, price,
+          product_name, item_name, product_type, lens_design, lens_material, lens_treatment,
+          subtotal, puc_income_code, puc_cost_code
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          invoice.id,
+          isLensSale && validProdId === null ? null : validProdId,
+          validVariantId,
+          variantName,
+          qty,
+          unitPrice,
+          itemName,
+          itemName,
+          isLensSale ? 'lens' : 'inventory',
+          lensDesign,
+          lensMaterial,
+          lensTreatment,
+          itemSubtotal,
+          isLensSale ? '413502' : '413503',
+          isLensSale ? '613502' : '613501',
+        ]
+      );
+
+      if (isLensSale) {
         await dbClient.query(
-          `INSERT INTO invoice_items (invoice_id, product_id, quantity, price) VALUES ($1, $2, $3, $4)`,
-          [invoice.id, item.product_id, qty, item.unit_price || 0]
+          `INSERT INTO lab_jobs (
+            client_id, customer_id, formula_id, invoice_id,
+            product_name, lens_design, lens_material, lens_treatment,
+            job_value, status
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')`,
+          [
+            clientId,
+            resolvedCustomerId,
+            resolvedFormulaId,
+            invoice.id,
+            itemName,
+            lensDesign,
+            lensMaterial,
+            lensTreatment,
+            itemSubtotal,
+          ]
         );
       }
     }
@@ -230,8 +356,9 @@ app.post('/api/clients/:clientId/quotes/:quoteId/convert-to-invoice', authentica
     }
 
     await dbClient.query('COMMIT');
-    res.json({ success: true, invoice, quote_number: quote.quote_number });
+    res.json({ success: true, invoice, invoice_number: invoice.invoice_number, quote_number: quote.quote_number });
   } catch (err: any) {
+    console.error('[POST /invoices Error]:', err);
     await dbClient.query('ROLLBACK');
     res.status(500).json({ success: false, error: err.message });
   } finally {
@@ -286,6 +413,11 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
   }
 });
 
+  // Ancla oficial de reloj VPS para calibración anti-cheat de PWA Offline-First
+  app.get('/api/clients/:clientId/offline-time-anchor', authenticateToken as any, authorizeClientAccess as any, async (_req: Request, res: Response) => {
+    res.json({ success: true, serverNowMs: Date.now(), serverIso: new Date().toISOString() });
+  });
+
   app.post('/api/clients/:clientId/invoices', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     const dbClient = await pool.connect();
     try {
@@ -327,8 +459,40 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
         sellerEmployeeId,
         seller_employee_id,
         sellerName,
+        documentType,
+        document_type,
+        discountAmount,
+        discount_amount,
+        offlineClientRef,
+        offlineAntiCheatMeta,
         items 
       } = req.body;
+
+      // Bloqueo B1: Los Documentos Soporte jamás deben registrarse como Facturas de Venta en `invoices`
+      if (
+        String(documentType || document_type || '').toUpperCase() === 'DS' ||
+        String(invoiceNumber || '').trim().toUpperCase().startsWith('DS-')
+      ) {
+        await dbClient.query('ROLLBACK');
+        return res.status(400).json({
+          success: false,
+          error: 'Los Documentos Soporte (DS) se registran en el módulo /support-documents, nunca en /invoices.',
+        });
+      }
+
+      const clientTaxRes = await dbClient.query(
+        `SELECT COALESCE(tax_regime, 'no_responsable_iva') AS tax_regime,
+                COALESCE(default_tax_rate, 0) AS default_tax_rate,
+                COALESCE(prices_include_tax, TRUE) AS prices_include_tax
+         FROM clients WHERE id = $1 LIMIT 1`,
+        [clientId]
+      );
+      const storeTaxCfg = clientTaxRes.rows[0] || {
+        tax_regime: 'no_responsable_iva',
+        default_tax_rate: 0,
+        prices_include_tax: true,
+      };
+      const isStoreTaxFree = String(storeTaxCfg.tax_regime || '').includes('no_responsable');
       const isHistoricalInvoice = Boolean(isHistorical || is_historical || skipStockDeduction);
       const rawCustomerId = customerId || customer_id || null;
 
@@ -358,13 +522,33 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
     const cleanCustomerDocType = customerDocumentType || 'CC';
     const cleanCustomerDocNum = (customerDocumentNumber && String(customerDocumentNumber).trim()) ? String(customerDocumentNumber).trim() : '222222222222';
     const cleanCustomerEmail = (customerEmail && String(customerEmail).trim()) ? String(customerEmail).trim() : 'consumidorfinal@cliente.com';
-    const rawDueDate = dueDate || issueDate || new Date().toISOString().split('T')[0];
+    const bogotaTodayFallback = getTenantLocalDateStr('America/Bogota');
+    const rawDueDate = dueDate || issueDate || bogotaTodayFallback;
     const cleanDueDate = (typeof rawDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate.trim()))
       ? `${rawDueDate.trim()} 12:00:00`
       : rawDueDate;
 
     if (!invoiceNumber || totalAmount === undefined) {
+      await dbClient.query('ROLLBACK');
       return res.status(400).json({ success: false, error: 'Campos obligatorios incompletos. Se requiere número de factura y monto total.' });
+    }
+
+    const offlineSyncValidation = await validateOfflineInvoiceSync(
+      dbClient,
+      String(clientId),
+      Number(totalAmount || 0),
+      offlineClientRef
+        ? { ...(offlineAntiCheatMeta || {}), offlineClientRef: String(offlineClientRef) }
+        : null
+    );
+
+    if (offlineSyncValidation.duplicateInvoice) {
+      await dbClient.query('COMMIT');
+      return res.json({
+        success: true,
+        duplicateOfflineSync: true,
+        invoice: offlineSyncValidation.duplicateInvoice,
+      });
     }
 
     // Log para depuración de despachos
@@ -457,6 +641,11 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
       }
     }
 
+    // Protección Anti-Cheat PWA Offline: si se detectó manipulación de fecha/hora en el dispositivo, usar hora oficial del servidor
+    if (offlineSyncValidation.forcedServerTimestamp) {
+      validCreatedAt = now;
+    }
+
     if (validCustomerId) {
       await dbClient.query(`
         UPDATE crm_customers 
@@ -479,9 +668,10 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
         delivery_method, delivery_fee, delivery_address, delivery_date, delivery_status,
         transfer_bank, transfer_destination_account,
         seller_employee_id, employee_id, seller_name, created_by_user_id, created_by_user_name,
+        offline_client_ref, offline_anti_cheat_meta,
         created_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
       RETURNING id, invoice_number, customer_id, crm_customer_id, customer_name, customer_phone, customer_document_type, customer_document_number, customer_email, customer_address, total_amount, status, due_date, payment_method, installments_count, installment_frequency, delivery_method, delivery_fee, delivery_address, delivery_date, delivery_status, transfer_bank, transfer_destination_account, seller_employee_id, seller_name, created_by_user_id, created_by_user_name, created_at
     `, [
       clientId, 
@@ -512,6 +702,8 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
       finalSellerName,
       validCreatedByUserId,
       createdByUserName,
+      offlineClientRef ? String(offlineClientRef).trim() : null,
+      offlineSyncValidation.sanitizedMeta ? JSON.stringify(offlineSyncValidation.sanitizedMeta) : null,
       validCreatedAt
     ]);
 
@@ -564,11 +756,19 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
     if (paymentMethod === 'cuotas' || paymentMethod === 'credito') {
       // Registrar abono inicial si aplica (Cuota #0, ya pagada)
       if (initialAbono > 0) {
-        const abonoMethod = req.body.abonoPaymentMethod || req.body.abono_payment_method || req.body.paymentMethod || 'efectivo';
+        const rawAbonoMethod = String(
+          req.body.abonoPaymentMethod || req.body.abono_payment_method || 'efectivo'
+        ).toLowerCase().trim();
+        const abonoMethod = ['credito', 'crédito', 'cuotas', 'por_cuotas', ''].includes(rawAbonoMethod)
+          ? 'efectivo'
+          : rawAbonoMethod;
+        const rawAbonoBankId =
+          req.body.abonoBankAccountId || req.body.abono_bank_account_id || req.body.bankAccountId || req.body.bank_account_id || null;
+        const abonoBankId = isUUID(rawAbonoBankId) ? rawAbonoBankId : null;
         await dbClient.query(`
-          INSERT INTO invoice_installments (invoice_id, installment_number, due_date, amount, status, paid_amount, paid_at, payment_method)
-          VALUES ($1, 0, NOW(), $2, 'paid', $2, NOW(), $3)
-        `, [invoice.id, initialAbono, abonoMethod]);
+          INSERT INTO invoice_installments (invoice_id, installment_number, due_date, amount, status, paid_amount, paid_at, payment_method, bank_account_id)
+          VALUES ($1, 0, NOW(), $2, 'paid', $2, NOW(), $3, $4)
+        `, [invoice.id, initialAbono, abonoMethod, abonoBankId]);
       }
 
       // Dividir saldo restante en cuotas
@@ -668,24 +868,36 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
         .map((item) => item.productId)
         .filter((id) => isUUID(id));
 
-      const productCategoryMap = new Map<string, string>();
+      const productInfoMap = new Map<string, any>();
       if (productIds.length > 0) {
         const productCategoriesRes = await dbClient.query(`
-          SELECT p.id, LOWER(COALESCE(pc.name, '')) AS category_name
+          SELECT p.id, LOWER(COALESCE(pc.name, '')) AS category_name,
+                 COALESCE(p.cost_price, 0) AS cost_price,
+                 COALESCE(p.tax_type, 'exento') AS tax_type,
+                 COALESCE(p.tax_rate, 0) AS tax_rate,
+                 COALESCE(p.tax_included, TRUE) AS tax_included,
+                 COALESCE(p.income_puc_code, pc.income_puc_code, '413503') AS income_puc_code,
+                 COALESCE(p.cogs_puc_code, pc.cogs_puc_code, '613501') AS cogs_puc_code
           FROM products p
           LEFT JOIN product_categories pc ON pc.id = p.category_id
           WHERE p.client_id = $1 AND p.id = ANY($2)
         `, [clientId, productIds]);
 
         for (const row of productCategoriesRes.rows) {
-          productCategoryMap.set(row.id, String(row.category_name || ''));
+          productInfoMap.set(row.id, row);
         }
       }
+
+      let totalInvSubtotal = 0;
+      let totalInvTax = 0;
+      let totalInvCost = 0;
+      const taxSummaryByRate = new Map<string, { taxType: string; rate: number; base: number; tax: number }>();
 
       for (const item of items) {
         const rawProdId = item.productId || null;
         const validProdId = isUUID(rawProdId) ? rawProdId : null;
-        const productCategoryName = validProdId ? (productCategoryMap.get(validProdId) || '') : '';
+        const prodMeta = validProdId ? productInfoMap.get(validProdId) : null;
+        const productCategoryName = String(prodMeta?.category_name || '');
         const isLensCategory = productCategoryName.includes('lente') || productCategoryName.includes('cristal');
         const isLegacyLensItem = item.productType === 'lens';
         const hasLensSpecs = Boolean(item.lensDesign || item.lensMaterial || item.lensTreatment);
@@ -693,27 +905,88 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
         const isLensSale = isLegacyLensItem || isLensCategory || hasLensSpecs || nameHasLens;
 
         const rawVariantId = item.variantId || item.variant_id || null;
-        const validVariantId = isUUID(rawVariantId) ? rawVariantId : null;
         const variantName = item.variantName || item.variant_name || null;
+        const validVariantId = !isLensSale
+          ? await resolveSafeInvoiceVariantId(
+              dbClient,
+              String(clientId),
+              validProdId,
+              rawVariantId,
+              variantName
+            )
+          : null;
+
+        const qty = Math.max(1, Number(item.quantity || 1));
+        const unitPrice = Number(item.price || 0);
+        const lineGross = Math.round(unitPrice * qty * 100) / 100;
+        const frozenCostPrice = Number(item.costPrice ?? item.cost_price ?? prodMeta?.cost_price ?? 0);
+
+        const resolvedRate = isStoreTaxFree
+          ? 0
+          : Math.max(0, Number(item.taxRate ?? item.tax_rate ?? prodMeta?.tax_rate ?? storeTaxCfg.default_tax_rate ?? 0));
+        const resolvedTaxType = resolvedRate <= 0
+          ? 'exento'
+          : String(item.taxType ?? item.tax_type ?? prodMeta?.tax_type ?? (resolvedRate === 8 ? 'impoconsumo' : 'iva'));
+        const taxIncluded = item.taxIncluded !== undefined
+          ? Boolean(item.taxIncluded)
+          : item.tax_included !== undefined
+          ? Boolean(item.tax_included)
+          : prodMeta?.tax_included !== undefined
+          ? Boolean(prodMeta.tax_included)
+          : Boolean(storeTaxCfg.prices_include_tax);
+
+        let itemBase = lineGross;
+        let itemTax = 0;
+        if (resolvedRate > 0) {
+          if (taxIncluded) {
+            itemBase = Math.round((lineGross / (1 + resolvedRate / 100)) * 100) / 100;
+            itemTax = Math.round((lineGross - itemBase) * 100) / 100;
+          } else {
+            itemBase = lineGross;
+            itemTax = Math.round(lineGross * (resolvedRate / 100) * 100) / 100;
+          }
+        }
+
+        totalInvSubtotal += itemBase;
+        totalInvTax += itemTax;
+        totalInvCost += frozenCostPrice * qty;
+
+        const rateKey = `${resolvedTaxType}:${resolvedRate}`;
+        const prevBucket = taxSummaryByRate.get(rateKey) || { taxType: resolvedTaxType, rate: resolvedRate, base: 0, tax: 0 };
+        prevBucket.base = Math.round((prevBucket.base + itemBase) * 100) / 100;
+        prevBucket.tax = Math.round((prevBucket.tax + itemTax) * 100) / 100;
+        taxSummaryByRate.set(rateKey, prevBucket);
+
+        const pucIncome = isLensSale ? '413502' : prodMeta?.income_puc_code || '413503';
+        const pucCost = isLensSale ? '613502' : prodMeta?.cogs_puc_code || '613501';
 
         await dbClient.query(`
           INSERT INTO invoice_items (
             invoice_id, product_id, variant_id, variant_name, quantity, price, 
-            product_name, product_type, lens_design, lens_material, lens_treatment
+            product_name, item_name, product_type, lens_design, lens_material, lens_treatment,
+            cost_price, subtotal, tax_type, tax_rate, tax_amount, puc_income_code, puc_cost_code
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
         `, [
           invoice.id, 
           isLensSale && validProdId === null ? null : validProdId, 
           validVariantId,
           variantName,
-          item.quantity || 1, 
-          item.price,
+          qty, 
+          unitPrice,
+          item.productName || null,
           item.productName || null,
           item.productType || 'inventory',
           item.lensDesign || null,
           item.lensMaterial || null,
-          item.lensTreatment || null
+          item.lensTreatment || null,
+          frozenCostPrice,
+          itemBase,
+          resolvedTaxType,
+          resolvedRate,
+          itemTax,
+          pucIncome,
+          pucCost
         ]);
 
         if (isLensSale) {
@@ -831,6 +1104,25 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
           }
         }
       }
+      await dbClient.query(
+        `UPDATE invoices
+         SET document_type = 'FV',
+             subtotal = $1,
+             discount_amount = $2,
+             tax_amount = $3,
+             tax_breakdown = $4::jsonb,
+             total_cost_amount = $5
+         WHERE id = $6 AND client_id = $7`,
+        [
+          Math.round(totalInvSubtotal * 100) / 100,
+          Math.max(0, Number(discountAmount ?? discount_amount ?? 0)),
+          Math.round(totalInvTax * 100) / 100,
+          JSON.stringify(Array.from(taxSummaryByRate.values())),
+          Math.round(totalInvCost * 100) / 100,
+          invoice.id,
+          clientId,
+        ]
+      );
     }
 
     await dbClient.query('COMMIT');
@@ -847,7 +1139,7 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
         `${bankMsg}${accountMsg}\n\n` +
         `📸 **Por favor realiza tu transferencia y responde a este chat ENVIANDO LA FOTO O CAPTURA DEL COMPROBANTE DE PAGO** para verificar tu compra automáticamente.`;
 
-      sendWhatsAppTextMessage(customerPhone, textMessage).catch((err: any) => {
+      MetaWhatsAppService.dispatchTenantMessage(String(clientId), customerPhone, { text: textMessage }).catch((err: any) => {
         console.error('[WhatsApp Payment Proactive] Error enviando mensaje inicial de cobro:', err?.message || err);
       });
     }
@@ -861,8 +1153,49 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
       { invoiceId: invoice.id, invoiceNumber: invoice.invoice_number, totalAmount: cleanTotal, customerName, paymentMethod }
     );
 
-    res.json({ success: true, invoice });
+    if (offlineSyncValidation.forcedServerTimestamp) {
+      await logReqAudit(
+        req,
+        clientId as string,
+        'OFFLINE_CLOCK_TAMPER_GUARD',
+        'Seguridad',
+        `Sincronización offline de factura #${invoice.invoice_number} ajustada a hora oficial del servidor (desfase detectado: ${offlineSyncValidation.driftSeconds}s).`,
+        { invoiceId: invoice.id, driftSeconds: offlineSyncValidation.driftSeconds }
+      );
+    }
+
+    recordInvoiceAccountingEntry(invoice.id, String(clientId), (req as any).user?.name || (req as any).user?.username || null).catch((accErr: any) => {
+      console.warn('[Accounting Hook FV]:', accErr?.message || accErr);
+    });
+
+    if (initialStatus === 'paid' && customerPhone) {
+      MarketingService.fireAutomaticPurchaseCapiIfAttributed({
+        clientId: String(clientId),
+        customerPhone,
+        customerName,
+        revenueCop: cleanTotal,
+      }).catch((capiErr: unknown) => {
+        console.warn('[Meta CAPI Auto Purchase]:', capiErr instanceof Error ? capiErr.message : String(capiErr));
+      });
+    }
+
+    let autoElectronicTriggered = false;
+    try {
+      autoElectronicTriggered = await triggerAutoElectronicInvoiceIfEnabled({
+        clientId: String(clientId),
+        invoiceId: String(invoice.id),
+        invoiceCreatedAt: invoice.created_at || Date.now(),
+        totalAmount: cleanTotal,
+        userId: (req as any).user?.id ? String((req as any).user.id) : undefined,
+        userName: (req as any).user?.name || (req as any).user?.username || undefined,
+      });
+    } catch (autoCheckErr: any) {
+      console.warn('[Auto FE Config Check]:', autoCheckErr?.message || autoCheckErr);
+    }
+
+    res.json({ success: true, invoice, autoElectronicTriggered });
   } catch (err: any) {
+    console.error('[POST /invoices Error]:', err);
     await dbClient.query('ROLLBACK');
     res.status(500).json({ success: false, error: err.message });
   } finally {
@@ -870,13 +1203,14 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
   }
 });
 
-// Forzar envío de recordatorio manual por WhatsApp
+// Forzar envío de recordatorio manual por WhatsApp vía Meta Cloud API + Ley 2300
 app.post('/api/clients/:clientId/invoices/:invoiceId/trigger-collection', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId, invoiceId } = req.params;
 
     const result = await pool.query(`
-      SELECT i.id, i.invoice_number, i.customer_name, i.customer_phone, i.total_amount, i.due_date, c.name as business_name
+      SELECT i.id, i.invoice_number, i.customer_name, i.customer_phone, i.total_amount, i.due_date,
+             c.name as business_name, COALESCE(c.timezone, 'America/Bogota') as timezone
       FROM invoices i
       JOIN clients c ON i.client_id = c.id
       WHERE i.client_id = $1 AND i.id = $2
@@ -888,11 +1222,16 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/trigger-collection', authen
     }
 
     const row = result.rows[0];
-    const cleanPhone = row.customer_phone.replace(/\D/g, '');
-    const formattedPhone = `${cleanPhone}@c.us`;
+    if (!isWithinLey2300ContactWindow(String(row.timezone || 'America/Bogota'))) {
+      return res.status(400).json({
+        success: false,
+        error: 'Fuera de horario permitido por la Ley 2300 (L-V 7:00-19:00, Sáb 8:00-15:00).',
+      });
+    }
 
-    if (!client || whatsappState.status !== 'CONNECTED') {
-      return res.status(503).json({ success: false, error: 'WhatsApp no está conectado en el servidor.' });
+    const cleanPhone = String(row.customer_phone || '').replace(/\D/g, '');
+    if (!cleanPhone) {
+      return res.status(400).json({ success: false, error: 'El cliente no tiene número de teléfono válido.' });
     }
 
     const formattedDueDate = new Date(row.due_date).toLocaleDateString('es-CO', {
@@ -904,11 +1243,21 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/trigger-collection', authen
 
     const message = `Hola ${row.customer_name}, te saludamos de ${row.business_name}. Te recordamos que tu cuenta ${row.invoice_number} por valor de ${formattedAmount} tiene fecha de vencimiento el ${formattedDueDate}. Por favor ponte al día con tu pago. ¡Que tengas un excelente día!`;
 
-    await client.sendMessage(formattedPhone, message);
+    const dispatch = await MetaWhatsAppService.dispatchTenantMessage(String(clientId), cleanPhone, {
+      text: message,
+      templateName: 'frant_cartera_reminder',
+      templateParams: [String(row.customer_name || 'Cliente'), String(row.invoice_number), formattedAmount, formattedDueDate],
+    });
+    if (!dispatch.success) {
+      return res.status(503).json({
+        success: false,
+        error: dispatch.error || 'No se pudo enviar por Meta Cloud API.',
+      });
+    }
 
     await pool.query(`UPDATE invoices SET reminder_sent = TRUE WHERE id = $1`, [invoiceId]);
 
-    res.json({ success: true, message: 'Recordatorio enviado exitosamente.' });
+    res.json({ success: true, message: 'Recordatorio enviado exitosamente por Meta Cloud API.' });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -917,81 +1266,69 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/trigger-collection', authen
 // Registrar pago total de factura desde Dashboard
 app.put('/api/clients/:clientId/invoices/:invoiceId/pay', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
-    const { clientId, invoiceId } = req.params;
-    const { paid_by_name } = req.body || {};
+    const clientId = String(req.params.clientId);
+    const invoiceId = String(req.params.invoiceId);
+    const { paid_by_name, payment_method, paymentMethod, bank_account_id, bankAccountId, amount } = req.body || {};
     const user = (req as any).user;
 
     let userName = paid_by_name || user?.name || user?.username;
+    const isUuid = (str: unknown): str is string =>
+      typeof str === 'string' && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(str);
 
-    const isUuid = (str: any) => typeof str === 'string' && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(str);
-
-    // Si userName es indeterminado o id de sede, consultar la tabla de empleados o usuarios
-    if (!userName || userName === 'Usuario Cajero' || userName.startsWith('branch_')) {
-      if (user?.employeeId && isUuid(user.employeeId)) {
+    if (!userName || userName === 'Usuario Cajero' || String(userName).startsWith('branch_')) {
+      if (isUuid(user?.employeeId)) {
         const empRes = await pool.query(`SELECT name, last_name FROM employees WHERE id = $1`, [user.employeeId]);
-        if (empRes.rows.length > 0) {
-          userName = `${empRes.rows[0].name} ${empRes.rows[0].last_name || ''}`.trim();
-        }
-      } else if (user?.userId && isUuid(user.userId)) {
+        if (empRes.rows.length > 0) userName = `${empRes.rows[0].name} ${empRes.rows[0].last_name || ''}`.trim();
+      } else if (isUuid(user?.userId)) {
         const userRes = await pool.query(`SELECT full_name, username FROM users WHERE id = $1`, [user.userId]);
-        if (userRes.rows.length > 0) {
-          userName = userRes.rows[0].full_name || userRes.rows[0].username;
-        }
+        if (userRes.rows.length > 0) userName = userRes.rows[0].full_name || userRes.rows[0].username;
       }
     }
-
-    if (!userName || userName.startsWith('branch_')) {
-      userName = user?.username || 'Usuario Cajero';
-    }
+    if (!userName || String(userName).startsWith('branch_')) userName = user?.username || 'Usuario Cajero';
 
     const rawUserId = user?.employeeId || user?.userId || user?.id;
-    const paidByUserId = isUuid(rawUserId) ? rawUserId : null;
+    const result = await payFullInvoiceWithAccounting({
+      clientId,
+      invoiceId,
+      paymentMethod: payment_method || paymentMethod || null,
+      bankAccountId: bank_account_id || bankAccountId || null,
+      amount: amount ?? null,
+      paidByUserId: isUuid(rawUserId) ? rawUserId : null,
+      paidByUserName: String(userName),
+    });
 
-    const result = await pool.query(
-      `UPDATE invoices 
-       SET status = 'paid', paid_by_user_id = $3, paid_by_user_name = $4, updated_at = NOW() 
-       WHERE client_id = $1 AND id = $2 
-       RETURNING id, invoice_number, customer_name, customer_phone, total_amount`,
-      [clientId, invoiceId, paidByUserId, userName]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Factura no encontrada.' });
-    }
-
-    const inv = result.rows[0];
-
-    // Registrar en auditoría del sistema
+    const inv = result.invoice;
     await logReqAudit(
       req,
-      clientId as string,
+      clientId,
       'PAGO_FACTURA_APROBADO',
       'Facturación',
       `Pago de la Factura #${inv.invoice_number} por $${parseFloat(inv.total_amount).toLocaleString('es-CO')} aprobado por ${userName}.`,
-      { invoice_id: inv.id, invoice_number: inv.invoice_number, total_amount: inv.total_amount }
+      {
+        invoice_id: inv.id,
+        invoice_number: inv.invoice_number,
+        total_amount: inv.total_amount,
+        collected_amount: result.collectedAmount,
+        accounting_entry_id: result.accountingEntryId,
+      }
     );
 
-    // Marcar todas las cuotas asociadas como pagadas
-    await pool.query(
-      `UPDATE invoice_installments SET status = 'paid', paid_amount = amount, paid_at = NOW() WHERE invoice_id = $1`,
-      [invoiceId]
-    );
-
-    // Enviar mensaje de WhatsApp al cliente confirmándole la recepción del pago
     if (inv.customer_phone) {
-      const confirmText = 
+      const confirmText =
         `✅ **¡Pago Verificado con Éxito!**\n\n` +
         `Hola **${inv.customer_name}**, hemos verificado la recepción de tu pago para la **Factura #${inv.invoice_number}** por un monto de **$${parseFloat(inv.total_amount).toLocaleString('es-CO')}**.\n\n` +
         `¡Muchas gracias por tu compra! Estamos a tu entero servicio.`;
-
-      sendWhatsAppTextMessage(inv.customer_phone, confirmText).catch((err: any) => {
-        console.error('[WhatsApp Payment Approved] Error enviando confirmación:', err?.message || err);
+      MetaWhatsAppService.dispatchTenantMessage(clientId, inv.customer_phone, { text: confirmText }).catch((err: unknown) => {
+        console.error('[WhatsApp Payment Approved] Error enviando confirmación:', err instanceof Error ? err.message : String(err));
       });
     }
 
-    res.json({ success: true, message: 'Factura pagada exitosamente.' });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.json({ success: true, message: 'Factura pagada exitosamente.', accountingEntryId: result.accountingEntryId });
+  } catch (err: unknown) {
+    if (err instanceof ServiceHttpError) {
+      return res.status(err.statusCode).json({ success: false, error: err.message });
+    }
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : String(err) });
   }
 });
 
@@ -1040,23 +1377,37 @@ app.get('/api/clients/:clientId/employees/:employeeId/invoices', authenticateTok
 // Endpoint de Estado del Plan y Cupos de Facturación Electrónica (Feature Gating)
 app.get('/api/clients/:clientId/plan-status', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
-    const { clientId } = req.params;
-    const permCheck = await checkElectronicInvoicePermission(clientId as string);
-    
-    const clientRes = await pool.query(
-      `SELECT plan_tier, electronic_invoices_limit, electronic_invoices_used FROM clients WHERE id = $1`,
-      [clientId]
-    );
+    const authReq = req as AuthenticatedRequest;
+    const clientId = String(req.params.clientId);
+    const viewerOpts = { isSuperAdminViewer: isSuperAdminUser(authReq.user) };
+    const [permCheck, effectivePlan] = await Promise.all([
+      checkElectronicInvoicePermission(clientId, viewerOpts),
+      getEffectiveTenantPlan(clientId, viewerOpts),
+    ]);
 
-    const data = clientRes.rows[0] || {};
     res.json({
       success: true,
-      planTier: data.plan_tier || 'basic',
-      limit: data.electronic_invoices_limit || 10,
-      used: data.electronic_invoices_used || 0,
+      planTier: effectivePlan.planTier,
+      planName: effectivePlan.planName,
+      actualPlanTier: effectivePlan.actualPlanTier,
+      actualPlanName: effectivePlan.actualPlanName,
+      subscriptionStatus: effectivePlan.status,
+      actualStatus: effectivePlan.actualStatus,
+      isBillingExempt: effectivePlan.isBillingExempt,
+      billingExemptReason: effectivePlan.billingExemptReason,
+      viewerSuperadminBypass: effectivePlan.viewerSuperadminBypass,
+      isUnlimited: effectivePlan.isUnlimited,
+      fiscalMode: effectivePlan.fiscalMode,
+      limit: effectivePlan.dianAnnualDocsLimit,
+      used: effectivePlan.dianAnnualDocsUsed,
+      payrollDocsLimit: effectivePlan.payrollDocsLimit,
+      payrollDocsUsed: effectivePlan.payrollDocsUsed,
       allowed: permCheck.allowed,
-      planUpgradeRequired: permCheck.planUpgradeRequired || false,
-      reason: permCheck.reason
+      sandboxOnly: Boolean(permCheck.sandboxOnly),
+      planUpgradeRequired: Boolean(permCheck.planUpgradeRequired),
+      reason: permCheck.reason,
+      limits: effectivePlan.limits,
+      features: effectivePlan.features,
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -1066,59 +1417,47 @@ app.get('/api/clients/:clientId/plan-status', authenticateToken as any, authoriz
 // Obtener configuración del proveedor de facturación electrónica (Factus, Alegra, Siigo)
 app.get('/api/clients/:clientId/electronic-invoicing/config', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
-    const { clientId } = req.params;
-    const clientRes = await pool.query(
-      `SELECT fe_provider, fe_credentials, fe_settings FROM clients WHERE id = $1`,
-      [clientId]
+    const result = await getElectronicInvoicingConfigForClient(String(req.params.clientId));
+    if (!result.success) return res.status(result.statusCode || 400).json(result);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Guardar configuración del proveedor de facturación electrónica (con cifrado AES-256)
+app.post('/api/clients/:clientId/electronic-invoicing/config', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const clientId = String(req.params.clientId);
+    const result = await saveElectronicInvoicingConfigForClient(clientId, req.body);
+    if (!result.success) return res.status(result.statusCode || 400).json(result);
+
+    await logReqAudit(
+      req,
+      clientId,
+      'CONFIGURAR_PROVEEDOR_FACTURACION',
+      'Facturación',
+      `Configuración de proveedor de facturación electrónica actualizada a '${String(result.feProvider).toUpperCase()}'.`,
+      { provider: result.feProvider, fiscalMode: result.fiscalMode, autoSendOnSale: Boolean(result.feSettings?.autoSendOnSale) }
     );
-
-    if (clientRes.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Cliente no encontrado.' });
-    }
-
-    const { fe_provider = 'factus', fe_credentials = {}, fe_settings = {} } = clientRes.rows[0];
 
     res.json({
       success: true,
-      feProvider: fe_provider,
-      feCredentials: typeof fe_credentials === 'string' ? JSON.parse(fe_credentials) : fe_credentials,
-      feSettings: typeof fe_settings === 'string' ? JSON.parse(fe_settings) : fe_settings,
+      message: `Proveedor de facturación electrónica configurado como '${String(result.feProvider).toUpperCase()}'.`,
+      fiscalMode: result.fiscalMode,
+      feSettings: result.feSettings,
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Guardar configuración del proveedor de facturación electrónica
-app.post('/api/clients/:clientId/electronic-invoicing/config', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+// Obtener catálogos de solo lectura desde Alegra (plantillas de numeración, cuentas bancarias, impuestos, empresa)
+app.get('/api/clients/:clientId/electronic-invoicing/alegra-resources', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
-    const { clientId } = req.params;
-    const { feProvider, feCredentials, feSettings } = req.body;
-
-    const validProviders = ['factus', 'alegra', 'siigo', 'manual'];
-    const provider = (feProvider || 'factus').toLowerCase();
-
-    if (!validProviders.includes(provider)) {
-      return res.status(400).json({ success: false, error: `Proveedor no válido. Opciones: ${validProviders.join(', ')}` });
-    }
-
-    await pool.query(
-      `UPDATE clients 
-       SET fe_provider = $1, fe_credentials = $2::jsonb, fe_settings = $3::jsonb 
-       WHERE id = $4`,
-      [provider, JSON.stringify(feCredentials || {}), JSON.stringify(feSettings || {}), clientId]
-    );
-
-    await logReqAudit(
-      req,
-      clientId as string,
-      'CONFIGURAR_PROVEEDOR_FACTURACION',
-      'Facturación',
-      `Configuración de proveedor de facturación electrónica actualizada a '${provider.toUpperCase()}'.`,
-      { provider }
-    );
-
-    res.json({ success: true, message: `Proveedor de facturación electrónica configurado como '${provider.toUpperCase()}'.` });
+    const result = await getAlegraResourcesForClient(String(req.params.clientId));
+    if (!result.success) return res.status(result.statusCode).json(result);
+    res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1417,6 +1756,14 @@ app.post('/api/clients/:clientId/invoices/batch-confirm', authenticateToken as a
     }
 
     await dbClient.query('COMMIT');
+
+    // Contabilizar facturas históricas cuyo período no esté bloqueado (recordInvoiceAccountingEntry omite períodos cerrados)
+    for (const cInv of createdInvoices) {
+      await recordInvoiceAccountingEntry(String(cInv.id), String(clientId), createdByUserName).catch((accErr: unknown) => {
+        console.warn(`[Batch Confirm Accounting ${cInv.invoice_number}]:`, accErr instanceof Error ? accErr.message : String(accErr));
+      });
+    }
+
     console.log(`[Batch Confirm] ✅ ${createdInvoices.length} facturas históricas registradas exitosamente.`);
     res.json({ success: true, count: createdInvoices.length, invoices: createdInvoices });
   } catch (err: any) {
@@ -1431,21 +1778,11 @@ app.post('/api/clients/:clientId/invoices/batch-confirm', authenticateToken as a
 app.post('/api/clients/:clientId/electronic-invoicing/test-connection', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { provider, credentials } = req.body;
-
-    const selectedProvider = (provider || 'factus').toLowerCase();
-
-    if (selectedProvider === 'alegra') {
-      const result = await testAlegraConnection(credentials || {});
-      return res.json(result);
-    } else if (selectedProvider === 'siigo') {
-      const result = await testSiigoConnection(credentials || {});
-      return res.json(result);
-    } else {
-      return res.json({
-        success: true,
-        message: 'Proveedor por defecto (Factus / DIAN) activo.',
-      });
+    const result = await testElectronicInvoicingConnection(String(req.params.clientId), String(provider || 'factus'), credentials);
+    if (!result.success && (result as any).statusCode) {
+      return res.status((result as any).statusCode).json(result);
     }
+    res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1488,8 +1825,8 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/electronic', authenticateTo
       const protocol = req.protocol || 'http';
       const pdfUrl = `${protocol}://${host}/api/clients/${clientId}/invoices/${invoiceId}/pos-print`;
 
-      // 1. Despacho por WhatsApp
-      if (inv.customer_phone) {
+      // 1. Despacho por WhatsApp únicamente cuando la DIAN aprobó el CUFE real ('accepted')
+      if (inv.customer_phone && result.electronicStatus === 'accepted' && result.cufe) {
         const formattedAmount = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(parseFloat(inv.total_amount || 0));
         
         const messageText = 
@@ -1498,20 +1835,36 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/electronic', authenticateTo
           `💰 **Monto Total:** ${formattedAmount}\n` +
           `🔑 **CUFE DIAN:** \`${result.cufe}\` \n` +
           `🔍 **Verificación Fiscal DIAN:** ${result.qrCodeUrl}\n\n` +
-          `📄 **Descargar Representación Gráfica PDF / Tiquete:**\n${pdfUrl}\n\n` +
-          `¡Gracias por tu compra!`;
+          `📄 **Descargar Representación Gráfica PDF / Tiquete:**\n${pdfUrl}\n` +
+          (result.externalXmlUrl ? `📑 **Descargar Archivo XML DIAN:**\n${result.externalXmlUrl}\n` : '') +
+          `\n¡Gracias por tu compra!`;
 
-        sendWhatsAppTextMessage(inv.customer_phone, messageText)
-          .then(() => console.log(`[Electronic Invoice Dispatch] WhatsApp enviado exitosamente a ${inv.customer_phone}`))
+        MetaWhatsAppService.dispatchTenantMessage(String(clientId), inv.customer_phone, { text: messageText })
+          .then((r) => console.log(`[Electronic Invoice Dispatch] WhatsApp enviado (ok=${r.success}${r.error ? ', err=' + r.error : ''}) a ${inv.customer_phone}`))
           .catch((err) => console.error(`[Electronic Invoice Dispatch] Error al enviar WhatsApp:`, err));
 
         whatsappSent = true;
       }
 
-      // 2. Notificación por Correo Electrónico
-      if (inv.customer_email) {
-        console.log(`[Electronic Invoice Dispatch] Notificación de Factura Electrónica despachada al correo: ${inv.customer_email}`);
-        emailSent = true;
+      // 2. Notificación Real por Correo Electrónico (incluye enlaces PDF y XML DIAN)
+      if (inv.customer_email && (result.electronicStatus === 'accepted' || result.electronicStatus === 'sandbox')) {
+        try {
+          const emailRes = await dispatchAndLogInvoiceEmail({
+            clientId: String(clientId),
+            invoiceId: String(invoiceId),
+            invoice: {
+              ...inv,
+              cufe: result.cufe || inv.cufe,
+              external_pdf_url: result.externalPdfUrl || inv.external_pdf_url,
+              external_xml_url: result.externalXmlUrl || inv.external_xml_url,
+            },
+            recipientEmail: String(inv.customer_email).trim(),
+          });
+          emailSent = emailRes.success;
+        } catch (emailErr) {
+          console.error('[Electronic Invoice Dispatch] Error enviando correo real DIAN:', emailErr);
+          emailSent = false;
+        }
       }
     }
 
@@ -1520,16 +1873,22 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/electronic', authenticateTo
       clientId as string,
       'EMITIR_FACTURA_ELECTRONICA',
       'Facturación',
-      `Factura Electrónica DIAN generada exitosamente. CUFE: ${result.cufe}`,
-      { invoiceId, cufe: result.cufe, qrCodeUrl: result.qrCodeUrl, whatsappSent, emailSent }
+      `Factura Electrónica procesada (${result.electronicStatus || 'accepted'}). CUFE: ${result.cufe || 'N/A'}`,
+      { invoiceId, cufe: result.cufe, qrCodeUrl: result.qrCodeUrl, electronicStatus: result.electronicStatus, providerUsed: result.providerUsed, whatsappSent, emailSent }
     );
 
     res.json({
       success: true,
-      message: 'Factura Electrónica generada con éxito y despachada a canales del cliente.',
+      message: result.electronicStatus === 'accepted'
+        ? 'Factura Electrónica generada con éxito y despachada a canales del cliente.'
+        : 'Factura enviada al proveedor correctamente.',
       cufe: result.cufe,
       qrCodeUrl: result.qrCodeUrl,
       electronicStatus: result.electronicStatus,
+      externalInvoiceId: result.externalInvoiceId,
+      externalPdfUrl: result.externalPdfUrl,
+      externalXmlUrl: result.externalXmlUrl,
+      providerUsed: result.providerUsed,
       whatsappSent,
       emailSent
     });
@@ -1893,170 +2252,6 @@ app.get('/api/clients/:clientId/invoices/:invoiceId', authenticateToken as any, 
   }
 });
 
-// Función auxiliar para construir el contenido y HTML del correo de la factura
-function buildInvoiceEmailContent(invoice: any, items: any[], store: any, recipientEmail: string, installments: any[] = []) {
-  const storeName = store.name || 'Nuestra Tienda';
-  const totalAmountNum = parseFloat(invoice.total_amount || 0);
-  const isFinanced = ['credito', 'crédito', 'cuotas'].includes(String(invoice.payment_method || '').toLowerCase()) || (installments && installments.length > 0);
-
-  let totalPaidNum = 0;
-  if (installments && installments.length > 0) {
-    totalPaidNum = installments.reduce((acc: number, inst: any) => acc + parseFloat(inst.paid_amount || 0), 0);
-  } else if (invoice.status === 'paid') {
-    totalPaidNum = totalAmountNum;
-  }
-  const balanceDueNum = Math.max(0, totalAmountNum - totalPaidNum);
-
-  const formattedTotal = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(totalAmountNum);
-  const formattedPaid = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(totalPaidNum);
-  const formattedBalance = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(balanceDueNum);
-
-  const nextPendingInst = (installments || []).find((inst: any) => inst.status === 'pending' && inst.installment_number > 0);
-  const nextDueDateFormatted = nextPendingInst?.due_date 
-    ? new Date(nextPendingInst.due_date).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })
-    : (invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' }) : null);
-
-  const formattedDate = new Date(invoice.created_at || Date.now()).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' });
-
-  const itemsRowsHtml = (items || []).map((item: any) => `
-    <tr style="border-bottom: 1px solid #E2DFD7;">
-      <td style="padding: 12px 8px; font-size: 13px; color: #161616;">
-        <strong>${item.product_name || 'Producto'}</strong>
-        ${item.lens_design || item.lens_material ? `<br><span style="font-size: 11px; color: #6B6862;">${[item.lens_design, item.lens_material].filter(Boolean).join(' • ')}</span>` : ''}
-      </td>
-      <td style="padding: 12px 8px; font-size: 13px; text-align: center; color: #161616;">${item.quantity}</td>
-      <td style="padding: 12px 8px; font-size: 13px; text-align: right; color: #161616; font-family: monospace;">${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(parseFloat(item.price || 0))}</td>
-      <td style="padding: 12px 8px; font-size: 13px; text-align: right; color: #161616; font-family: monospace; font-weight: bold;">${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(parseFloat(item.price || 0) * (item.quantity || 1))}</td>
-    </tr>
-  `).join('');
-
-  const html = `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="utf-8">
-    <title>Factura #${invoice.invoice_number}</title>
-  </head>
-  <body style="margin: 0; padding: 20px; background-color: #FAF8F5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #161616;">
-    <div style="max-width: 620px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E2DFD7; padding: 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
-      
-      <!-- Header -->
-      <table style="width: 100%; border-bottom: 2px solid #161616; padding-bottom: 20px; margin-bottom: 24px;">
-        <tr>
-          <td style="vertical-align: top;">
-            <h1 style="margin: 0; font-size: 22px; font-weight: 700; color: #161616; font-family: Georgia, serif;">${storeName}</h1>
-            ${store.nit ? `<p style="margin: 3px 0 0; font-size: 12px; color: #6B6862;">NIT / CC: ${store.nit}</p>` : ''}
-            ${store.address ? `<p style="margin: 2px 0 0; font-size: 12px; color: #6B6862;">${store.address}</p>` : ''}
-            ${store.phone_number ? `<p style="margin: 2px 0 0; font-size: 12px; color: #6B6862;">Tel: ${store.phone_number}</p>` : ''}
-          </td>
-          <td style="text-align: right; vertical-align: top;">
-            <div style="display: inline-block; background: #FAF8F5; border: 1px solid #E2DFD7; padding: 8px 14px; text-align: right;">
-              <span style="display: block; font-size: 10px; font-weight: bold; text-transform: uppercase; color: #D9381E; letter-spacing: 0.1em;">Comprobante de Venta</span>
-              <span style="font-size: 18px; font-weight: bold; color: #161616; font-family: monospace;">#${invoice.invoice_number}</span>
-            </div>
-            <p style="margin: 6px 0 0; font-size: 11px; color: #6B6862;">Fecha: ${formattedDate}</p>
-          </td>
-        </tr>
-      </table>
-
-      <!-- Cliente & Estado -->
-      <table style="width: 100%; background: #FAF8F5; border: 1px solid #E2DFD7; padding: 14px; margin-bottom: 24px;">
-        <tr>
-          <td style="width: 60%; vertical-align: top;">
-            <span style="font-size: 10px; font-weight: bold; text-transform: uppercase; color: #6B6862; letter-spacing: 0.05em; display: block; margin-bottom: 4px;">Facturado a:</span>
-            <strong style="font-size: 15px; color: #161616;">${invoice.customer_name || 'Consumidor Final'}</strong>
-            ${invoice.customer_document ? `<div style="font-size: 12px; color: #6B6862; margin-top: 2px;">Doc: ${invoice.customer_document}</div>` : ''}
-            ${invoice.customer_phone ? `<div style="font-size: 12px; color: #6B6862; margin-top: 2px;">Tel: ${invoice.customer_phone}</div>` : ''}
-            <div style="font-size: 12px; color: #6B6862; margin-top: 2px;">Email: ${recipientEmail}</div>
-          </td>
-          <td style="text-align: right; vertical-align: top;">
-            <span style="font-size: 10px; font-weight: bold; text-transform: uppercase; color: #6B6862; letter-spacing: 0.05em; display: block; margin-bottom: 4px;">Estado de Pago:</span>
-            <span style="display: inline-block; background: ${invoice.status === 'paid' ? '#E6F4EA' : '#FEF7E0'}; color: ${invoice.status === 'paid' ? '#1E4620' : '#7A5A00'}; border: 1px solid ${invoice.status === 'paid' ? '#A8DADC' : '#FEEFC3'}; font-size: 11px; font-weight: bold; padding: 3px 8px; text-transform: uppercase; font-family: monospace;">
-              ${invoice.status === 'paid' ? 'PAGADO' : 'PENDIENTE'}
-            </span>
-            ${invoice.payment_method ? `<div style="font-size: 11px; color: #6B6862; margin-top: 6px; text-transform: uppercase;">Método: ${invoice.payment_method}</div>` : ''}
-          </td>
-        </tr>
-      </table>
-
-      ${isFinanced ? `
-      <!-- Resumen Financiero de Cuotas / Abonos -->
-      <div style="background: #FAF8F5; border: 2px solid #161616; padding: 18px 20px; margin-bottom: 24px;">
-        <div style="font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #D9381E; margin-bottom: 12px; border-bottom: 1px solid #E2DFD7; padding-bottom: 6px;">
-          Desglose de Pago & Saldo Restante
-        </div>
-        <table style="width: 100%; border-collapse: collapse;">
-          <tr>
-            <td style="padding: 6px 0; font-size: 13px; color: #6B6862;">Valor Total de la Factura:</td>
-            <td style="padding: 6px 0; font-size: 14px; font-weight: bold; color: #161616; text-align: right; font-family: monospace;">${formattedTotal}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; font-size: 13px; color: #1E4620;">Abono Recibido / Pagado a la Fecha:</td>
-            <td style="padding: 6px 0; font-size: 14px; font-weight: bold; color: #1E4620; text-align: right; font-family: monospace;">+ ${formattedPaid}</td>
-          </tr>
-          <tr style="border-top: 1px dashed #E2DFD7;">
-            <td style="padding: 8px 0; font-size: 14px; font-weight: bold; color: ${balanceDueNum > 0 ? '#C5221F' : '#1E4620'};">Saldo Restante por Pagar:</td>
-            <td style="padding: 8px 0; font-size: 16px; font-weight: bold; color: ${balanceDueNum > 0 ? '#C5221F' : '#1E4620'}; text-align: right; font-family: monospace;">${formattedBalance}</td>
-          </tr>
-          ${nextDueDateFormatted && balanceDueNum > 0 ? `
-          <tr>
-            <td colspan="2" style="padding-top: 8px; font-size: 11px; color: #6B6862;">
-              * Próximo vencimiento de cuota: <strong style="color: #161616;">${nextDueDateFormatted}</strong>
-            </td>
-          </tr>
-          ` : ''}
-        </table>
-      </div>
-      ` : ''}
-
-      <!-- Detalle de Items -->
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
-        <thead>
-          <tr style="border-bottom: 2px solid #161616; background: #FAF8F5;">
-            <th style="padding: 10px 8px; text-align: left; font-size: 11px; text-transform: uppercase; color: #6B6862; letter-spacing: 0.05em;">Descripción</th>
-            <th style="padding: 10px 8px; text-align: center; font-size: 11px; text-transform: uppercase; color: #6B6862; letter-spacing: 0.05em; width: 50px;">Cant.</th>
-            <th style="padding: 10px 8px; text-align: right; font-size: 11px; text-transform: uppercase; color: #6B6862; letter-spacing: 0.05em; width: 100px;">Unitario</th>
-            <th style="padding: 10px 8px; text-align: right; font-size: 11px; text-transform: uppercase; color: #6B6862; letter-spacing: 0.05em; width: 110px;">Subtotal</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${itemsRowsHtml}
-        </tbody>
-      </table>
-
-      <!-- Totales -->
-      <table style="width: 100%; margin-bottom: 28px;">
-        <tr>
-          <td style="width: 50%; vertical-align: bottom; font-size: 11px; color: #6B6862;">
-            ${store.invoice_footer || '¡Gracias por su compra y confianza!'}
-          </td>
-          <td style="width: 50%; text-align: right;">
-            <table style="width: 100%; border-collapse: collapse;">
-              <tr style="border-top: 2px solid #161616;">
-                <td style="padding: 10px 0; font-size: 14px; font-weight: bold; color: #161616;">TOTAL:</td>
-                <td style="padding: 10px 0; font-size: 18px; font-weight: bold; color: #D9381E; font-family: monospace; text-align: right;">${formattedTotal}</td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-      </table>
-
-      <!-- Footer -->
-      <div style="border-top: 1px solid #E2DFD7; padding-top: 14px; text-align: center; font-size: 10px; color: #9E9B95;">
-        Comprobante electrónico emitido por la plataforma Frant ERP • ${storeName}
-      </div>
-    </div>
-  </body>
-  </html>
-  `;
-
-  const subject = `Factura #${invoice.invoice_number} - ${storeName}`;
-  const itemsText = (items || []).map((it: any) => `• ${it.product_name || 'Producto'} (x${it.quantity}): ${new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(parseFloat(it.price || 0) * (it.quantity || 1))}`).join('\n');
-  const text = `Comprobante de Venta - ${storeName}\nFactura #${invoice.invoice_number}\nFecha: ${formattedDate}\n\nCliente: ${invoice.customer_name || 'Consumidor Final'}\nEstado: ${invoice.status === 'paid' ? 'PAGADO' : 'PENDIENTE'}${invoice.payment_method ? ` | Método: ${invoice.payment_method}` : ''}\n\nDETALLE DE PRODUCTOS:\n${itemsText || 'Sin items'}\n\nTOTAL: ${formattedTotal}\n\n${store.invoice_footer || '¡Gracias por su compra y confianza!'}\nComprobante electrónico emitido por la plataforma Frant ERP • ${storeName}`;
-
-  return { html, subject, text, formattedTotal, formattedDate, storeName };
-}
-
 // Endpoint para obtener la VISTA PREVIA (Preview) de la factura por correo antes de enviarla
 app.get('/api/clients/:clientId/invoices/:invoiceId/email-preview', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
@@ -2073,31 +2268,7 @@ app.get('/api/clients/:clientId/invoices/:invoiceId/email-preview', authenticate
     const invoice = invRes.rows[0];
 
     const recipientEmail = (toParam || invoice.customer_email || '').trim();
-
-    const itemsRes = await pool.query(
-      `SELECT ii.product_name, ii.quantity, ii.price, ii.product_type, ii.lens_design, ii.lens_material
-       FROM invoice_items ii
-       WHERE ii.invoice_id = $1`,
-      [invoiceId]
-    );
-    const items = itemsRes.rows;
-
-    const instRes = await pool.query(
-      `SELECT installment_number, amount, paid_amount, status, due_date
-       FROM invoice_installments
-       WHERE invoice_id = $1
-       ORDER BY installment_number ASC`,
-      [invoiceId]
-    );
-    const installments = instRes.rows;
-
-    const clientRes = await pool.query(
-      `SELECT name, nit, address, phone_number, email, logo_url, invoice_footer, gmail_account_email,
-              (gmail_refresh_token IS NOT NULL AND gmail_refresh_token != '') as has_gmail
-       FROM clients WHERE id = $1`,
-      [clientId]
-    );
-    const store = clientRes.rows[0] || {};
+    const { items, installments, store } = await loadInvoiceEmailContext(String(clientId), String(invoiceId));
     const hasGmail = Boolean(store.has_gmail);
 
     const emailContent = buildInvoiceEmailContent(invoice, items, store, recipientEmail, installments);
@@ -2130,7 +2301,6 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/send-email', authenticateTo
     const { clientId, invoiceId } = req.params;
     const { to, customSubject } = req.body;
 
-    // 1. Consultar factura
     const invRes = await pool.query(
       `SELECT * FROM invoices WHERE client_id = $1 AND id = $2`,
       [clientId, invoiceId]
@@ -2145,19 +2315,8 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/send-email', authenticateTo
       return res.status(400).json({ success: false, error: 'La factura no posee un correo electrónico de cliente y no se suministró uno válido.' });
     }
 
-    // 2. Consultar perfil de la tienda y estado de Gmail
-    const clientRes = await pool.query(
-      `SELECT name, nit, address, phone_number, email, logo_url, invoice_footer, gmail_account_email,
-              (gmail_refresh_token IS NOT NULL AND gmail_refresh_token != '') as has_gmail 
-       FROM clients WHERE id = $1`,
-      [clientId]
-    );
-    const store = clientRes.rows[0] || {};
-    const hasGmail = Boolean(store.has_gmail);
-
-    // REGLA CRÍTICA: Si la tienda NO tiene Gmail conectado, NO enviar por canal secundario silencioso.
-    // Detener la operación y requerir explícitamente la vinculación de su cuenta.
-    if (!hasGmail) {
+    const { store } = await loadInvoiceEmailContext(String(clientId), String(invoiceId));
+    if (!store.has_gmail) {
       return res.status(400).json({
         success: false,
         code: 'GMAIL_NOT_CONNECTED',
@@ -2166,56 +2325,23 @@ app.post('/api/clients/:clientId/invoices/:invoiceId/send-email', authenticateTo
       });
     }
 
-    // 3. Consultar items e installments
-    const itemsRes = await pool.query(
-      `SELECT ii.product_name, ii.quantity, ii.price, ii.product_type, ii.lens_design, ii.lens_material
-       FROM invoice_items ii
-       WHERE ii.invoice_id = $1`,
-      [invoiceId]
-    );
-    const items = itemsRes.rows;
-
-    const instRes = await pool.query(
-      `SELECT installment_number, amount, paid_amount, status, due_date
-       FROM invoice_installments
-       WHERE invoice_id = $1
-       ORDER BY installment_number ASC`,
-      [invoiceId]
-    );
-    const installments = instRes.rows;
-
-    const emailContent = buildInvoiceEmailContent(invoice, items, store, recipientEmail, installments);
-    const finalSubject = customSubject || emailContent.subject;
-
-    const result = await sendEmailForClient(String(clientId), {
-      to: recipientEmail,
-      subject: finalSubject,
-      html: emailContent.html,
-      text: emailContent.text
+    const result = await dispatchAndLogInvoiceEmail({
+      clientId: String(clientId),
+      invoiceId: String(invoiceId),
+      invoice,
+      recipientEmail,
+      customSubject,
     });
 
     if (!result.success) {
-      // Registrar log de error
-      await pool.query(
-        `INSERT INTO invoice_email_logs (client_id, invoice_id, recipient_email, sender_email, channel, subject, status, error_message)
-         VALUES ($1, $2, $3, $4, $5, $6, 'error', $7)`,
-        [clientId, invoiceId, recipientEmail, store.gmail_account_email || '', result.channel || 'gmail', finalSubject, result.error || 'Error desconocido']
-      );
       return res.status(500).json({ success: false, error: result.error || 'Error despachando el correo.' });
     }
-
-    // Registrar en tabla de historial de envíos (invoice_email_logs)
-    await pool.query(
-      `INSERT INTO invoice_email_logs (client_id, invoice_id, recipient_email, sender_email, channel, subject, status, message_id)
-       VALUES ($1, $2, $3, $4, $5, $6, 'sent', $7)`,
-      [clientId, invoiceId, recipientEmail, store.gmail_account_email || '', result.channel || 'gmail', finalSubject, result.messageId || null]
-    );
 
     res.json({
       success: true,
       message: `Factura enviada con éxito a ${recipientEmail}`,
       channel: result.channel,
-      sender: store.gmail_account_email,
+      sender: result.sender,
       messageId: result.messageId
     });
   } catch (err: any) {
@@ -3050,187 +3176,74 @@ app.get('/api/clients/:clientId/invoices/:invoiceId/installments', authenticateT
 
 // Registrar abono o acción negociable sobre una cuota específica
 app.put('/api/clients/:clientId/invoices/:invoiceId/installments/:installmentId/pay', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
-  const dbClient = await pool.connect();
   try {
-    const { invoiceId, installmentId } = req.params;
-    const { amount, actionType, paymentMethod } = req.body; // actionType: 'pay' | 'refinance' | 'accumulate'
-    const pMethod = paymentMethod || req.body.payment_method || null;
-
-    await dbClient.query('BEGIN');
-
-    // Obtener cuota actual
-    const instRes = await dbClient.query(
-      `SELECT id, installment_number, due_date, amount, paid_amount, status FROM invoice_installments WHERE id = $1 AND invoice_id = $2`,
-      [installmentId, invoiceId]
-    );
-    if (instRes.rows.length === 0) {
-      throw new Error('Cuota no encontrada.');
-    }
-    const inst = instRes.rows[0];
-
-    const currentAmount = parseFloat(inst.amount);
-    const currentPaid = parseFloat(inst.paid_amount);
-    const pendingAmount = currentAmount - currentPaid;
-
-    if (actionType === 'refinance') {
-      // Alargar plazo: crear una nueva cuota al final de la línea temporal
-      const maxNumRes = await dbClient.query(
-        `SELECT MAX(installment_number) as max_num, MAX(due_date) as max_date FROM invoice_installments WHERE invoice_id = $1`,
-        [invoiceId]
-      );
-      const nextNum = (maxNumRes.rows[0].max_num || 0) + 1;
-      const lastDate = new Date(maxNumRes.rows[0].max_date || new Date());
-      
-      const invRes = await dbClient.query(`SELECT installment_frequency FROM invoices WHERE id = $1`, [invoiceId]);
-      const freq = invRes.rows[0].installment_frequency || 'mensual';
-      const nextDate = new Date(lastDate);
-      if (freq === 'quincenal') {
-        nextDate.setDate(nextDate.getDate() + 15);
-      } else if (freq === 'semanal') {
-        nextDate.setDate(nextDate.getDate() + 7);
-      } else {
-        nextDate.setMonth(nextDate.getMonth() + 1);
-      }
-
-      // Crear nueva cuota
-      await dbClient.query(
-        `INSERT INTO invoice_installments (invoice_id, installment_number, due_date, amount, status, paid_amount)
-         VALUES ($1, $2, $3, $4, 'pending', 0.00)`,
-        [invoiceId, nextNum, nextDate, pendingAmount]
-      );
-
-      // Marcar la actual como pagada (refinanciada)
-      await dbClient.query(
-        `UPDATE invoice_installments 
-         SET status = 'paid', paid_amount = amount, paid_at = NOW() 
-         WHERE id = $1`,
-        [installmentId]
-      );
-    } else if (actionType === 'accumulate') {
-      // Acumulativa: sumar la deuda pendiente a la siguiente cuota
-      const nextInstRes = await dbClient.query(
-        `SELECT id, amount FROM invoice_installments 
-         WHERE invoice_id = $1 AND installment_number > $2 AND status = 'pending' 
-         ORDER BY installment_number ASC LIMIT 1`,
-        [invoiceId, inst.installment_number]
-      );
-
-      if (nextInstRes.rows.length > 0) {
-        const nextInst = nextInstRes.rows[0];
-        const nextNewAmount = parseFloat(nextInst.amount) + pendingAmount;
-        
-        await dbClient.query(
-          `UPDATE invoice_installments SET amount = $1 WHERE id = $2`,
-          [nextNewAmount, nextInst.id]
-        );
-
-        await dbClient.query(
-          `UPDATE invoice_installments 
-           SET status = 'paid', paid_amount = amount, paid_at = NOW() 
-           WHERE id = $1`,
-          [installmentId]
-        );
-      } else {
-        // Fallback: alargar plazo si no hay una cuota siguiente
-        const nextNum = inst.installment_number + 1;
-        const lastDate = new Date();
-        lastDate.setMonth(lastDate.getMonth() + 1);
-        
-        await dbClient.query(
-          `INSERT INTO invoice_installments (invoice_id, installment_number, due_date, amount, status, paid_amount)
-           VALUES ($1, $2, $3, $4, 'pending', 0.00)`,
-          [invoiceId, nextNum, lastDate, pendingAmount]
-        );
-        await dbClient.query(
-          `UPDATE invoice_installments SET status = 'paid', paid_amount = amount, paid_at = NOW() WHERE id = $1`,
-          [installmentId]
-        );
-      }
-    } else {
-      // Pago normal o abono
-      const payVal = parseFloat(amount) || 0;
-      const totalPaid = currentPaid + payVal;
-      const isFullyPaid = totalPaid >= currentAmount;
-
-      if (isFullyPaid) {
-        await dbClient.query(
-          `UPDATE invoice_installments 
-           SET paid_amount = $1, status = 'paid', paid_at = NOW(), payment_method = $2
-           WHERE id = $3`,
-          [currentAmount, pMethod, installmentId]
-        );
-      } else {
-        // Abono Parcial (ej: abonó $50.000 de $95.000)
-        // 1. Marcar la cuota actual como 'partially_paid' con amount = totalPaid y paid_amount = totalPaid
-        await dbClient.query(
-          `UPDATE invoice_installments 
-           SET amount = $1, paid_amount = $1, status = 'partially_paid', paid_at = NOW(), payment_method = $2
-           WHERE id = $3`,
-          [totalPaid, pMethod, installmentId]
-        );
-
-        // 2. Generar una nueva cuota por el saldo restante ($45.000)
-        const remainingBalance = currentAmount - totalPaid;
-
-        // Reenumerar cuotas posteriores (incrementar installment_number > inst.installment_number en +1)
-        await dbClient.query(
-          `UPDATE invoice_installments 
-           SET installment_number = installment_number + 1 
-           WHERE invoice_id = $1 AND installment_number > $2`,
-          [invoiceId, inst.installment_number]
-        );
-
-        // Insertar la cuota nueva con el saldo pendiente en la posición installment_number + 1
-        await dbClient.query(
-          `INSERT INTO invoice_installments (invoice_id, installment_number, due_date, amount, status, paid_amount)
-           VALUES ($1, $2, $3, $4, 'pending', 0.00)`,
-          [invoiceId, inst.installment_number + 1, (inst.due_date ? new Date(inst.due_date) : new Date()), remainingBalance]
-        );
-      }
-    }
-
-    // Verificar si quedan cuotas pendientes en total
-    const checkAllRes = await dbClient.query(
-      `SELECT COUNT(id) as pending_count FROM invoice_installments WHERE invoice_id = $1 AND status = 'pending'`,
-      [invoiceId]
-    );
-    const pendingCount = parseInt(checkAllRes.rows[0].pending_count);
-
-    if (pendingCount === 0) {
-      await dbClient.query(
-        `UPDATE invoices 
-         SET status = 'paid', 
-             due_date = COALESCE(
-               (SELECT MAX(due_date) FROM invoice_installments WHERE invoice_id = $1 AND installment_number > 0),
-               due_date
-             ),
-             updated_at = NOW() 
-         WHERE id = $1`,
-        [invoiceId]
-      );
-    } else {
-      await dbClient.query(
-        `UPDATE invoices 
-         SET status = 'pending', 
-             due_date = COALESCE(
-               (SELECT MIN(due_date) FROM invoice_installments WHERE invoice_id = $1 AND status = 'pending' AND installment_number > 0),
-               due_date
-             ),
-             updated_at = NOW() 
-         WHERE id = $1`,
-        [invoiceId]
-      );
-    }
-
-    await dbClient.query('COMMIT');
+    const { amount, actionType, paymentMethod, payment_method, bankAccountId, bank_account_id } = req.body || {};
+    await paySingleInstallmentWithAccounting({
+      clientId: String(req.params.clientId),
+      invoiceId: String(req.params.invoiceId),
+      installmentId: String(req.params.installmentId),
+      amount: Number(amount || 0),
+      actionType: actionType || 'pay',
+      paymentMethod: paymentMethod || payment_method || null,
+      bankAccountId: bankAccountId || bank_account_id || null,
+      createdBy: (req as any).user?.name || (req as any).user?.username || null,
+    });
     res.json({ success: true, message: 'Transacción sobre cuota registrada con éxito.' });
-  } catch (err: any) {
-    await dbClient.query('ROLLBACK');
-    res.status(500).json({ success: false, error: err.message });
-  } finally {
-    dbClient.release();
+  } catch (err: unknown) {
+    if (err instanceof ServiceHttpError) {
+      return res.status(err.statusCode).json({ success: false, error: err.message });
+    }
+    res.status(500).json({ success: false, error: err instanceof Error ? err.message : String(err) });
   }
 });
+
+// Nota Crédito / Devolución parcial o total sobre Factura con asiento Evento #3
+app.post(
+  '/api/clients/:clientId/invoices/:invoiceId/credit-note',
+  authenticateToken as any,
+  authorizeClientAccess as any,
+  async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const invoiceId = String(req.params.invoiceId);
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden emitir Notas Crédito contables.' });
+      }
+      const { amount, taxAmount, refundMethod, bankAccountId, reason, restockItems } = req.body || {};
+      const userName = (req as any).user?.full_name || (req as any).user?.name || (req as any).user?.username || 'Admin';
+
+      const result = await applyCreditNoteWithAccounting({
+        clientId,
+        invoiceId,
+        amount: Number(amount || 0),
+        taxAmount: Number(taxAmount || 0),
+        refundMethod: refundMethod || 'credito',
+        bankAccountId: bankAccountId || null,
+        reason: String(reason || ''),
+        restockItems: Array.isArray(restockItems) ? restockItems : undefined,
+        userName: String(userName),
+      });
+
+      await logReqAudit(
+        req,
+        clientId,
+        'NOTA_CREDITO_FACTURA',
+        'Contabilidad',
+        `Nota Crédito sobre factura ${result.invoiceNumber} por $${Number(amount || 0).toLocaleString('es-CO')} COP. Motivo: ${reason}`,
+        { invoiceId, amount: Number(amount || 0), taxAmount: Number(taxAmount || 0), entryId: result.accountingEntryId },
+        'invoice',
+        invoiceId
+      );
+
+      res.json({ success: true, creditNoteId: result.creditNoteId, accountingEntryId: result.accountingEntryId });
+    } catch (err: unknown) {
+      if (err instanceof ServiceHttpError) {
+        return res.status(err.statusCode).json({ success: false, error: err.message });
+      }
+      res.status(500).json({ success: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+);
 
 
 

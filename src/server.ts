@@ -21,6 +21,8 @@ import { registerClinicalAndAppointmentsRoutes } from './routes/clinicalAndAppoi
 import { registerHrAndEmployeesRoutes } from './routes/hrAndEmployees.routes';
 import { registerCrmMarketingAndAiRoutes } from './routes/crmMarketingAndAi.routes';
 import { registerAccountingAndFinanceRoutes } from './routes/accountingAndFinance.routes';
+import { registerAccountingPeriodsAndDocsRoutes } from './routes/accountingPeriodsAndDocs.routes';
+import { registerAccountingLedgersAndExogenaRoutes } from './routes/accountingLedgersAndExogena.routes';
 import { registerRestaurantRoutes } from './routes/restaurant.routes';
 import { registerCashShiftsRoutes } from './routes/cashShifts.routes';
 import { registerClinicalRecordsAndTicketsRoutes } from './routes/clinicalRecordsAndTickets.routes';
@@ -28,6 +30,9 @@ import { registerBranchesAndMetaRoutes } from './routes/branchesAndMeta.routes';
 import { registerSupportAiRoutes } from './routes/supportAi.routes';
 import { registerBoldRoutes } from './routes/bold.routes';
 import { registerPrintAgentRoutes } from './routes/printAgent.routes';
+import { registerMarketingRoutes } from './routes/marketing.routes';
+import { registerSubscriptionsRoutes } from './routes/subscriptions.routes';
+import { registerTutorialRoutes } from './routes/tutorial.routes';
 
 export { COUNTRY_PREFIX_MAP };
 
@@ -82,10 +87,13 @@ app.use('/uploads', express.static(uploadsDir));
 app.use(
   express.static(path.join(process.cwd(), 'dashboard/dist'), {
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith('.html')) {
+      if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
+      } else if (filePath.endsWith('.webmanifest')) {
+        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       } else if (filePath.endsWith('.apk') || filePath.endsWith('.exe')) {
         res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
         res.setHeader('Cache-Control', 'no-store');
@@ -107,6 +115,8 @@ registerClinicalAndAppointmentsRoutes(app);
 registerHrAndEmployeesRoutes(app);
 registerCrmMarketingAndAiRoutes(app);
 registerAccountingAndFinanceRoutes(app);
+registerAccountingPeriodsAndDocsRoutes(app);
+registerAccountingLedgersAndExogenaRoutes(app);
 registerRestaurantRoutes(app);
 registerCashShiftsRoutes(app);
 registerClinicalRecordsAndTicketsRoutes(app);
@@ -114,6 +124,9 @@ registerBranchesAndMetaRoutes(app);
 registerSupportAiRoutes(app);
 registerBoldRoutes(app);
 registerPrintAgentRoutes(app);
+registerMarketingRoutes(app);
+registerSubscriptionsRoutes(app);
+registerTutorialRoutes(app);
 
 // Fallback para SPA en React (cualquier ruta no-API sirve index.html)
 app.get(/.*/, (req: Request, res: Response, next: NextFunction) => {

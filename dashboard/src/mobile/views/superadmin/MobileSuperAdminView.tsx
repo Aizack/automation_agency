@@ -11,6 +11,9 @@ export interface SuperAdminClientItem {
   category?: string;
   contact_name?: string;
   agentPhone?: string;
+  planTier?: string;
+  isBillingExempt?: boolean;
+  billingExemptReason?: string | null;
 }
 
 export interface SuperAdminMetrics {
@@ -28,6 +31,8 @@ interface MobileSuperAdminViewProps {
   onRefresh: () => void;
   onViewClient?: (clientId: string) => void;
   onToggleStatus: (clientId: string, currentStatus: string) => void;
+  onUpdateBillingAccess?: (clientId: string, payload: { isBillingExempt?: boolean; planTier?: string; billingExemptReason?: string | null }) => void;
+  updatingBillingId?: string | null;
   onDeleteClient: (clientId: string, clientName: string) => void;
   onOpenCreateModal: () => void;
   onLogout: () => void;
@@ -41,6 +46,8 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
   onRefresh,
   onViewClient,
   onToggleStatus,
+  onUpdateBillingAccess,
+  updatingBillingId,
   onDeleteClient,
   onOpenCreateModal,
   onLogout,
@@ -194,10 +201,21 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
                     key={client.id}
                     className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl p-3.5 shadow-xs space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="px-2 py-0.5 rounded-full bg-[#EAE7DF] text-[#3F3D38] text-[10px] font-extrabold uppercase">
-                        {client.category || 'ERP'}
-                      </span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-full bg-[#EAE7DF] text-[#3F3D38] text-[10px] font-extrabold uppercase">
+                          {client.category || 'ERP'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                            client.isBillingExempt
+                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                              : 'bg-[#F3F4F6] text-[#374151]'
+                          }`}
+                        >
+                          {client.isBillingExempt ? '👑 VIP Full ∞' : (client.planTier || 'esencial')}
+                        </span>
+                      </div>
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
                           isActive
@@ -235,6 +253,28 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
                         {isActive ? 'Suspender' : 'Activar'}
                       </button>
                     </div>
+
+                    {onUpdateBillingAccess && (
+                      <button
+                        type="button"
+                        disabled={updatingBillingId === client.id}
+                        onClick={() =>
+                          onUpdateBillingAccess(client.id, {
+                            isBillingExempt: !client.isBillingExempt,
+                            billingExemptReason: !client.isBillingExempt
+                              ? 'Cortesía Full Indefinida (Sin Cobro)'
+                              : null,
+                          })
+                        }
+                        className={`w-full py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer transition ${
+                          client.isBillingExempt
+                            ? 'bg-amber-50 border-amber-300 text-amber-900'
+                            : 'bg-[#F9FAFB] border-[#D5D1C8] text-[#121417]'
+                        }`}
+                      >
+                        {client.isBillingExempt ? 'Quitar Cortesía VIP Full' : 'Dar Acceso Full Gratis ∞'}
+                      </button>
+                    )}
 
                     {client.id !== 'admin' && (
                       <button

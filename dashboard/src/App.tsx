@@ -9,11 +9,14 @@ import { LandingPage } from './components/LandingPage';
 import { PublicRestaurantMenu } from './components/PublicRestaurantMenu';
 import { PublicCatalog } from './components/public/PublicCatalog';
 import { TestWhatsappBusinessMessaging } from './components/TestWhatsappBusinessMessaging';
+import { OrquestadorMarketing } from './modulos/orquestadorMarketing';
+import { OrquestadorModoRecorrido } from './modulos/orquestadorModoRecorrido';
 import { LegalConsentBanner, LegalConsentModal } from './components/LegalConsentGate';
+import { LegalDocsModal } from './components/LegalDocsModal';
 import { clearAllSessionData, getStoredToken } from './utils/api';
 
 function App() {
-  const [view, setView] = useState<'admin' | 'client' | 'login' | 'activate' | 'employee' | 'landing' | 'menu' | 'catalog' | 'test_whatsapp'>(() => {
+  const [view, setView] = useState<'admin' | 'client' | 'login' | 'activate' | 'employee' | 'landing' | 'aprende' | 'menu' | 'catalog' | 'test_whatsapp' | 'marketing' | 'privacy' | 'terms'>(() => {
     const path = window.location.pathname.toLowerCase();
     const params = new URLSearchParams(window.location.search);
     const urlView = params.get('view');
@@ -33,6 +36,14 @@ function App() {
       return 'menu';
     }
 
+    // Si la ruta es explícitamente /privacy o /terms -> Mostrar Marco Legal público directo
+    if (path === '/privacy' || path === '/privacidad' || urlView === 'privacy') {
+      return 'privacy';
+    }
+    if (path === '/terms' || path === '/terminos' || urlView === 'terms') {
+      return 'terms';
+    }
+
     // Si la ruta es explícitamente /login -> Mostrar Login directo
     if (path === '/login' || urlView === 'login') {
       return 'login';
@@ -42,10 +53,19 @@ function App() {
     if (path === '/landpage' || path === '/landing' || path === '/diazlab' || urlView === 'landpage' || urlView === 'landing') {
       return 'landing';
     }
+    if (path === '/aprende' || path.startsWith('/aprende/') || urlView === 'aprende') {
+      return 'aprende';
+    }
 
     // En la raíz / de frant.app y diazlab.online sin sesión activa -> Mostrar Homepage Pública sin Login Wall (Google OAuth Compliance)
+    // Excepción: si se abre la app instalada en frant.app (/?source=pwa), ir directo al Portal Login operativo.
     const token = getStoredToken();
+    const host = window.location.hostname.toLowerCase();
+    const isDiazLabHost = host === 'diazlab.online' || host === 'www.diazlab.online';
     if (!token && (path === '/' || path === '')) {
+      if (params.get('source') === 'pwa' && !isDiazLabHost) {
+        return 'login';
+      }
       return 'landing';
     }
 
@@ -75,6 +95,8 @@ function App() {
       const token = getStoredToken();
       if (currentPath === '/login') {
         setView('login');
+      } else if (currentPath === '/aprende' || currentPath.startsWith('/aprende/')) {
+        setView('aprende');
       } else if (!token && (currentPath === '/' || currentPath === '' || currentPath === '/landing' || currentPath === '/landpage' || currentPath === '/diazlab')) {
         setView('landing');
       }
@@ -127,9 +149,24 @@ function App() {
         return;
       }
 
-      // 0. Caso explícito de /landpage, /landing o /diazlab
+      // 0. Caso explícito de /privacy, /terms, /landpage, /landing o /diazlab
+      if (path === '/privacy' || path === '/privacidad' || urlView === 'privacy') {
+        setView('privacy');
+        setLoading(false);
+        return;
+      }
+      if (path === '/terms' || path === '/terminos' || urlView === 'terms') {
+        setView('terms');
+        setLoading(false);
+        return;
+      }
       if (path === '/landpage' || path === '/landing' || path === '/diazlab' || urlView === 'landpage' || urlView === 'landing') {
         setView('landing');
+        setLoading(false);
+        return;
+      }
+      if (path === '/aprende' || path.startsWith('/aprende/') || urlView === 'aprende') {
+        setView('aprende');
         setLoading(false);
         return;
       }
@@ -156,8 +193,11 @@ function App() {
 
       // 2. Verificar si existe token en almacenamiento
       const token = getStoredToken();
+      const host = window.location.hostname.toLowerCase();
+      const isDiazLabHost = host === 'diazlab.online' || host === 'www.diazlab.online';
+      const isPwaLaunch = params.get('source') === 'pwa';
       if (!token) {
-        if (path === '/login') {
+        if (path === '/login' || (isPwaLaunch && !isDiazLabHost && (path === '/' || path === ''))) {
           setView('login');
         } else {
           // En frant.app y diazlab.online sin token en / -> Mostrar Landing Page pública sin Login Wall
@@ -168,8 +208,7 @@ function App() {
       }
 
       // Si está en el dominio comercial diazlab.online en el root / -> Mostrar Landing Page de Diaz Lab aunque tenga token de ERP
-      const host = window.location.hostname.toLowerCase();
-      if ((host === 'diazlab.online' || host === 'www.diazlab.online') && (path === '/' || path === '')) {
+      if (isDiazLabHost && (path === '/' || path === '')) {
         setView('landing');
         setLoading(false);
         return;
@@ -191,12 +230,31 @@ function App() {
           const user = json.data;
           sessionStorage.setItem('session_role', user.role);
           localStorage.setItem('session_role', user.role);
+          if (user.tenantRole) {
+            localStorage.setItem('tenant_role', String(user.tenantRole));
+            localStorage.setItem('tenant_permissions', JSON.stringify(user.permissions || []));
+          } else {
+            localStorage.removeItem('tenant_role');
+            localStorage.removeItem('tenant_permissions');
+          }
           sessionStorage.setItem('session_name', user.name || '');
           localStorage.setItem('session_name', user.name || '');
 
           const currentPath = window.location.pathname.toLowerCase();
+          const urlParams = new URLSearchParams(window.location.search);
+          const isMarketingRoute = currentPath.startsWith('/marketing') || urlParams.get('view') === 'marketing';
 
-          if (user.role === 'superadmin') {
+          if (isMarketingRoute) {
+            const targetCid =
+              urlParams.get('clientId') ||
+              localStorage.getItem('current_client_id') ||
+              user.clientId ||
+              user.id ||
+              'admin';
+            setClientId(targetCid);
+            localStorage.setItem('current_client_id', targetCid);
+            setView('marketing');
+          } else if (user.role === 'superadmin') {
             const urlParams = new URLSearchParams(window.location.search);
             const viewParam = urlParams.get('view');
             const clientParam = urlParams.get('clientId');
@@ -267,7 +325,7 @@ function App() {
             }
           }
           
-          if (window.location.search !== '') {
+          if (window.location.search !== '' && !isMarketingRoute) {
             window.history.pushState({}, '', window.location.pathname);
           }
         } else {
@@ -356,6 +414,13 @@ function App() {
         window.history.pushState({}, '', '/empleados');
       }
     } else {
+      if (extra?.tenantRole) {
+        localStorage.setItem('tenant_role', String(extra.tenantRole));
+        localStorage.setItem('tenant_permissions', JSON.stringify(extra.permissions || []));
+      } else {
+        localStorage.removeItem('tenant_role');
+        localStorage.removeItem('tenant_permissions');
+      }
       setClientId(id);
       setView('client');
       localStorage.setItem('current_client_id', id);
@@ -426,6 +491,10 @@ function App() {
     return <TestWhatsappBusinessMessaging onBack={() => setView('login')} />;
   }
 
+  if (view === 'marketing') {
+    return <OrquestadorMarketing clientId={clientId || 'admin'} />;
+  }
+
   if (view === 'catalog') {
     return <PublicCatalog />;
   }
@@ -454,13 +523,51 @@ function App() {
     );
   }
 
+  if (view === 'aprende') {
+    const aprendeParams = new URLSearchParams(window.location.search);
+    const topicParam = aprendeParams.get('topic') || undefined;
+    const fromErpParam = aprendeParams.get('fromErp') === '1';
+    const erpClientParam = aprendeParams.get('erpClientId') || clientId || undefined;
+    const categoryParam = aprendeParams.get('category') || undefined;
+    return (
+      <OrquestadorModoRecorrido
+        clientId={erpClientParam}
+        clientData={categoryParam ? { category: categoryParam } : undefined}
+        initialTopicId={topicParam}
+        isPublicDemo={!fromErpParam}
+        onExitToErp={() => {
+          if (fromErpParam && window.opener) {
+            window.close();
+          } else {
+            window.history.pushState({}, '', '/');
+            setView(erpClientParam ? 'client' : 'landing');
+          }
+        }}
+        onBackToLanding={() => {
+          window.history.pushState({}, '', '/');
+          setView('landing');
+        }}
+        onStartTrial={() => {
+          window.history.pushState({}, '', '/login?register=1');
+          setView('login');
+        }}
+      />
+    );
+  }
+
   if (view === 'landing') {
     return (
       <>
         <LandingPage
           onLoginClick={() => {
-            window.history.pushState({}, '', '/login');
+            if (!window.location.pathname.startsWith('/login')) {
+              window.history.pushState({}, '', '/login');
+            }
             setView('login');
+          }}
+          onOpenLearnClick={() => {
+            window.history.pushState({}, '', '/aprende');
+            setView('aprende');
           }}
         />
         <LegalConsentBanner />
@@ -468,24 +575,42 @@ function App() {
     );
   }
 
-  return (
-    <div className="relative">
-      <div className="fixed top-4 right-5 z-50">
-        <button
-          onClick={() => {
-            window.history.pushState({}, '', '/');
-            setView('landing');
+  if (view === 'privacy' || view === 'terms') {
+    const closeLegalRoute = () => {
+      window.history.pushState({}, '', '/');
+      setView('landing');
+    };
+    return (
+      <>
+        <LandingPage
+          onLoginClick={() => {
+            if (!window.location.pathname.startsWith('/login')) {
+              window.history.pushState({}, '', '/login');
+            }
+            setView('login');
           }}
-          className="bg-[#12141A]/90 hover:bg-[#FF3B1D] text-white font-mono text-[11px] uppercase tracking-wider font-semibold px-4 py-2 rounded-xl border border-white/15 flex items-center gap-2 cursor-pointer transition-all shadow-[0_10px_25px_rgba(0,0,0,0.5)] backdrop-blur-md"
-        >
-          <svg className="w-3.5 h-3.5 text-[#FF3B1D] group-hover:text-white" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-          <span>Volver a frant.app</span>
-        </button>
-      </div>
-      <Login onLoginSuccess={handleLoginSuccess} />
-    </div>
+          onOpenLearnClick={() => {
+            window.history.pushState({}, '', '/aprende');
+            setView('aprende');
+          }}
+        />
+        <LegalDocsModal
+          isOpen={true}
+          initialTab={view === 'privacy' ? 'privacidad' : 'terminos'}
+          onClose={closeLegalRoute}
+        />
+      </>
+    );
+  }
+
+  return (
+    <Login
+      onLoginSuccess={handleLoginSuccess}
+      onBackToLanding={() => {
+        window.history.pushState({}, '', '/');
+        setView('landing');
+      }}
+    />
   );
 }
 

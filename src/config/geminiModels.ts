@@ -54,3 +54,29 @@ export function buildGeminiConfig(
   }
   return cfg;
 }
+
+/**
+ * Estima costo en USD según modelo Gemini ejecutado (tarifas por 1M tokens).
+ */
+export function estimateGeminiCostUsd(
+  modelName: string,
+  inputTokens: number,
+  outputTokens: number
+): number {
+  const clean = String(modelName || '').toLowerCase();
+  let inRatePer1M = 0.25;
+  let outRatePer1M = 1.5;
+
+  if (clean.includes('3.8-flash') || clean.includes('4-flash')) {
+    inRatePer1M = 0.75;
+    outRatePer1M = 3.75;
+  } else if (clean.includes('embedding')) {
+    inRatePer1M = 0.10;
+    outRatePer1M = 0;
+  }
+
+  return (
+    (Math.max(0, Number(inputTokens || 0)) * inRatePer1M) / 1_000_000 +
+    (Math.max(0, Number(outputTokens || 0)) * outRatePer1M) / 1_000_000
+  );
+}

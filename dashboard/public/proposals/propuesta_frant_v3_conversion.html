@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frant ERP (Desktop) — Tu WhatsApp, tu caja y tus facturas se atienden solos | frant.app</title>
+  <link rel="icon" type="image/svg+xml" href="../brand/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: '#F6F4EE',
+            paperAlt: '#FAF8F3',
+            sand: '#E2DFD7',
+            stoneBg: '#E9E5DC',
+            ink: '#161616',
+            stone: '#6B6862',
+            vermilion: '#D9381E',
+            vermilionDark: '#B82B14',
+            emeraldOk: '#15803D',
+          },
+          fontFamily: {
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+    }
+    html, body {
+      background-color: #F6F4EE;
+      color: #161616;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      overflow-x: clip;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Navbar fijo explícito (sin depender de opacidades arbitrarias de CDN) */
+    .navbar-fixed {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      background-color: rgba(20, 18, 16, 0.96);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    /* Superficies y overlays explícitos en CSS puro (garantiza renderizado 100% estable en Tailwind Play CDN) */
+    .hero-grad-x {
+      background: linear-gradient(90deg, rgba(16, 14, 13, 0.96) 0%, rgba(16, 14, 13, 0.88) 46%, rgba(16, 14, 13, 0.18) 100%);
+    }
+    .hero-grad-y {
+      background: linear-gradient(0deg, rgba(16, 14, 13, 0.92) 0%, rgba(16, 14, 13, 0.12) 45%, rgba(0, 0, 0, 0.28) 100%);
+    }
+    .hero-pill-badge {
+      background-color: rgba(20, 18, 16, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      color: #F8F5EE;
+      backdrop-filter: blur(8px);
+    }
+    .hero-btn-wa {
+      background-color: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.30);
+      backdrop-filter: blur(8px);
+    }
+    .hero-btn-wa:hover {
+      background-color: rgba(255, 255, 255, 0.22);
+    }
+    .hero-chat-card {
+      background-color: rgba(22, 22, 22, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(16px);
+    }
+    .hero-reply-bubble {
+      background-color: rgba(217, 56, 30, 0.28);
+      border: 1px solid rgba(255, 120, 90, 0.50);
+    }
+    .pain-bg-section {
+      background-color: #1A1614;
+      color: #FFFFFF;
+    }
+    .pain-bg-img {
+      opacity: 1;
+      filter: blur(2px) brightness(0.88);
+      transform: scale(1.03);
+    }
+    .pain-bg-overlay {
+      background: rgba(16, 13, 11, 0.26);
+    }
+    .pain-text-glass {
+      background-color: rgba(18, 15, 14, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .pain-eyebrow-pill {
+      background-color: rgba(217, 56, 30, 0.30);
+      border: 1px solid rgba(255, 130, 102, 0.58);
+      color: #FFD6CC;
+    }
+    .relief-eyebrow-pill {
+      background-color: #DCFCE7;
+      border: 1px solid #BBF7D0;
+      color: #14532D;
+    }
+    .caption-grad {
+      background: linear-gradient(0deg, rgba(0, 0, 0, 0.90) 0%, rgba(0, 0, 0, 0.45) 58%, transparent 100%);
+    }
+    .wa-avatar-badge,
+    .wa-online-pill {
+      background-color: rgba(255, 255, 255, 0.16);
+    }
+    .dian-ok-pill {
+      background-color: #DCFCE7;
+      color: #15803D;
+    }
+    .pricing-header-glass {
+      background-color: rgba(255, 253, 249, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 18px 42px rgba(20, 16, 12, 0.14);
+    }
+    .pricing-card-glass {
+      background-color: rgba(255, 253, 249, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 22px 52px rgba(20, 16, 12, 0.18);
+    }
+    .pricing-card-glass-featured {
+      background-color: rgba(255, 254, 251, 0.76);
+      border: 2px solid #D9381E;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 26px 60px rgba(20, 16, 12, 0.22);
+    }
+    .pricing-detail-glass {
+      background-color: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(22, 22, 22, 0.12);
+    }
+    .pricing-toggle-shell {
+      background-color: rgba(20, 18, 16, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.30);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .pricing-nodian-pill {
+      background-color: rgba(20, 18, 16, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.30);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .conditions-box {
+      background-color: rgba(20, 18, 16, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #F4F1EA;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .footer-cta-wa {
+      background-color: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+    }
+    .footer-cta-wa:hover {
+      background-color: rgba(255, 255, 255, 0.22);
+    }
+
+    /* Ajuste automático para portátiles 14" a 16" (viewports CSS típicos de 1024px a 1560px con escala Windows 125%-150%) */
+    @media (min-width: 1024px) and (max-width: 1560px) {
+      .laptop-hero-grid {
+        padding-top: 2.25rem;
+        padding-bottom: 2.25rem;
+        gap: 1.5rem;
+        min-height: 550px;
+      }
+      .laptop-hero-title {
+        font-size: 3.15rem;
+        line-height: 1.04;
+      }
+      .laptop-deck-section {
+        padding-top: 3.75rem;
+        padding-bottom: 3.75rem;
+      }
+      .laptop-deck-stage {
+        height: 555px;
+      }
+    }
+    @media (min-width: 1024px) and (max-height: 820px) {
+      .laptop-hero-grid {
+        padding-top: 1.75rem;
+        padding-bottom: 1.75rem;
+        min-height: 520px;
+      }
+    }
+
+    /* Animaciones de entrada Hero y Scroll (Arrastre Izquierda / Derecha) */
+    @keyframes heroFadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes floatGentle {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    .hero-enter-1 { animation: heroFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .hero-enter-2 { opacity: 0; animation: heroFadeUp 0.75s 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .hero-float { animation: floatGentle 5.5s ease-in-out infinite; }
+
+    .reveal-left {
+      opacity: 0;
+      transform: translateX(-48px);
+      transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal-right {
+      opacity: 0;
+      transform: translateX(48px);
+      transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal-up {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .is-visible {
+      opacity: 1 !important;
+      transform: translate(0, 0) !important;
+    }
+
+    /* Baraja de 3 Cartas estilo Yu-Gi-Oh (siempre conservan forma y abanico de baraja) */
+    .yugioh-card {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transition:
+        transform 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.5s ease,
+        filter 0.45s ease,
+        border-color 0.35s ease;
+      transform-origin: center center;
+    }
+
+    details summary::-webkit-details-marker { display: none; }
+    details[open] summary .chev { transform: rotate(180deg); }
+  </style>
+</head>
+<body class="bg-paper text-ink antialiased selection:bg-vermilion selection:text-white">
+
+  <!-- =========================================================
+       1.1. BARRA DE NAVEGACIÓN FIJA EN EL TOP (SIEMPRE VISIBLE AL SCROLL)
+       ========================================================= -->
+  <header class="navbar-fixed text-white">
+    <div class="max-w-7xl mx-auto px-8 h-[70px] flex items-center justify-between gap-6">
+      <!-- Logo Frant -->
+      <a href="#top" class="flex items-center gap-3 shrink-0 no-underline">
+        <svg width="34" height="34" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="6" y="6" width="500" height="500" rx="125" fill="#FAF8F3" />
+          <g transform="translate(56, 56) scale(0.78)">
+            <path fill="#161616" d="M134.81,8.47v496.69H23.57c-7.25,0-19.51-16.56-17.64-24.96l1-353.41c2.33-5.54,4.24-12.47,8.12-17.02C23.69,99.67,113.68,14.49,120.22,11.4c4.83-2.27,9.16-3.67,14.59-2.94Z" />
+            <path fill="#161616" d="M162.14,131.68V8.47h333.73c13.09,0,4.31,64.85-2.44,78.45-7.77,15.64-38.94,44.76-56.11,44.76H162.14Z" />
+            <path fill="#161616" d="M287.04,216.39v105.88c0,.41-5.44,5.78-5.85,5.78h-119.05v-111.66h124.91Z" />
+            <rect fill="#D9381E" x="304.35" y="216.39" width="102.9" height="111.66" rx="15" ry="15" />
+          </g>
+        </svg>
+        <span class="font-serif text-2xl tracking-tight text-white leading-none">Frant</span>
+      </a>
+
+      <!-- Enlaces (máximo 4, 100% legibles) -->
+      <nav class="flex items-center gap-8 text-sm font-medium text-[#EDE9E0]">
+        <a href="#como-funciona" class="hover:text-white transition-colors">Cómo funciona</a>
+        <a href="#para-tu-negocio" class="hover:text-white transition-colors">Para tu negocio</a>
+        <a href="#planes" class="hover:text-white transition-colors">Planes</a>
+        <a href="#preguntas" class="hover:text-white transition-colors">Preguntas</a>
+      </nav>
+
+      <!-- Acciones -->
+      <div class="flex items-center gap-3 shrink-0">
+        <a href="/login" class="px-4 py-2 rounded-xl text-sm font-semibold text-white hover:bg-white/10 transition">
+          Iniciar Sesión
+        </a>
+        <a href="#planes" class="px-5 py-2.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-semibold whitespace-nowrap transition shadow-lg">
+          Probar 14 días gratis
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="pt-[70px]">
+
+    <!-- =========================================================
+         1.2. HERO FOTOGRÁFICO DE ALTO IMPACTO (CALIBRADO A 14"-16")
+         ========================================================= -->
+    <section class="relative bg-[#141210] text-white overflow-hidden">
+      <div class="absolute inset-0">
+        <img src="./assets/frant_hero_desktop.jpg" alt="Dueño de comercio en Colombia tranquilo con su celular y punto de venta" class="w-full h-full object-cover object-center" />
+        <div class="hero-grad-x absolute inset-0"></div>
+        <div class="hero-grad-y absolute inset-0"></div>
+      </div>
+
+      <div class="laptop-hero-grid relative max-w-7xl mx-auto px-8 py-12 lg:py-14 min-h-[590px] grid grid-cols-12 gap-8 items-center">
+        <!-- Columna Izquierda (7 cols) -->
+        <div class="col-span-7 space-y-5 hero-enter-1">
+          <div class="hero-pill-badge inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full text-xs xl:text-sm font-mono font-semibold tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-vermilion"></span>
+            <span>PARA ÓPTICAS, MODA, RESTAURANTES Y COMERCIOS EN COLOMBIA</span>
+          </div>
+
+          <h1 class="laptop-hero-title font-serif text-[3.15rem] xl:text-[3.75rem] leading-[1.03] tracking-tight text-white font-normal">
+            Tú concéntrate en vender.
+            <span class="italic text-[#FF785A] block mt-1">Tu WhatsApp, tu caja y tus facturas se atienden solos.</span>
+          </h1>
+
+          <p class="text-base xl:text-lg text-[#EDE9E0] leading-relaxed max-w-2xl">
+            Frant reúne en un solo lugar tu <strong class="text-white">WhatsApp inteligente</strong>, tu <strong class="text-white">caja registradora (POS)</strong>, tu <strong class="text-white">inventario</strong>, tu <strong class="text-white">Facturación Electrónica DIAN</strong> y el <strong class="text-white">control de tus empleados</strong>. Vende más, cobra rápido y pregúntale tus ventas desde el celular, sin saber nada de sistemas.
+          </p>
+
+          <div class="flex items-center gap-4 pt-1">
+            <a href="#planes" class="px-7 py-3.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-bold whitespace-nowrap transition shadow-xl">
+              Probar 14 días gratis
+            </a>
+            <a href="https://wa.me/573332792837?text=Hola%2C%20quiero%20ver%20un%20ejemplo%20en%20vivo%20de%20Frant%20ERP%20por%20WhatsApp" target="_blank" rel="noopener noreferrer" data-wa-link="hero" class="hero-btn-wa px-7 py-3.5 rounded-xl text-white text-sm font-semibold whitespace-nowrap transition">
+              Ver ejemplo en WhatsApp
+            </a>
+          </div>
+
+          <p class="text-sm font-medium text-[#DFDBD2]">
+            Fácil de aprender en 15 minutos · Sin pagar certificados DIAN aparte · Cancela en 1 clic
+          </p>
+
+          <!-- Barra de Confianza -->
+          <div class="pt-4 border-t border-white/20 grid grid-cols-4 gap-3 text-[13px] font-semibold text-white">
+            <div class="flex items-center gap-1.5"><span class="text-[#34D399] font-bold">✓</span><span>WhatsApp Oficial de Meta</span></div>
+            <div class="flex items-center gap-1.5"><span class="text-[#34D399] font-bold">✓</span><span>Facturación DIAN y Certificado Incluidos</span></div>
+            <div class="flex items-center gap-1.5"><span class="text-[#34D399] font-bold">✓</span><span>Sin multas por vender más</span></div>
+            <div class="flex items-center gap-1.5"><span class="text-[#34D399] font-bold">✓</span><span>Soporte en Colombia</span></div>
+          </div>
+        </div>
+
+        <!-- Columna Derecha (5 cols): Tarjeta Flotante Compacta (Encaja completa sin recortarse en 14"-16") -->
+        <div class="col-span-5 self-end hero-enter-2 pb-2">
+          <div class="hero-float hero-chat-card rounded-2xl p-4 shadow-2xl space-y-2.5">
+            <div class="flex items-center justify-between text-xs pb-2 border-b border-white/10">
+              <span class="font-mono font-semibold text-[#34D399]">● WhatsApp en vivo · Stock real</span>
+              <span class="font-mono text-[#D0CCC3]">24/7</span>
+            </div>
+            <div class="space-y-2 text-xs leading-snug">
+              <div class="rounded-xl bg-white/10 px-3 py-2 text-[#F5F2EB]">
+                <strong class="text-[#D6D2C9] block text-[11px]">Cliente:</strong>
+                "Hola, ¿tienen montura negra Ray-Ban disponible y cuánto vale?"
+              </div>
+              <div class="hero-reply-bubble rounded-xl px-3 py-2 text-white">
+                <strong class="text-[#FFA28E] block text-[11px]">Frant:</strong>
+                "¡Hola! Sí tenemos 4 unidades en sede principal a $280.000. ¿Te separo una o te envío el link de pago?"
+              </div>
+              <div class="rounded-xl bg-white text-ink px-3 py-2">
+                <span class="font-mono text-[11px] font-bold text-vermilion block">Dueño → "¿Cuánto vendí hoy?"</span>
+                <span>"Hoy llevas <strong>$3.450.000</strong> en 14 ventas y 2 pedidos por entregar."</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         1.3. HISTORIA VISUAL: DOLOR (DERECHA FOTO TRISTE) -> ALIVIO (IZQUIERDA FOTO FELIZ) -> COMPARATIVA CENTRADA
+         ========================================================= -->
+    <!-- BLOQUE A (EL DOLOR) SOBRE BANDA OSCURA CON TEXTURA FOTOGRÁFICA DE FONDO -->
+    <section class="pain-bg-section relative py-16 px-8 overflow-hidden border-b border-white/10">
+      <div class="absolute inset-0 pointer-events-none" aria-hidden="true">
+        <img src="./assets/frant_problem_chaos.jpg" alt="" class="w-full h-full object-cover object-center pain-bg-img" />
+        <div class="pain-bg-overlay absolute inset-0"></div>
+      </div>
+
+      <div class="relative max-w-7xl mx-auto grid grid-cols-12 gap-10 items-center">
+        <div class="pain-text-glass rounded-3xl p-7 xl:p-8 col-span-6 space-y-5 text-left reveal-left shadow-2xl">
+          <div class="pain-eyebrow-pill inline-block px-4 py-1.5 rounded-lg font-mono text-sm font-bold uppercase tracking-[0.14em]">
+            POR QUÉ LOS PROGRAMAS TRADICIONALES TE FRENAN
+          </div>
+          <h2 class="font-serif text-4xl xl:text-[2.85rem] leading-[1.08] text-white font-normal">
+            Deja de pagar 3 programas distintos que no se hablan y te cobran más cada vez que vendes mejor.
+          </h2>
+          <p class="text-base xl:text-lg text-[#F4F1EA] leading-relaxed">
+            Muchos negocios terminan pagando un sistema para facturar, otro aparte para responder WhatsApp, otro para nómina y un Excel para cuadrar la caja — y aun así el dueño vive pegado al mostrador.
+          </p>
+        </div>
+
+        <div class="col-span-6 reveal-right">
+          <div class="rounded-3xl overflow-hidden border border-white/20 shadow-2xl relative aspect-[4/3] bg-[#120F0E]">
+            <img src="./assets/frant_problem_chaos.jpg" alt="Dueño agotado de noche cuadrando recibos y Excel en el mostrador" class="w-full h-full object-cover" />
+            <div class="caption-grad absolute inset-x-0 bottom-0 p-4 text-white text-sm font-medium">
+              10:30 p.m. cuadrando recibos, Excel y chats sin respuesta.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BLOQUE B (EL ALIVIO) + BLOQUE C (COMPARATIVA) SOBRE PAPEL CÁLIDO -->
+    <section class="bg-paper py-16 px-8 border-b border-sand">
+      <div class="max-w-7xl mx-auto space-y-14">
+
+        <!-- BLOQUE B (EL ALIVIO): Imagen feliz a la izquierda + Texto de alivio alineado a la derecha -->
+        <div class="grid grid-cols-12 gap-10 items-center">
+          <div class="col-span-6 reveal-left">
+            <div class="rounded-3xl overflow-hidden border border-sand shadow-xl relative aspect-[4/3] bg-ink">
+              <img src="./assets/frant_solution_relaxed.jpg" alt="El mismo dueño relajado en una terraza mirando su negocio en el celular" class="w-full h-full object-cover" />
+              <div class="caption-grad absolute inset-x-0 bottom-0 p-4 text-white text-sm font-medium">
+                Con Frant: supervisando ventas y cierres desde tu celular en minutos.
+              </div>
+            </div>
+          </div>
+
+          <div class="col-span-6 space-y-4 text-right reveal-right">
+            <div class="relief-eyebrow-pill inline-block px-4 py-1.5 rounded-lg font-mono text-sm font-bold uppercase tracking-[0.14em]">
+              EL ALIVIO DE TENER TODO CONECTADO
+            </div>
+            <h2 class="font-serif text-4xl xl:text-[2.85rem] leading-[1.08] text-ink font-normal">
+              Cierra tu local tranquilo sabiendo que tu WhatsApp sigue vendiendo y tu caja ya cuadró sola.
+            </h2>
+            <p class="text-base xl:text-lg text-[#2F2D29] leading-relaxed">
+              Con Frant ERP unificas mostrador, inventario real, Facturación Electrónica DIAN y WhatsApp oficial en un solo lugar: sin digitar dos veces, sin multas por crecer y recuperando tus noches con la tranquilidad de tener todo en tu celular.
+            </p>
+          </div>
+        </div>
+
+        <!-- BLOQUE C: Las 2 Comparaciones Centradas Debajo -->
+        <div class="max-w-5xl mx-auto pt-2 reveal-up">
+          <div class="grid grid-cols-2 gap-6 items-stretch">
+            <!-- Tarjeta A: Costo oculto por separado -->
+            <div class="rounded-3xl bg-paperAlt border border-sand p-7 flex flex-col justify-between space-y-6">
+              <div class="space-y-4">
+                <div class="font-mono text-sm font-bold uppercase tracking-wider text-[#4E4B46]">
+                  El costo oculto hoy en Colombia
+                </div>
+                <h3 class="text-2xl font-bold text-ink">Lo que terminas pagando por separado</h3>
+                <ul class="space-y-3 text-base text-[#2F2D29] leading-relaxed">
+                  <li class="flex items-start gap-2.5">
+                    <span class="text-vermilion font-bold shrink-0">✕</span>
+                    <span>Software POS + Contabilidad + Nómina tradicional (<strong>~$420.000 – $530.000/mes</strong>) que además te limita a <strong>2 o 3 usuarios</strong> y te obliga a subir de plan si vendes más del tope mensual.</span>
+                  </li>
+                  <li class="flex items-start gap-2.5">
+                    <span class="text-vermilion font-bold shrink-0">✕</span>
+                    <span>Herramienta o CRM externo para responder WhatsApp (<strong>~$210.000 – $340.000/mes</strong>) que <strong>no conoce tu inventario real</strong> ni sabe si pagaron.</span>
+                  </li>
+                  <li class="flex items-start gap-2.5">
+                    <span class="text-vermilion font-bold shrink-0">✕</span>
+                    <span>Cuadrar inventario, gastos, domicilios y turnos del personal a mano en cuadernos o Excel.</span>
+                  </li>
+                </ul>
+              </div>
+              <div class="pt-4 border-t border-sand">
+                <div class="text-sm font-medium text-[#4E4B46]">Total estimado por separado:</div>
+                <div class="font-mono text-2xl font-bold text-ink tabular-nums mt-0.5">$630.000 a $870.000 COP/mes</div>
+                <div class="text-sm text-[#4E4B46] mt-1">(sin contar el tiempo perdido digitando dos veces).</div>
+              </div>
+            </div>
+
+            <!-- Tarjeta B: Todo conectado en Frant ERP -->
+            <div class="rounded-3xl bg-white border-2 border-vermilion p-7 flex flex-col justify-between space-y-6 shadow-lg">
+              <div class="space-y-4">
+                <div class="inline-block px-3.5 py-1 rounded-md bg-vermilion/10 text-vermilion font-mono text-sm font-bold uppercase tracking-wider">
+                  Sistema unificado
+                </div>
+                <h3 class="text-2xl font-bold text-ink">Todo conectado en Frant ERP</h3>
+                <ul class="space-y-3 text-base text-[#2F2D29] leading-relaxed">
+                  <li class="flex items-start gap-2.5">
+                    <span class="text-emeraldOk font-bold shrink-0">✓</span>
+                    <span>Caja POS, inventario, Facturación DIAN (con certificado incluido), WhatsApp oficial que vende con tu stock real, control de empleados y domicilios en una sola pantalla sencilla.</span>
+                  </li>
+                  <li class="flex items-start gap-2.5">
+                    <span class="text-emeraldOk font-bold shrink-0">✓</span>
+                    <span><strong>Sin topes ni castigos por facturar más al mes.</strong></span>
+                  </li>
+                  <li class="flex items-start gap-2.5">
+                    <span class="text-emeraldOk font-bold shrink-0">✓</span>
+                    <span><strong>Usuarios ilimitados</strong> desde el plan Crecimiento y <strong>1 usuario gratis para tu contador</strong> en todos los planes.</span>
+                  </li>
+                </ul>
+              </div>
+              <div class="pt-4 border-t border-sand flex items-end justify-between gap-4">
+                <div>
+                  <div class="text-xs text-stone">Inversión todo en uno:</div>
+                  <div class="font-mono text-2xl font-bold text-vermilion tabular-nums mt-0.5">Desde $149.000 COP/mes</div>
+                  <div class="text-xs text-stone mt-1">(o $129.000/mes si aún no facturas ante la DIAN).</div>
+                </div>
+                <a href="#planes" class="px-5 py-3 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-bold whitespace-nowrap transition">
+                  Ver planes →
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =========================================================
+         1.4. LOS 4 ALIVIOS (GAP CERCANO + LETRA MÁS GRANDE PARA 14"-16" + MODO DUEÑO COMO WHATSAPP REAL)
+         ========================================================= -->
+    <section id="como-funciona" class="bg-paperAlt py-16 px-8 border-b border-sand">
+      <div class="max-w-7xl mx-auto space-y-12">
+        <div class="grid grid-cols-12 gap-8 items-center pb-4 border-b border-sand">
+          <div class="col-span-6 space-y-4 reveal-left">
+            <div class="font-mono text-sm font-bold uppercase tracking-widest text-vermilion">
+              DISEÑADO PARA DUEÑOS SIN TIEMPO
+            </div>
+            <h2 class="font-serif text-4xl xl:text-5xl leading-[1.08] text-ink font-normal">
+              Potente por dentro, <span class="italic text-vermilion">facilísimo de manejar por fuera.</span>
+            </h2>
+            <p class="text-lg xl:text-xl text-[#2F2D29] leading-relaxed">
+              No necesitas un ingeniero para operarlo. Cualquier vendedor aprende en 15 minutos y tú supervisas todo desde tu WhatsApp.
+            </p>
+            <div class="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-white border border-sand text-sm font-semibold text-ink shadow-sm">
+              <span class="text-emeraldOk font-bold">✓</span>
+              <span>Curva de aprendizaje de 15 minutos · Sin capacitaciones complejas</span>
+            </div>
+          </div>
+
+          <div class="col-span-6 reveal-right">
+            <div class="rounded-3xl overflow-hidden border border-sand shadow-xl relative aspect-[16/10] bg-ink">
+              <img src="./assets/frant_easy_15min.jpg" alt="Vendedor atendiendo y cobrando con tranquilidad en tablet POS minimalista" class="w-full h-full object-cover object-center" />
+              <div class="caption-grad absolute inset-x-0 bottom-0 p-4 text-white text-sm font-medium">
+                Cualquier vendedor cobra y consulta inventario en minutos desde el mostrador.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BLOQUE 1: WhatsApp atiende y vende 24/7 -->
+        <div class="grid grid-cols-12 gap-7 items-center bg-white border border-sand rounded-3xl p-7 xl:p-8 shadow-sm">
+          <!-- Izquierda (7 cols): Título arriba + Visual ocupando 100% de la columna -->
+          <div class="col-span-7 space-y-4 reveal-left">
+            <div class="space-y-1">
+              <span class="font-mono text-xs font-semibold text-vermilion">01 · VENTAS EN PILOTO AUTOMÁTICO</span>
+              <h3 class="font-serif text-3xl xl:text-[2.15rem] text-ink font-normal leading-tight">Tu WhatsApp atiende y vende 24/7</h3>
+            </div>
+
+            <div class="rounded-2xl overflow-hidden border border-[#D4CFC4] shadow-md w-full">
+              <div class="bg-[#075E54] text-white px-5 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="wa-avatar-badge w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm">F</div>
+                  <div>
+                    <div class="text-sm font-bold flex items-center gap-1.5">
+                      <span>Tu Negocio · Frant IA</span>
+                      <span class="w-4 h-4 rounded-full bg-[#25D366] text-[#075E54] text-[10px] inline-flex items-center justify-center font-bold">✓</span>
+                    </div>
+                    <div class="text-xs text-[#DCFCE7]">Cuenta Oficial Meta · Conectado al inventario</div>
+                  </div>
+                </div>
+                <span class="wa-online-pill px-2.5 py-1 rounded-full text-xs font-mono">En línea</span>
+              </div>
+
+              <div class="bg-[#EFEAE2] p-5 space-y-3 text-sm">
+                <div class="flex justify-start">
+                  <div class="bg-white rounded-2xl rounded-tl-none px-4 py-3 max-w-[80%] shadow-sm text-ink">
+                    <p>Hola, ¿tienen montura negra Ray-Ban disponible y cuánto vale?</p>
+                    <div class="text-[11px] text-stone text-right mt-1">8:42 p. m.</div>
+                  </div>
+                </div>
+
+                <div class="flex justify-end">
+                  <div class="bg-[#D9FDD3] rounded-2xl rounded-tr-none px-4 py-3 max-w-[85%] shadow-sm text-ink space-y-2">
+                    <div class="flex items-center justify-between gap-2 text-xs font-mono text-emeraldOk font-bold">
+                      <span>✓ Stock consultado en vivo</span>
+                      <span>4 uds · Sede Matriz</span>
+                    </div>
+                    <p>¡Hola! Sí tenemos <strong>4 unidades</strong> en sede principal a <strong>$280.000 COP</strong>. ¿Te separo una o te envío el link de pago?</p>
+                    <div class="pt-1 flex flex-wrap items-center gap-2 text-xs">
+                      <span class="inline-block px-3 py-1.5 rounded-lg bg-white border border-emeraldOk/30 text-emeraldOk font-semibold">💳 Pagar con Link Bold</span>
+                      <span class="inline-block px-3 py-1.5 rounded-lg bg-white border border-sand text-stone">📍 Recoger en sede</span>
+                    </div>
+                    <div class="text-[11px] text-stone text-right">8:42 p. m. · Respuesta en 2s</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Derecha (5 cols): Texto grande pegado al visual + Conclusión -->
+          <div class="col-span-5 space-y-5 reveal-right">
+            <p class="text-lg xl:text-[1.2rem] text-[#3F3D38] leading-relaxed">
+              Responde precios, consulta unidades reales en bodega, agenda citas y envía enlaces de pago al instante. Y si prefieres atender tú a un cliente VIP, tomas el control del chat con un toque.
+            </p>
+            <div class="rounded-2xl bg-paper border-l-4 border-vermilion p-5 space-y-1.5">
+              <div class="font-mono text-xs font-bold text-vermilion uppercase">La idea clave</div>
+              <p class="text-base font-semibold text-ink leading-snug">
+                No improvisa ni inventa precios: vende solo con tu mercancía real incluso a las 10 de la noche.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- BLOQUE 2: Cobras en local y la factura sale sola -->
+        <div class="grid grid-cols-12 gap-7 items-center bg-ink text-paper rounded-3xl p-7 xl:p-8 shadow-xl">
+          <div class="col-span-7 space-y-4 reveal-left">
+            <div class="space-y-1">
+              <span class="font-mono text-xs font-semibold text-[#FF785A]">02 · CAJA POS + FACTURACIÓN DIAN</span>
+              <h3 class="font-serif text-3xl xl:text-[2.15rem] text-white font-normal leading-tight">Cobras en local y la factura sale sola</h3>
+            </div>
+
+            <div class="rounded-2xl bg-white text-ink border border-white/20 overflow-hidden shadow-lg w-full">
+              <div class="bg-paperAlt px-5 py-3.5 border-b border-sand flex items-center justify-between gap-3">
+                <div class="space-y-0.5 text-xs">
+                  <div class="font-bold text-sm text-ink">Factura Electrónica #FE-1084 — Óptica Central</div>
+                  <div class="text-stone">De: <span class="font-mono text-ink">facturacion@tucomercio.com</span> · Para: cliente@correo.com</div>
+                </div>
+                <span class="dian-ok-pill px-2.5 py-1 rounded-full font-mono text-xs font-bold shrink-0">DIAN OK</span>
+              </div>
+
+              <div class="p-5 space-y-4 text-sm">
+                <div class="flex items-start justify-between gap-4 pb-3 border-b border-sand">
+                  <div class="space-y-1">
+                    <div class="font-serif text-2xl text-ink">¡Gracias por tu compra!</div>
+                    <p class="text-xs text-stone">Adjuntamos tu factura electrónica validada ante la DIAN.</p>
+                  </div>
+                  <div class="w-14 h-14 rounded-lg border border-sand bg-paperAlt p-1.5 shrink-0 grid grid-cols-4 gap-0.5" aria-hidden="true">
+                    <span class="bg-ink"></span><span class="bg-ink"></span><span class="bg-transparent"></span><span class="bg-ink"></span>
+                    <span class="bg-ink"></span><span class="bg-transparent"></span><span class="bg-ink"></span><span class="bg-transparent"></span>
+                    <span class="bg-transparent"></span><span class="bg-ink"></span><span class="bg-ink"></span><span class="bg-ink"></span>
+                    <span class="bg-ink"></span><span class="bg-transparent"></span><span class="bg-ink"></span><span class="bg-ink"></span>
+                  </div>
+                </div>
+
+                <div class="rounded-xl bg-paperAlt border border-sand p-4 space-y-2 text-xs">
+                  <div class="flex justify-between font-medium text-ink">
+                    <span>Montura Ray-Ban Clubmaster (1 ud)</span>
+                    <span class="font-mono tabular-nums">$420.000</span>
+                  </div>
+                  <div class="flex justify-between font-medium text-ink">
+                    <span>Lente Digital Antirreflejo</span>
+                    <span class="font-mono tabular-nums">$60.000</span>
+                  </div>
+                  <div class="pt-2 border-t border-sand flex justify-between font-bold text-sm text-ink">
+                    <span>Total pagado</span>
+                    <span class="font-mono text-vermilion tabular-nums">$480.000 COP</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 text-xs">
+                  <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-paper border border-sand font-mono font-semibold">
+                    <span>📄 FE-1084-DIAN.pdf</span>
+                    <span class="text-stone">+ XML</span>
+                  </div>
+                  <span class="text-emeraldOk font-semibold">✓ Copia enviada por WhatsApp</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-span-5 space-y-5 reveal-right">
+            <p class="text-lg xl:text-[1.2rem] text-white/90 leading-relaxed">
+              En 3 clics registras la venta, envías la factura electrónica a la DIAN (sin pagar certificados digitales por fuera) y le llega el PDF automático al WhatsApp y correo de tu comprador.
+            </p>
+            <div class="rounded-2xl bg-white/10 border-l-4 border-vermilion p-5 space-y-1.5">
+              <div class="font-mono text-xs font-bold text-[#FF785A] uppercase">La idea clave</div>
+              <p class="text-base font-semibold text-white leading-snug">
+                Sale desde tu propio Gmail y WhatsApp, con certificado digital incluido y cero descargas manuales.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- BLOQUE 3: Tu negocio en tu bolsillo (CONVERSACIÓN 100% AUTÉNTICA DE WHATSAPP) -->
+        <div class="grid grid-cols-12 gap-7 items-center bg-white border border-sand rounded-3xl p-7 xl:p-8 shadow-sm">
+          <div class="col-span-7 space-y-4 reveal-left">
+            <div class="space-y-1">
+              <span class="font-mono text-xs font-semibold text-vermilion">03 · MODO DUEÑO DESDE WHATSAPP</span>
+              <h3 class="font-serif text-3xl xl:text-[2.15rem] text-ink font-normal leading-tight">Tu negocio en tu bolsillo (Modo Dueño)</h3>
+            </div>
+
+            <!-- Conversación idéntica a WhatsApp real (Header verde #075E54, fondo #EFEAE2, burbujas reales) -->
+            <div class="rounded-2xl overflow-hidden border border-[#D4CFC4] shadow-md w-full">
+              <div class="bg-[#075E54] text-white px-5 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="wa-avatar-badge w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm">F</div>
+                  <div>
+                    <div class="text-sm font-bold flex items-center gap-1.5">
+                      <span>Frant · Tu Asistente</span>
+                      <span class="w-4 h-4 rounded-full bg-[#25D366] text-[#075E54] text-[10px] inline-flex items-center justify-center font-bold">✓</span>
+                    </div>
+                    <div class="text-xs text-[#DCFCE7]">En línea · Chat de gerencia</div>
+                  </div>
+                </div>
+                <span class="text-xs text-[#D5E7E2] font-mono">WhatsApp</span>
+              </div>
+
+              <div class="bg-[#EFEAE2] p-5 space-y-3 text-sm">
+                <!-- Pregunta del Dueño -->
+                <div class="flex justify-end">
+                  <div class="bg-[#D9FDD3] rounded-2xl rounded-tr-none px-4 py-2.5 max-w-[82%] shadow-sm text-ink">
+                    <p>¿Cuánto vendí hoy y cuánto me deben en cartera?</p>
+                    <div class="text-[11px] text-[#53BDEB] font-semibold text-right mt-0.5">
+                      <span class="text-stone font-normal">9:15 p. m.</span> ✓✓
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Respuesta natural de WhatsApp con texto claro estilo mensaje -->
+                <div class="flex justify-start">
+                  <div class="bg-white rounded-2xl rounded-tl-none px-4 py-3 max-w-[88%] shadow-sm text-ink space-y-2 leading-relaxed">
+                    <p class="font-bold">📊 Cierre automático de hoy — Sede Principal:</p>
+                    <p>
+                      • <strong>Ventas del día:</strong> $3.450.000 COP (14 ventas)<br />
+                      • <strong>Efectivo en caja:</strong> $1.280.000 COP (cuadrado)<br />
+                      • <strong>Transferencias / Bold:</strong> $2.170.000 COP<br />
+                      • <strong>Cartera por cobrar:</strong> $640.000 COP (3 clientes)<br />
+                      • <strong>Pendiente por entregar:</strong> 2 pedidos en ruta
+                    </p>
+                    <p class="text-xs text-stone">¿Quieres que te envíe el recordatorio de cobro a los 3 clientes?</p>
+                    <div class="text-[11px] text-stone text-right">9:15 p. m.</div>
+                  </div>
+                </div>
+
+                <!-- Confirmación rápida del dueño -->
+                <div class="flex justify-end">
+                  <div class="bg-[#D9FDD3] rounded-2xl rounded-tr-none px-4 py-2 shadow-sm text-ink">
+                    <span>Sí, envíalos 👍</span>
+                    <span class="text-[11px] text-[#53BDEB] font-semibold ml-2"><span class="text-stone font-normal">9:16 p. m.</span> ✓✓</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-span-5 space-y-5 reveal-right">
+            <p class="text-lg xl:text-[1.2rem] text-[#3F3D38] leading-relaxed">
+              Pregúntale por WhatsApp <em>"¿Cuánto vendí hoy?"</em> o <em>"¿Cuánto me deben en cartera?"</em>, y recibe cada noche el resumen automático del cierre de caja sin abrir el ERP.
+            </p>
+            <div class="rounded-2xl bg-paper border-l-4 border-vermilion p-5 space-y-1.5">
+              <div class="font-mono text-xs font-bold text-vermilion uppercase">La idea clave</div>
+              <p class="text-base font-semibold text-ink leading-snug">
+                Control total en tiempo real sin tener que estar sentado frente a la caja ni entrar a un computador.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- BLOQUE 4: Tu equipo y tus domicilios en orden -->
+        <div class="grid grid-cols-12 gap-7 items-center bg-white border border-sand rounded-3xl p-7 xl:p-8 shadow-sm">
+          <div class="col-span-7 space-y-4 reveal-left">
+            <div class="space-y-1">
+              <span class="font-mono text-xs font-semibold text-vermilion">04 · EQUIPO Y DOMICILIOS</span>
+              <h3 class="font-serif text-3xl xl:text-[2.15rem] text-ink font-normal leading-tight">Tu equipo y tus domicilios en orden</h3>
+            </div>
+
+            <div class="rounded-2xl border border-sand bg-paperAlt overflow-hidden shadow-md w-full">
+              <div class="bg-ink text-white px-5 py-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 text-xs">
+                  <span class="w-2.5 h-2.5 rounded-full bg-[#34D399]"></span>
+                  <span><strong>Alerta Domiciliario (App):</strong> Nueva ruta asignada · 3 paradas optimizadas</span>
+                </div>
+                <span class="px-2.5 py-1 rounded bg-vermilion text-white text-xs font-mono font-bold">En camino</span>
+              </div>
+
+              <div class="grid grid-cols-12">
+                <div class="col-span-7 bg-[#EDEAE0] relative min-h-[240px] border-r border-sand overflow-hidden">
+                  <svg viewBox="0 0 360 230" class="w-full h-full block" aria-label="Mapa ficticio de ruta de domicilios">
+                    <rect width="360" height="230" fill="#EAE6DC" />
+                    <path d="M0 55 H360 M0 120 H360 M0 185 H360" stroke="#FAF8F3" stroke-width="10" />
+                    <path d="M65 0 V230 M165 0 V230 M275 0 V230" stroke="#FAF8F3" stroke-width="10" />
+                    <path d="M35 215 L335 25" stroke="#FAF8F3" stroke-width="6" />
+                    <rect x="180" y="135" width="75" height="38" rx="8" fill="#D5E3D2" />
+                    <path d="M65 185 L165 120 L275 120 L275 55" fill="none" stroke="#D9381E" stroke-width="4" stroke-dasharray="7 5" stroke-linecap="round" />
+                    <circle cx="65" cy="185" r="11" fill="#161616" />
+                    <text x="65" y="189" text-anchor="middle" fill="#FFFFFF" font-size="11" font-family="monospace" font-weight="bold">S</text>
+                    <circle cx="165" cy="120" r="11" fill="#15803D" />
+                    <text x="165" y="124" text-anchor="middle" fill="#FFFFFF" font-size="11" font-family="monospace" font-weight="bold">1</text>
+                    <circle cx="275" cy="120" r="11" fill="#D9381E" />
+                    <text x="275" y="124" text-anchor="middle" fill="#FFFFFF" font-size="11" font-family="monospace" font-weight="bold">2</text>
+                    <circle cx="275" cy="55" r="11" fill="#D9381E" />
+                    <text x="275" y="59" text-anchor="middle" fill="#FFFFFF" font-size="11" font-family="monospace" font-weight="bold">3</text>
+                  </svg>
+                  <div class="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-white/95 border border-sand text-xs font-mono text-ink shadow-sm">
+                    Abrir ruta en Maps ($0 API) →
+                  </div>
+                </div>
+
+                <div class="col-span-5 p-4 space-y-3 bg-white text-xs">
+                  <div class="font-mono font-bold text-stone uppercase">Entregas hoy</div>
+                  <div class="space-y-2.5">
+                    <div class="rounded-xl bg-paperAlt border border-sand p-2.5">
+                      <div class="font-semibold text-ink">1. Kra 51B #84-12</div>
+                      <div class="text-emeraldOk font-medium mt-0.5">✓ Entregado · Pagado</div>
+                    </div>
+                    <div class="rounded-xl bg-[#FAF2F0] border border-vermilion/30 p-2.5">
+                      <div class="font-semibold text-ink">2. Cll 93 #46-30</div>
+                      <div class="text-vermilion font-medium mt-0.5">● Cobra $180.000</div>
+                    </div>
+                  </div>
+                  <div class="pt-2.5 border-t border-sand flex items-center justify-between">
+                    <span class="text-stone">App Empleados:</span>
+                    <span class="font-semibold text-ink">5 turnos activos</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-span-5 space-y-5 reveal-right">
+            <p class="text-lg xl:text-[1.2rem] text-[#3F3D38] leading-relaxed">
+              Cada trabajador marca su turno, pide permisos o recibe tareas desde la App de Empleados en su celular, mientras tus domiciliarios ven su ruta y entregas del día sin llamadas interminables.
+            </p>
+            <div class="rounded-2xl bg-paper border-l-4 border-vermilion p-5 space-y-1.5">
+              <div class="font-mono text-xs font-bold text-vermilion uppercase">La idea clave</div>
+              <p class="text-base font-semibold text-ink leading-snug">
+                Cero llamadas de "¿dónde vas?" y cero enredos cuadrando horas, permisos o entregas pendientes.
+              </p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =========================================================
+         1.5. BARAJA YU-GI-OH DE 3 CARTAS VERTICALES (SIEMPRE EN ABANICO; LA ELEGIDA SE AGRANDA Y SUPERPONE AL FRENTE)
+         ========================================================= -->
+    <section id="para-tu-negocio" class="laptop-deck-section bg-stoneBg py-20 px-8 border-b border-sand overflow-hidden">
+      <div class="max-w-7xl mx-auto space-y-8">
+        <div class="flex items-end justify-between gap-6 reveal-up">
+          <div class="space-y-2 max-w-2xl">
+            <div class="font-mono text-sm font-bold uppercase tracking-widest text-vermilion">PARA TU NEGOCIO</div>
+            <h2 class="font-serif text-4xl xl:text-5xl leading-[1.08] text-ink font-normal">
+              Elige tu sector y mira cómo se adapta desde el primer día.
+            </h2>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="text-sm text-[#3F3D38] font-medium" id="deck-hint">Haz clic en cualquier carta para destacarla →</span>
+            <button type="button" id="deck-reset" class="hidden px-3.5 py-2 rounded-xl bg-white border border-sand text-xs font-mono font-semibold text-ink hover:border-ink transition cursor-pointer">
+              Restablecer abanico
+            </button>
+          </div>
+        </div>
+
+        <!-- ESCENARIO ÚNICO DE LA BARAJA (Las 3 cartas NUNCA desaparecen; solo cambian tamaño/posición/z-index estilo Yu-Gi-Oh) -->
+        <div id="yugioh-stage" class="laptop-deck-stage relative h-[610px] w-full flex items-center justify-center">
+          <!-- Carta 0: Ópticas -->
+          <div id="ycard-0" data-idx="0" class="yugioh-card rounded-3xl bg-white border-2 border-sand shadow-2xl overflow-hidden flex flex-col cursor-pointer">
+            <div class="card-img-wrap relative overflow-hidden shrink-0 transition-all duration-500">
+              <img src="./assets/vertical_optica_lujo.jpg" alt="Ópticas y Salud Visual" class="w-full h-full object-cover" />
+              <span class="card-badge absolute top-4 left-4 px-3 py-1 rounded-full bg-black/80 text-white font-mono text-xs font-bold">01 · ÓPTICAS</span>
+            </div>
+            <div class="p-6 flex-1 flex flex-col justify-between gap-4">
+              <div class="space-y-2.5">
+                <h3 class="card-heading font-serif text-2xl text-ink leading-tight font-normal">Ópticas y Salud Visual</h3>
+                <p class="card-teaser text-sm text-stone leading-relaxed">
+                  Vende más gafas y lentes sin perder pacientes ni enredarte con el laboratorio.
+                </p>
+                <ul class="card-bullets hidden space-y-2.5 text-sm text-[#3F3D38] leading-relaxed pt-1">
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Historia clínica, fórmulas optométricas y seguimiento de órdenes de laboratorio en un solo clic.</span></li>
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Recordatorios automáticos de citas y control anual por WhatsApp para que el paciente regrese.</span></li>
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Venta en mostrador con abonos (plan separe/cartera) y factura electrónica o exenta bien configurada desde el primer día.</span></li>
+                </ul>
+              </div>
+              <div class="card-actions-idle pt-2 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-vermilion">Elegir carta →</span>
+              </div>
+              <div class="card-actions-active hidden pt-3 border-t border-sand flex items-center justify-between gap-3">
+                <a href="#planes" class="px-5 py-2.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-xs font-bold transition whitespace-nowrap">
+                  Probar 14 días gratis
+                </a>
+                <button type="button" class="deck-next-btn px-4 py-2.5 rounded-xl bg-ink hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                  <span>Siguiente</span><span>→</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Carta 1: Moda, Calzado y Retail -->
+          <div id="ycard-1" data-idx="1" class="yugioh-card rounded-3xl bg-white border-2 border-sand shadow-2xl overflow-hidden flex flex-col cursor-pointer">
+            <div class="card-img-wrap relative overflow-hidden shrink-0 transition-all duration-500">
+              <img src="./assets/hero_industrial_pos.jpg" alt="Moda, Calzado y Comercio Retail" class="w-full h-full object-cover" />
+              <span class="card-badge absolute top-4 left-4 px-3 py-1 rounded-full bg-vermilion text-white font-mono text-xs font-bold">02 · MODA Y RETAIL</span>
+            </div>
+            <div class="p-6 flex-1 flex flex-col justify-between gap-4">
+              <div class="space-y-2.5">
+                <h3 class="card-heading font-serif text-2xl text-ink leading-tight font-normal">Moda, Calzado y Comercio Retail</h3>
+                <p class="card-teaser text-sm text-stone leading-relaxed">
+                  Controla tallas, colores y ventas por WhatsApp o Instagram sin vender lo que ya se agotó.
+                </p>
+                <ul class="card-bullets hidden space-y-2.5 text-sm text-[#3F3D38] leading-relaxed pt-1">
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Inventario por referencia, talla y color actualizado en vivo entre mostrador, bodega y WhatsApp.</span></li>
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Envío de links de pago por chat y control exacto de abonos y cartera por cobrar.</span></li>
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Traslados entre sedes en segundos y control de quién vende qué y cuánto comisiona.</span></li>
+                </ul>
+              </div>
+              <div class="card-actions-idle pt-2 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-vermilion">Elegir carta →</span>
+              </div>
+              <div class="card-actions-active hidden pt-3 border-t border-sand flex items-center justify-between gap-3">
+                <a href="#planes" class="px-5 py-2.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-xs font-bold transition whitespace-nowrap">
+                  Probar 14 días gratis
+                </a>
+                <button type="button" class="deck-next-btn px-4 py-2.5 rounded-xl bg-ink hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                  <span>Siguiente</span><span>→</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Carta 2: Restaurantes y Cafés -->
+          <div id="ycard-2" data-idx="2" class="yugioh-card rounded-3xl bg-white border-2 border-sand shadow-2xl overflow-hidden flex flex-col cursor-pointer">
+            <div class="card-img-wrap relative overflow-hidden shrink-0 transition-all duration-500">
+              <img src="./assets/vertical_gastronomia_kds.jpg" alt="Restaurantes, Cafés y Domicilios" class="w-full h-full object-cover" />
+              <span class="card-badge absolute top-4 left-4 px-3 py-1 rounded-full bg-black/80 text-white font-mono text-xs font-bold">03 · RESTAURANTES</span>
+            </div>
+            <div class="p-6 flex-1 flex flex-col justify-between gap-4">
+              <div class="space-y-2.5">
+                <h3 class="card-heading font-serif text-2xl text-ink leading-tight font-normal">Restaurantes, Cafés y Domicilios</h3>
+                <p class="card-teaser text-sm text-stone leading-relaxed">
+                  Mesas, cocina y domicilios sincronizados sin comandas perdidas ni errores de impuesto.
+                </p>
+                <ul class="card-bullets hidden space-y-2.5 text-sm text-[#3F3D38] leading-relaxed pt-1">
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Toma pedidos en mesa, envía comandas directo a cocina y cobra rápido en horas pico.</span></li>
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Impoconsumo (8%), IVA o No Responsable bien configurados por producto desde el inicio.</span></li>
+                  <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold shrink-0">✓</span><span>Toma de pedidos por WhatsApp y hoja de ruta lista para tus repartidores.</span></li>
+                </ul>
+              </div>
+              <div class="card-actions-idle pt-2 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-vermilion">Elegir carta →</span>
+              </div>
+              <div class="card-actions-active hidden pt-3 border-t border-sand flex items-center justify-between gap-3">
+                <a href="#planes" class="px-5 py-2.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-xs font-bold transition whitespace-nowrap">
+                  Probar 14 días gratis
+                </a>
+                <button type="button" class="deck-next-btn px-4 py-2.5 rounded-xl bg-ink hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                  <span>Siguiente</span><span>→</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         1.6. PRECIOS CLAROS V3.1 (FOTO LUMINOSA INTACTA + PLANES EN CRISTAL TRANSLÚCIDO)
+         ========================================================= -->
+    <section id="planes" class="relative py-20 px-8 overflow-hidden bg-paperAlt">
+      <div class="absolute inset-0">
+        <img src="./assets/frant_pricing_growth.jpg" alt="Comercio colombiano atendiendo clientes con tranquilidad mientras crece" class="w-full h-full object-cover object-center" />
+      </div>
+
+      <div class="relative max-w-7xl mx-auto space-y-10">
+        <div class="text-center max-w-3xl mx-auto space-y-5 reveal-up">
+          <div class="pricing-header-glass rounded-3xl px-8 py-6 inline-block w-full space-y-3">
+            <div class="font-mono text-sm font-bold uppercase tracking-[0.2em] text-vermilionDark">
+              PRECIOS CLAROS, SIN LETRA PEQUEÑA
+            </div>
+            <h2 class="font-serif text-4xl xl:text-5xl leading-[1.06] font-normal text-ink">
+              Empieza simple y crece <span class="italic text-vermilion">sin multas ni costos sorpresa.</span>
+            </h2>
+          </div>
+
+          <div class="pt-1 flex flex-col items-center gap-3 text-white">
+            <div class="pricing-toggle-shell inline-flex p-1.5 rounded-2xl gap-1 shadow-xl">
+              <button type="button" id="bill-annual" class="px-5 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer">
+                Pago Anual (Ahorra 20% — Incluye DIAN)
+              </button>
+              <button type="button" id="bill-monthly" class="px-5 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer">
+                Pago Mensual (14 días gratis)
+              </button>
+            </div>
+
+            <label class="pricing-nodian-pill inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm text-white cursor-pointer select-none shadow-lg">
+              <input type="checkbox" id="toggle-no-dian" class="w-4 h-4 accent-vermilion cursor-pointer" />
+              <span>¿Aún no estás obligado a facturar ante la DIAN?</span>
+              <strong class="text-white underline">Ver planes Sin DIAN desde $129.000/mes</strong>
+            </label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-6 items-stretch">
+          <!-- ESENCIAL -->
+          <article class="pricing-card-glass rounded-3xl text-ink p-7 flex flex-col justify-between space-y-6">
+            <div class="space-y-5">
+              <div>
+                <div class="font-mono text-xs font-bold uppercase tracking-wider text-[#2F2D29]">ESENCIAL</div>
+                <p class="text-sm font-medium text-[#24221F] mt-1">Ideal para arrancar ordenado con 1 local</p>
+              </div>
+              <div class="pb-5 border-b border-[#D4CFC4]">
+                <div class="flex items-baseline gap-1.5">
+                  <span id="price-esencial" class="font-mono text-4xl font-bold text-ink tabular-nums">$119.000</span>
+                  <span class="font-mono text-sm font-semibold text-[#2F2D29]">COP / mes</span>
+                </div>
+                <div id="sub-esencial" class="font-mono text-[13px] font-semibold text-[#2F2D29] mt-1">facturado $1.428.000 al año (-20%)</div>
+              </div>
+              <ul class="space-y-3 text-sm text-[#1F1E1B] font-medium">
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>1 sede</strong> · hasta <strong>3 usuarios operativos</strong> + <strong>1 acceso gratis para tu contador</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span id="dian-esencial"><strong>Hasta 1.600 documentos DIAN al año</strong> (Factura Electrónica y Documento Soporte) <strong>con certificado digital incluido</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Asistente WhatsApp con IA</strong> (hasta 500 turnos IA y 100 audios/mes) + flujo rápido sin límite para botones y envíos automáticos.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>POS, inventario, cartera, caja y gastos diarios</strong> con foto del comprobante y envío automático de facturas por correo/WhatsApp.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>App Empleados</strong> para marcación de turnos y tareas (hasta 5 colaboradores).</span></li>
+              </ul>
+              <details class="pricing-detail-glass rounded-xl p-3.5 text-xs text-[#1F1E1B]">
+                <summary class="font-semibold text-ink cursor-pointer flex items-center justify-between list-none">
+                  <span>Ver detalle técnico y contable</span>
+                  <span class="chev transition-transform">▾</span>
+                </summary>
+                <ul class="mt-3 space-y-1.5 border-t border-[#D4CFC4] pt-2.5">
+                  <li>• Impuestos dinámicos (<code class="font-mono">IVA</code>, <code class="font-mono">INC</code>, <code class="font-mono">No Responsable</code>, <code class="font-mono">Régimen Simple</code>, precios con impuesto incluido).</li>
+                  <li>• Registro interno de Documentos Soporte (<code class="font-mono">CUDS</code>) con transmisión DIAN en planes con DIAN activo.</li>
+                  <li>• Opción de sumar Conector Siigo/Alegra (+$49.000/mes) o Nómina Electrónica hasta 10 empleados ($199.000/año).</li>
+                </ul>
+              </details>
+            </div>
+            <a href="https://wa.me/573332792837?text=Hola%2C%20quiero%20probar%2014%20d%C3%ADas%20gratis%20Frant%20ERP%20-%20Plan%20Esencial" target="_blank" rel="noopener noreferrer" data-wa-link="plan-esencial" class="w-full py-3.5 rounded-xl bg-ink hover:bg-black text-white text-sm font-semibold text-center transition">
+              Probar 14 días gratis
+            </a>
+          </article>
+
+          <!-- CRECIMIENTO ⭐ -->
+          <article class="pricing-card-glass-featured rounded-3xl text-ink p-7 flex flex-col justify-between space-y-6">
+            <div class="space-y-5">
+              <div class="flex items-center justify-between">
+                <div class="font-mono text-xs font-bold uppercase tracking-wider text-vermilionDark">CRECIMIENTO ⭐</div>
+                <span class="px-3 py-1 rounded-full bg-vermilion text-white font-mono text-xs font-bold">EL MÁS ELEGIDO</span>
+              </div>
+              <p class="text-sm font-medium text-[#24221F] !mt-1">Para negocios en expansión que quieren saber cuánto ganan de verdad</p>
+              <div class="pb-5 border-b border-[#D4CFC4]">
+                <div class="flex items-baseline gap-1.5">
+                  <span id="price-crecimiento" class="font-mono text-4xl font-bold text-vermilion tabular-nums">$239.000</span>
+                  <span class="font-mono text-sm font-semibold text-[#2F2D29]">COP / mes</span>
+                </div>
+                <div id="sub-crecimiento" class="font-mono text-[13px] font-semibold text-[#2F2D29] mt-1">facturado $2.868.000 al año (-20%)</div>
+              </div>
+              <ul class="space-y-3 text-sm text-[#1F1E1B] font-medium">
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>2 sedes incluidas bajo el mismo NIT</strong> + <strong>Usuarios ERP y App Empleados ILIMITADOS</strong> + <strong>1 contador gratis</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span id="dian-crecimiento"><strong>Hasta 5.000 documentos DIAN al año</strong> compartidos entre tus 2 sedes <strong>con certificado digital incluido</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Asistente WhatsApp con IA ampliado</strong> (hasta 1.500 turnos IA y 300 audios/mes) + <strong>Modo Dueño nocturno automático</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Utilidad real en tiempo real (P&amp;L)</strong>, cuentas por pagar a proveedores, retenciones y <strong>exportables limpios en Excel para tu contador</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Módulo completo de Domicilios y Reparto</strong> con rutas para repartidores.</span></li>
+              </ul>
+              <details class="pricing-detail-glass rounded-xl p-3.5 text-xs text-[#1F1E1B]">
+                <summary class="font-semibold text-ink cursor-pointer flex items-center justify-between list-none">
+                  <span>Ver detalle técnico y contable</span>
+                  <span class="chev transition-transform">▾</span>
+                </summary>
+                <ul class="mt-3 space-y-1.5 border-t border-[#D4CFC4] pt-2.5">
+                  <li>• Todo lo de Esencial + reportes consolidados con filtro por sede, terceros con NIT/DV y retenciones, sede adicional mismo NIT (+$99.000/mes).</li>
+                  <li>• Add-ons disponibles: Conector Siigo/Alegra (+$49.000/mes), Nómina Electrónica hasta 10 emp ($199.000/año), ampliación +5.000 docs DIAN ($199.000/año).</li>
+                </ul>
+              </details>
+            </div>
+            <a href="https://wa.me/573332792837?text=Hola%2C%20quiero%20elegir%20el%20Plan%20Crecimiento%20(14%20d%C3%ADas%20gratis)%20de%20Frant%20ERP" target="_blank" rel="noopener noreferrer" data-wa-link="plan-crecimiento" class="w-full py-3.5 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-semibold text-center transition shadow-md">
+              Elegir Crecimiento (14 días gratis)
+            </a>
+          </article>
+
+          <!-- ESCALA -->
+          <article class="pricing-card-glass rounded-3xl text-ink p-7 flex flex-col justify-between space-y-6">
+            <div class="space-y-5">
+              <div>
+                <div class="font-mono text-xs font-bold uppercase tracking-wider text-[#2F2D29]">ESCALA</div>
+                <p class="text-sm font-medium text-[#24221F] mt-1">Para empresas consolidadas, cadenas y contabilidad autónoma completa</p>
+              </div>
+              <div class="pb-5 border-b border-[#D4CFC4]">
+                <div class="flex items-baseline gap-1.5">
+                  <span id="price-escala" class="font-mono text-4xl font-bold text-ink tabular-nums">$479.000</span>
+                  <span class="font-mono text-sm font-semibold text-[#2F2D29]">COP / mes</span>
+                </div>
+                <div id="sub-escala" class="font-mono text-[13px] font-semibold text-[#2F2D29] mt-1">facturado $5.748.000 al año (-20%)</div>
+              </div>
+              <ul class="space-y-3 text-sm text-[#1F1E1B] font-medium">
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Hasta 3 sedes incluidas</strong> (mismo NIT o empresas/NIT independientes) + <strong>Usuarios y Empleados ILIMITADOS</strong> + <strong>1 contador gratis</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span id="dian-escala"><strong>Hasta 15.000 documentos DIAN al año</strong> (NIT principal, certificado incluido) <strong>+ Nómina Electrónica DIAN (<code class="font-mono">CUNE</code>) incluida hasta 25 empleados/mes</strong> (<code class="font-mono">300/año</code>).</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Contabilidad Formal Completa en Colombia:</strong> Plan de Cuentas (PUC/NIIF), Libro Diario automático, cierres de mes y <strong>Exógena DIAN (Formatos 1001 y 1007)</strong>.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Conector Siigo / Alegra incluido ($0 adicional)</strong> + Liquidación completa de nómina y comisiones.</span></li>
+                <li class="flex items-start gap-2"><span class="text-emeraldOk font-bold">✓</span><span><strong>Asistente IA máximo (4.000 turnos IA y 800 audios/mes) + Asesor Financiero IA</strong> con proyecciones para gerencia.</span></li>
+              </ul>
+              <details class="pricing-detail-glass rounded-xl p-3.5 text-xs text-[#1F1E1B]">
+                <summary class="font-semibold text-ink cursor-pointer flex items-center justify-between list-none">
+                  <span>Ver detalle técnico y contable</span>
+                  <span class="chev transition-transform">▾</span>
+                </summary>
+                <ul class="mt-3 space-y-1.5 border-t border-[#D4CFC4] pt-2.5">
+                  <li>• Todo lo de Crecimiento + cierres de período bloqueables, control de cuantías menores <code class="font-mono">3 UVT</code>, ley Art. 114-1 exoneración nómina (<code class="font-mono">10 * SMLMV</code>), parseo masivo de hojas de vida.</li>
+                  <li>• Sedes #2 y #3 incluidas ($0 software extra; si operan con NIT independiente propio activan por separado su paquete DIAN anual); sede #4+ desde +$99.000/mes.</li>
+                </ul>
+              </details>
+            </div>
+            <a href="https://wa.me/573332792837?text=Hola%2C%20solicito%20informaci%C3%B3n%20sobre%20el%20Plan%20Escala%20de%20Frant%20ERP" target="_blank" rel="noopener noreferrer" data-wa-link="plan-escala" class="w-full py-3.5 rounded-xl bg-ink hover:bg-black text-white text-sm font-semibold text-center transition">
+              Solicitar Escala / Hablar con ventas
+            </a>
+          </article>
+        </div>
+
+        <div class="conditions-box rounded-2xl p-6 text-sm leading-relaxed space-y-2.5 shadow-2xl">
+          <div class="font-bold text-white text-base">Condiciones claras:</div>
+          <p>1. La <strong>prueba gratis de 14 días</strong> aplica registrando tarjeta para débito automático (durante la prueba operas completo en tu negocio con facturación en modo pruebas, sin emitir documentos reales ante la DIAN). Te enviamos un aviso previo en el <strong>Día 12</strong> y puedes cancelar con <strong>1 clic</strong> desde tu cuenta en cualquier momento.</p>
+          <p>2. En los planes mensuales <strong>con DIAN</strong>, al finalizar la prueba se procesa el <strong>Arranque de 90 Días</strong> (meses 1, 2 y 3 juntos para cubrir tu paquete anual y certificado DIAN sin cobrarte inscripción adicional), sigues con tu mensualidad del mes 4 al 11, <strong>¡y tu Mes 12 te sale gratis ($0)!</strong> Si eliges <strong>Modalidad Sin DIAN</strong> ($129.000 / $269.000), también disfrutas tus <strong>14 días gratis</strong> y luego sigues pagando <strong>1 solo mes a la vez</strong> sin Arranque de 90 días (también puedes optar por pago anual con <strong>20% de descuento</strong>).</p>
+          <p>3. Si prefieres pagar por <strong>PSE, Nequi o Bre-B</strong> sin tarjeta matriculada, ingresa mediante prepago trimestral o anual con Bold.</p>
+          <p>4. Los mensajes masivos o recordatorios automáticos de Meta enviados fuera de la ventana de 24 horas (~$3 COP en Colombia) se debitan directamente en la tarjeta que registres en tu cuenta de Meta Business.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         1.7. PREGUNTAS FRECUENTES (FAQ)
+         ========================================================= -->
+    <section id="preguntas" class="bg-paperAlt py-16 px-8 border-b border-sand">
+      <div class="max-w-4xl mx-auto space-y-8">
+        <div class="text-center space-y-2 reveal-up">
+          <div class="font-mono text-xs font-semibold uppercase tracking-widest text-vermilion">PREGUNTAS FRECUENTES</div>
+          <h2 class="font-serif text-4xl text-ink font-normal">Resolvemos tus dudas sin rodeos</h2>
+        </div>
+
+        <div class="space-y-3">
+          <details class="bg-white border border-sand rounded-2xl p-5 shadow-sm" open>
+            <summary class="font-semibold text-base text-ink cursor-pointer flex items-center justify-between list-none">
+              <span>1. Ya uso Siigo o Alegra, ¿pierdo mi trabajo si me paso a Frant?</span>
+              <span class="chev text-vermilion transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-sm text-[#3F3D38] leading-relaxed">No. Puedes exportar tus clientes y productos en Excel/CSV para arrancar en minutos, y además contamos con conector directo hacia Siigo y Alegra (incluido gratis en Escala) para que no tengas que digitar dos veces.</p>
+          </details>
+          <details class="bg-white border border-sand rounded-2xl p-5 shadow-sm">
+            <summary class="font-semibold text-base text-ink cursor-pointer flex items-center justify-between list-none">
+              <span>2. ¿La IA le puede responder disparates o inventar precios a mis clientes?</span>
+              <span class="chev text-vermilion transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-sm text-[#3F3D38] leading-relaxed">No. Nuestra respuesta automática consulta únicamente tu catálogo, precios y existencias reales dentro de Frant; además, los menús y envíos de factura siguen flujos exactos sin improvisar y tú o tus vendedores pueden tomar el chat manualmente en cualquier momento.</p>
+          </details>
+          <details class="bg-white border border-sand rounded-2xl p-5 shadow-sm">
+            <summary class="font-semibold text-base text-ink cursor-pointer flex items-center justify-between list-none">
+              <span>3. ¿Tengo que comprar un certificado digital aparte para facturar ante la DIAN?</span>
+              <span class="chev text-vermilion transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-sm text-[#3F3D38] leading-relaxed">No. Todos los planes con DIAN incluyen la firma/certificado digital a través de nuestro aliado Factus, junto con tus documentos anuales de venta y soporte.</p>
+          </details>
+          <details class="bg-white border border-sand rounded-2xl p-5 shadow-sm">
+            <summary class="font-semibold text-base text-ink cursor-pointer flex items-center justify-between list-none">
+              <span>4. ¿Cómo funcionan los 14 días gratis y qué pasa si decido cancelar?</span>
+              <span class="chev text-vermilion transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-sm text-[#3F3D38] leading-relaxed">Pruebas Frant durante 14 días sin cobro. Dos días antes de terminar la prueba (Día 12) te avisamos por WhatsApp y correo. Si decides no continuar, cancelas tú mismo en 1 clic desde tu panel, sin llamadas incómodas ni cláusulas ocultas.</p>
+          </details>
+          <details class="bg-white border border-sand rounded-2xl p-5 shadow-sm">
+            <summary class="font-semibold text-base text-ink cursor-pointer flex items-center justify-between list-none">
+              <span>5. ¿Qué pasa si un año vendo más de 5.000 o 15.000 facturas?</span>
+              <span class="chev text-vermilion transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-sm text-[#3F3D38] leading-relaxed">A diferencia de otros programas, en Frant jamás te obligamos a subir de plan por el monto total en pesos que vendas. Si superas la cantidad anual de documentos electrónicos, simplemente agregas una ampliación anual desde $199.000/año.</p>
+          </details>
+          <details class="bg-white border border-sand rounded-2xl p-5 shadow-sm">
+            <summary class="font-semibold text-base text-ink cursor-pointer flex items-center justify-between list-none">
+              <span>6. ¿Puedo empezar sin Facturación Electrónica DIAN si todavía no estoy obligado?</span>
+              <span class="chev text-vermilion transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-sm text-[#3F3D38] leading-relaxed">Sí. Contamos con la modalidad <strong>Sin DIAN</strong> ($129.000/mes en Esencial y $269.000/mes en Crecimiento): también incluye <strong>14 días gratis con tarjeta</strong> y desde el Día 15 pagas <strong>mes a mes</strong> sin Arranque de 90 días, activando la DIAN solo cuando tu negocio lo necesite.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         1.8. CIERRE FINAL + FOOTER
+         ========================================================= -->
+    <section class="bg-ink text-white py-16 px-8">
+      <div class="max-w-4xl mx-auto text-center space-y-6 reveal-up">
+        <h2 class="font-serif text-5xl leading-[1.06] font-normal">
+          Recupera tus noches y deja que Frant atienda, cobre y facture por ti.
+        </h2>
+        <div class="flex items-center justify-center gap-4 pt-2">
+          <a href="#planes" class="px-7 py-4 rounded-xl bg-vermilion hover:bg-vermilionDark text-white text-sm font-bold transition">
+            Probar 14 días gratis
+          </a>
+          <a href="https://wa.me/573332792837?text=Hola%2C%20deseo%20informaci%C3%B3n%20para%20activar%20Frant%20ERP" target="_blank" rel="noopener noreferrer" data-wa-link="footer-cta" class="footer-cta-wa px-7 py-4 rounded-xl text-white text-sm font-semibold transition">
+            Escribir por WhatsApp
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-sand bg-paperAlt px-8 py-10 text-sm text-stone">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-6">
+      <div class="space-y-1">
+        <div class="font-semibold text-ink">
+          Frant ERP — Operado por Diaz Lab Automation · Barranquilla, Atlántico, Colombia
+        </div>
+        <div>
+          <a href="mailto:contacto@diazlab.online" class="hover:text-ink underline decoration-sand">contacto@diazlab.online</a>
+          · WhatsApp <a href="https://wa.me/573332792837" target="_blank" rel="noopener noreferrer" data-wa-link="footer" class="hover:text-ink underline decoration-sand">+57 333 2792837</a>
+        </div>
+      </div>
+      <div class="flex items-center gap-6 font-medium text-ink">
+        <a href="/login" class="text-vermilion hover:underline">Iniciar Sesión</a>
+        <a href="/privacy" class="hover:underline">Política de Privacidad</a>
+        <a href="/terms" class="hover:underline">Términos y Condiciones</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // 1. Scroll Reveal (Arrastre izquierda / derecha)
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+        }
+      });
+    }, { threshold: 0.14 });
+    document.querySelectorAll('.reveal-left, .reveal-right, .reveal-up').forEach((el) => observer.observe(el));
+
+    // 2. Baraja Estilo Yu-Gi-Oh (Siempre se mantienen las 3 cartas visibles en abanico; la elegida crece y se superpone adelante)
+    const yCards = [
+      document.getElementById('ycard-0'),
+      document.getElementById('ycard-1'),
+      document.getElementById('ycard-2'),
+    ];
+    const deckHint = document.getElementById('deck-hint');
+    const deckReset = document.getElementById('deck-reset');
+    let selectedCard = null; // null = abanico inicial espaciado; 0|1|2 = carta elegida adelante
+
+    function layoutDeck() {
+      const compactLaptop = window.innerWidth <= 1440;
+      const idleSpread = compactLaptop ? 235 : 275;
+      const activeSideShift = compactLaptop ? 330 : 375;
+
+      if (selectedCard === null) {
+        deckHint.textContent = 'Haz clic en cualquier carta para destacarla →';
+        deckReset.classList.add('hidden');
+        const fanOffsets = [
+          { x: -idleSpread, y: 18, rot: -6, z: 10 },
+          { x: 0, y: -12, rot: 0, z: 20 },
+          { x: idleSpread, y: 18, rot: 6, z: 15 },
+        ];
+        yCards.forEach((card, i) => {
+          const p = fanOffsets[i];
+          card.style.width = compactLaptop ? '290px' : '310px';
+          card.style.zIndex = String(p.z);
+          card.style.filter = 'none';
+          card.style.opacity = '1';
+          card.style.transform = `translate(-50%, -50%) translateX(${p.x}px) translateY(${p.y}px) rotate(${p.rot}deg) scale(1)`;
+          card.classList.remove('border-vermilion', 'ring-4', 'ring-vermilion/20');
+          card.classList.add('border-sand');
+          card.querySelector('.card-img-wrap').style.height = compactLaptop ? '190px' : '210px';
+          card.querySelector('.card-teaser').classList.remove('hidden');
+          card.querySelector('.card-bullets').classList.add('hidden');
+          card.querySelector('.card-actions-idle').classList.remove('hidden');
+          card.querySelector('.card-actions-active').classList.add('hidden');
+        });
+        return;
+      }
+
+      deckHint.textContent = 'Carta seleccionada al frente · haz clic en otra carta o pulsa Siguiente →';
+      deckReset.classList.remove('hidden');
+
+      const leftIdx = (selectedCard + 2) % 3;
+      const rightIdx = (selectedCard + 1) % 3;
+
+      yCards.forEach((card, i) => {
+        const imgWrap = card.querySelector('.card-img-wrap');
+        const teaser = card.querySelector('.card-teaser');
+        const bullets = card.querySelector('.card-bullets');
+        const idleActions = card.querySelector('.card-actions-idle');
+        const activeActions = card.querySelector('.card-actions-active');
+
+        if (i === selectedCard) {
+          // Carta protagonista: más grande, centrada, superpuesta arriba de la baraja
+          card.style.width = compactLaptop ? '420px' : '450px';
+          card.style.zIndex = '60';
+          card.style.filter = 'none';
+          card.style.opacity = '1';
+          card.style.transform = 'translate(-50%, -50%) translateX(0px) translateY(-10px) rotate(0deg) scale(1.04)';
+          card.classList.remove('border-sand');
+          card.classList.add('border-vermilion', 'ring-4', 'ring-vermilion/20');
+          imgWrap.style.height = compactLaptop ? '185px' : '200px';
+          teaser.classList.add('hidden');
+          bullets.classList.remove('hidden');
+          idleActions.classList.add('hidden');
+          activeActions.classList.remove('hidden');
+        } else {
+          // Las otras 2 permanecen con forma e inclinación de baraja a izquierda y derecha por detrás
+          const isLeft = i === leftIdx;
+          const xShift = isLeft ? -activeSideShift : activeSideShift;
+          const rot = isLeft ? -9 : 9;
+          card.style.width = compactLaptop ? '265px' : '285px';
+          card.style.zIndex = isLeft ? '20' : '25';
+          card.style.filter = 'brightness(0.95)';
+          card.style.opacity = '0.94';
+          card.style.transform = `translate(-50%, -50%) translateX(${xShift}px) translateY(28px) rotate(${rot}deg) scale(0.9)`;
+          card.classList.remove('border-vermilion', 'ring-4', 'ring-vermilion/20');
+          card.classList.add('border-sand');
+          imgWrap.style.height = compactLaptop ? '165px' : '185px';
+          teaser.classList.remove('hidden');
+          bullets.classList.add('hidden');
+          idleActions.classList.remove('hidden');
+          activeActions.classList.add('hidden');
+        }
+      });
+    }
+
+    window.addEventListener('resize', () => layoutDeck());
+
+    yCards.forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('a') || e.target.closest('.deck-next-btn')) return;
+        selectedCard = Number(card.dataset.idx);
+        layoutDeck();
+      });
+    });
+
+    document.querySelectorAll('.deck-next-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectedCard = ((selectedCard ?? 0) + 1) % 3;
+        layoutDeck();
+      });
+    });
+
+    deckReset.addEventListener('click', () => {
+      selectedCard = null;
+      layoutDeck();
+    });
+
+    layoutDeck();
+
+    // 3. Toggles de Precios v3.1
+    let billingCycle = 'annual';
+    let noDian = false;
+    const btnAnnual = document.getElementById('bill-annual');
+    const btnMonthly = document.getElementById('bill-monthly');
+    const toggleNoDian = document.getElementById('toggle-no-dian');
+
+    const priceEsencial = document.getElementById('price-esencial');
+    const subEsencial = document.getElementById('sub-esencial');
+    const dianEsencial = document.getElementById('dian-esencial');
+    const priceCrecimiento = document.getElementById('price-crecimiento');
+    const subCrecimiento = document.getElementById('sub-crecimiento');
+    const dianCrecimiento = document.getElementById('dian-crecimiento');
+    const priceEscala = document.getElementById('price-escala');
+    const subEscala = document.getElementById('sub-escala');
+    const dianEscala = document.getElementById('dian-escala');
+
+    function renderPricing() {
+      const onCls = 'px-5 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer bg-vermilion text-white shadow-sm';
+      const offCls = 'px-5 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer text-white/75 hover:text-white';
+      btnAnnual.className = billingCycle === 'annual' ? onCls : offCls;
+      btnMonthly.className = billingCycle === 'monthly' ? onCls : offCls;
+
+      if (noDian) {
+        priceEsencial.textContent = '$129.000';
+        subEsencial.textContent = '14 días gratis con tarjeta · luego $129.000 mes a mes';
+        dianEsencial.innerHTML = '<strong>0 documentos DIAN al año</strong> en modalidad Sin DIAN (activas DIAN cuando tu negocio lo necesite).';
+
+        priceCrecimiento.textContent = '$269.000';
+        subCrecimiento.textContent = '14 días gratis con tarjeta · luego $269.000 mes a mes';
+        dianCrecimiento.innerHTML = '<strong>0 documentos DIAN al año</strong> en modalidad Sin DIAN (activas DIAN cuando tu negocio lo necesite).';
+
+        priceEscala.textContent = '$599.000';
+        subEscala.textContent = '14 días gratis con tarjeta · luego $599.000 mes a mes (tarifa plena con Conector Siigo/Alegra)';
+        dianEscala.innerHTML = '<strong>Conector Siigo/Alegra incluido + Nómina liquidada</strong> (y cupo DIAN 15.000 FE/DS + 300 CUNE disponible cuando decidas activarlo con Arranque/Anual).';
+        return;
+      }
+
+      dianEsencial.innerHTML = '<strong>Hasta 1.600 documentos DIAN al año</strong> (Factura Electrónica y Documento Soporte) <strong>con certificado digital incluido</strong>.';
+      dianCrecimiento.innerHTML = '<strong>Hasta 5.000 documentos DIAN al año</strong> compartidos entre tus 2 sedes <strong>con certificado digital incluido</strong>.';
+      dianEscala.innerHTML = '<strong>Hasta 15.000 documentos DIAN al año</strong> (NIT principal, certificado incluido) <strong>+ Nómina Electrónica DIAN (<code class="font-mono">CUNE</code>) incluida hasta 25 empleados/mes</strong> (<code class="font-mono">300/año</code>).';
+
+      if (billingCycle === 'annual') {
+        priceEsencial.textContent = '$119.000';
+        subEsencial.textContent = 'facturado $1.428.000 al año (-20% ahorro)';
+        priceCrecimiento.textContent = '$239.000';
+        subCrecimiento.textContent = 'facturado $2.868.000 al año (-20% ahorro)';
+        priceEscala.textContent = '$479.000';
+        subEscala.textContent = 'facturado $5.748.000 al año (-20% ahorro)';
+      } else {
+        priceEsencial.textContent = '$149.000';
+        subEsencial.textContent = '14 días gratis · luego Arranque 90 Días ($447.000) + Mes 12 gratis';
+        priceCrecimiento.textContent = '$299.000';
+        subCrecimiento.textContent = '14 días gratis · luego Arranque 90 Días ($897.000) + Mes 12 gratis';
+        priceEscala.textContent = '$599.000';
+        subEscala.textContent = '14 días gratis · luego Arranque 90 Días ($1.797.000) + Mes 12 gratis';
+      }
+    }
+
+    btnAnnual.addEventListener('click', () => {
+      billingCycle = 'annual';
+      noDian = false;
+      toggleNoDian.checked = false;
+      renderPricing();
+    });
+    btnMonthly.addEventListener('click', () => {
+      billingCycle = 'monthly';
+      renderPricing();
+    });
+    toggleNoDian.addEventListener('change', (e) => {
+      noDian = e.target.checked;
+      if (noDian) billingCycle = 'monthly';
+      renderPricing();
+    });
+    renderPricing();
+
+    // 4. Propagación UTM / ctwa_clid a WhatsApp
+    (function appendTracking() {
+      const params = new URLSearchParams(window.location.search);
+      const tracked = ['utm_source', 'utm_medium', 'utm_campaign', 'ctwa_clid']
+        .map((k) => (params.get(k) ? `${k}:${params.get(k)}` : null))
+        .filter(Boolean);
+      if (!tracked.length) return;
+      document.querySelectorAll('a[data-wa-link]').forEach((a) => {
+        const url = new URL(a.href);
+        const existing = url.searchParams.get('text') || '';
+        url.searchParams.set('text', `${existing}\n[Ref: ${tracked.join(' | ')}]`.trim());
+        a.href = url.toString();
+      });
+    })();
+  </script>
+</body>
+</html>

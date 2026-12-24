@@ -70,6 +70,7 @@ export const UniversalStockSearchWidget: React.FC<UniversalStockSearchWidgetProp
 
       <input
         type="text"
+        data-tour="cockpit-search-input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Buscar por nombre, SKU, marca o escanear código..."

@@ -438,6 +438,7 @@ export const LinkLaboratorio: React.FC<LabJobsProps> = ({ clientId: rawClientId 
                 <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">Costo Interno Laboratorio ($ COP) *</label>
                 <input 
                   type="number" 
+                  step="any"
                   value={assignJobValue} 
                   onChange={(e) => setAssignJobValue(e.target.value)}
                   placeholder="Ej: 45000"

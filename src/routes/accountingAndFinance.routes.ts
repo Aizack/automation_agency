@@ -85,121 +85,119 @@ import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
+import { getTenantLocalDateStr, getTenantLocalYearMonth } from '../utils/dateTime';
+import { requirePlanFeature } from '../middlewares/planFeatureMiddleware';
+import { resolveExpenseCategoryMeta } from '../data/pucColombiaSeed';
+import { isFinanceWriteRole } from '../config/rolePermissions';
+import {
+  isPeriodLocked,
+  ensureBankSubaccountForBank,
+  recordBankOpeningBalanceEntry,
+  reverseEntryForSource,
+} from '../services/accountingService';
+import {
+  recordExpenseAccountingEntry,
+  recordAssetPurchaseEntry,
+  recordLoanDisbursementEntry,
+  hasActiveExpensePayablePayments,
+} from '../services/accountingAutomationService';
+import { uploadTenantFile } from '../services/storageService';
+import {
+  computeDeterministicFinancialModel,
+  simulateFinancialScenario,
+  generateAiCfoStrategy,
+  getLatestAiCfoStrategy,
+} from '../services/financialPlanningService';
+import {
+  getAccountingCashSummary,
+  getAccountingCashDailyTrend,
+  getAccountingInvoicesWithCollected,
+} from '../services/accountingCashFlowService';
 
 export function registerAccountingAndFinanceRoutes(app: Express) {
   // ══════════════════════════════════════════════════════════════════════════
   // ENDPOINTS TAREA 2 — MÓDULO CONTABLE
   // ══════════════════════════════════════════════════════════════════════════
 
-  // Función unificada para cálculo preciso de períodos contables (Ingresos y Gastos)
+  // Función unificada para cálculo preciso de períodos contables en hora local Colombia (Ingresos y Gastos)
+  const formatYmd = (y: number, m: number, d: number): string =>
+    `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+  const shiftMonths = (y: number, m: number, deltaMonths: number): { year: number; month: number } => {
+    const total = y * 12 + (m - 1) + deltaMonths;
+    const nextY = Math.floor(total / 12);
+    const nextM = ((total % 12) + 12) % 12 + 1;
+    return { year: nextY, month: nextM };
+  };
+
   const getAccountingDateRange = (query: any): { dateFromStr: string; dateToStr: string } => {
-    const queryMonth = query.month ? parseInt(query.month as string) : null;
-    const queryYear = query.year ? parseInt(query.year as string) : null;
+    const rawMonth = query.month !== undefined ? String(query.month).trim().toLowerCase() : '';
+    const queryMonth = rawMonth && rawMonth !== 'all' ? parseInt(rawMonth, 10) : null;
+    const queryYear = query.year ? parseInt(query.year as string, 10) : null;
     const period = (query.period as string) || 'month';
-    const refDate = (query.date as string) || new Date().toISOString().split('T')[0];
+    const rawRefDate = typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(query.date)
+      ? query.date.slice(0, 10)
+      : getTenantLocalDateStr('America/Bogota');
+
+    if (rawMonth === 'all' && queryYear !== null && !isNaN(queryYear)) {
+      return {
+        dateFromStr: `${formatYmd(queryYear, 1, 1)} 00:00:00`,
+        dateToStr: `${formatYmd(queryYear, 12, 31)} 23:59:59.999`
+      };
+    }
 
     if (queryMonth !== null && queryYear !== null && !isNaN(queryMonth) && !isNaN(queryYear)) {
       const lastDay = new Date(queryYear, queryMonth, 0).getDate();
       return {
-        dateFromStr: `${queryYear}-${String(queryMonth).padStart(2, '0')}-01 00:00:00`,
-        dateToStr: `${queryYear}-${String(queryMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')} 23:59:59.999`
+        dateFromStr: `${formatYmd(queryYear, queryMonth, 1)} 00:00:00`,
+        dateToStr: `${formatYmd(queryYear, queryMonth, lastDay)} 23:59:59.999`
       };
     }
 
-    let dateFrom = new Date(refDate);
-    let dateTo = new Date(refDate);
-    dateTo.setHours(23, 59, 59, 999);
+    const [yStr, mStr, dStr] = rawRefDate.split('-');
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    const d = parseInt(dStr, 10);
 
+    let fromYmd = rawRefDate;
     if (period === 'day') {
-      dateFrom.setHours(0, 0, 0, 0);
+      fromYmd = rawRefDate;
     } else if (period === 'week') {
-      const day = dateFrom.getDay();
-      const diffToMon = dateFrom.getDate() - day + (day === 0 ? -6 : 1);
-      dateFrom = new Date(dateFrom.setDate(diffToMon));
-      dateFrom.setHours(0, 0, 0, 0);
+      const noonLocal = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+      const dow = noonLocal.getUTCDay();
+      const offsetDays = dow === 0 ? 6 : dow - 1;
+      const monDate = new Date(noonLocal.getTime() - offsetDays * 86400000);
+      fromYmd = formatYmd(monDate.getUTCFullYear(), monDate.getUTCMonth() + 1, monDate.getUTCDate());
     } else if (period === 'month') {
-      dateFrom = new Date(dateFrom.getFullYear(), dateFrom.getMonth(), 1);
-      dateFrom.setHours(0, 0, 0, 0);
+      fromYmd = formatYmd(y, m, 1);
     } else if (period === 'quarter') {
-      // Trimestre: Últimos 3 meses continuos (desde el día 1 de hace 2 meses hasta hoy)
-      dateFrom = new Date(dateFrom.getFullYear(), dateFrom.getMonth() - 2, 1);
-      dateFrom.setHours(0, 0, 0, 0);
+      const q = shiftMonths(y, m, -2);
+      fromYmd = formatYmd(q.year, q.month, 1);
     } else if (period === 'semester') {
-      // Semestre: Últimos 6 meses continuos (desde el día 1 de hace 5 meses hasta hoy)
-      dateFrom = new Date(dateFrom.getFullYear(), dateFrom.getMonth() - 5, 1);
-      dateFrom.setHours(0, 0, 0, 0);
+      const s = shiftMonths(y, m, -5);
+      fromYmd = formatYmd(s.year, s.month, 1);
     } else if (period === 'year') {
-      // Año en curso: Desde el 1 de enero hasta hoy
-      dateFrom = new Date(dateFrom.getFullYear(), 0, 1);
-      dateFrom.setHours(0, 0, 0, 0);
+      fromYmd = formatYmd(y, 1, 1);
     }
 
     return {
-      dateFromStr: dateFrom.toISOString(),
-      dateToStr: dateTo.toISOString()
+      dateFromStr: `${fromYmd} 00:00:00`,
+      dateToStr: `${rawRefDate} 23:59:59.999`
     };
   };
 
-  // 1. Resumen Contable (/api/clients/:clientId/accounting/summary)
+  // 1. Resumen Contable de Flujo Real (/api/clients/:clientId/accounting/summary)
   app.get('/api/clients/:clientId/accounting/summary', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId } = req.params;
       const period = (req.query.period as string) || 'month';
       const { dateFromStr, dateToStr } = getAccountingDateRange(req.query);
 
-      // Consulta de métodos de pago y totales
-      const queryResult = await pool.query(`
-        SELECT 
-          LOWER(payment_method) as method,
-          COUNT(*)::int as count,
-          COALESCE(SUM(total_amount), 0)::numeric as total
-        FROM invoices
-        WHERE client_id = $1
-          AND created_at >= $2
-          AND created_at <= $3
-          AND status NOT IN ('cancelled', 'annulled', 'anulada')
-        GROUP BY LOWER(payment_method)
-        ORDER BY total DESC
-      `, [clientId, dateFromStr, dateToStr]);
-
-      // Mapear nomenclatura de BD a etiquetas estándar
-      const methodMap: Record<string, string> = {
-        'efectivo': 'efectivo',
-        'contado': 'efectivo',
-        'transferencia': 'transferencia',
-        'tarjeta': 'tarjeta_credito',
-        'tarjeta_credito': 'tarjeta_credito',
-        'tarjeta_debito': 'tarjeta_debito',
-        'cuotas': 'credito',
-        'por_cuotas': 'credito',
-        'credito': 'credito',
-        'sistecredito': 'sistecredito',
-        'addi': 'addi'
-      };
-
-      const groupedMap = new Map<string, { method: string, count: number, total: number }>();
-      let grandTotalRevenue = 0;
-      let grandTotalInvoices = 0;
-
-      queryResult.rows.forEach(r => {
-        const mappedKey = methodMap[r.method] || r.method || 'efectivo';
-        const numTotal = parseFloat(r.total);
-        const numCount = parseInt(r.count);
-
-        grandTotalRevenue += numTotal;
-        grandTotalInvoices += numCount;
-
-        if (groupedMap.has(mappedKey)) {
-          const curr = groupedMap.get(mappedKey)!;
-          curr.count += numCount;
-          curr.total += numTotal;
-        } else {
-          groupedMap.set(mappedKey, { method: mappedKey, count: numCount, total: numTotal });
-        }
+      const summary = await getAccountingCashSummary({
+        clientId: String(clientId),
+        dateFromStr,
+        dateToStr,
       });
-
-      const byPaymentMethod = Array.from(groupedMap.values());
-      const avgTicket = grandTotalInvoices > 0 ? grandTotalRevenue / grandTotalInvoices : 0;
 
       res.json({
         success: true,
@@ -208,10 +206,7 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
           from: dateFromStr.split(' ')[0],
           to: dateToStr.split(' ')[0]
         },
-        total_revenue: grandTotalRevenue,
-        total_invoices: grandTotalInvoices,
-        average_ticket: avgTicket,
-        by_payment_method: byPaymentMethod
+        ...summary,
       });
     } catch (err: any) {
       console.error("[Accounting Summary Error]:", err);
@@ -228,19 +223,21 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
 
       const topRes = await pool.query(`
         SELECT 
-          p.id as product_id,
-          p.name as product_name,
+          COALESCE(ii.product_id::text, COALESCE(ii.item_name, ii.product_name, 'servicio')) as product_id,
+          COALESCE(p.name, ii.item_name, ii.product_name, 'Producto / Servicio') as product_name,
           COALESCE(SUM(ii.quantity), 0)::int as total_sold,
           COALESCE(SUM(ii.quantity * ii.price), 0)::numeric as total_revenue,
           COALESCE(AVG(ii.price), 0)::numeric as avg_price
         FROM invoice_items ii
         JOIN invoices i ON ii.invoice_id = i.id
-        JOIN products p ON ii.product_id = p.id
+        LEFT JOIN products p ON ii.product_id = p.id
         WHERE i.client_id = $1
           AND i.created_at >= $2
           AND i.created_at <= $3
           AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
-        GROUP BY p.id, p.name
+          AND COALESCE(i.document_type, 'FV') = 'FV'
+          AND i.invoice_number NOT LIKE 'DS-%'
+        GROUP BY 1, 2
         ORDER BY total_sold DESC
         LIMIT $4
       `, [clientId, dateFromStr, dateToStr, limit]);
@@ -261,31 +258,16 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
     }
   });
 
-  // 3. Tendencia Diaria de Ingresos (/api/clients/:clientId/accounting/daily-trend)
+  // 3. Tendencia Diaria de Recaudo Real (/api/clients/:clientId/accounting/daily-trend)
   app.get('/api/clients/:clientId/accounting/daily-trend', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId } = req.params;
       const { dateFromStr, dateToStr } = getAccountingDateRange(req.query);
-
-      const trendRes = await pool.query(`
-        SELECT 
-          TO_CHAR(created_at, 'YYYY-MM-DD') as date,
-          COALESCE(SUM(total_amount), 0)::numeric as revenue,
-          COUNT(*)::int as count
-        FROM invoices
-        WHERE client_id = $1
-          AND created_at >= $2
-          AND created_at <= $3
-          AND status NOT IN ('cancelled', 'annulled', 'anulada')
-        GROUP BY TO_CHAR(created_at, 'YYYY-MM-DD')
-        ORDER BY date ASC
-      `, [clientId, dateFromStr, dateToStr]);
-
-      const trend = trendRes.rows.map(r => ({
-        date: r.date,
-        revenue: parseFloat(r.revenue),
-        count: parseInt(r.count)
-      }));
+      const trend = await getAccountingCashDailyTrend({
+        clientId: String(clientId),
+        dateFromStr,
+        dateToStr,
+      });
 
       res.json({ success: true, trend });
     } catch (err: any) {
@@ -294,26 +276,18 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
     }
   });
 
-  // 4. Listado Detallado de Facturas / Ingresos Contables (/api/clients/:clientId/accounting/invoices)
+  // 4. Listado Detallado de Facturas / Ingresos y Recaudos Contables (/api/clients/:clientId/accounting/invoices)
   app.get('/api/clients/:clientId/accounting/invoices', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId } = req.params;
       const { dateFromStr, dateToStr } = getAccountingDateRange(req.query);
+      const invoices = await getAccountingInvoicesWithCollected({
+        clientId: String(clientId),
+        dateFromStr,
+        dateToStr,
+      });
 
-      const result = await pool.query(`
-        SELECT i.id, i.invoice_number, i.customer_name, i.customer_phone, 
-               i.total_amount, i.status, i.payment_method, i.created_at,
-               COALESCE(i.seller_name, NULLIF(TRIM(CONCAT(e.name, ' ', e.last_name)), ''), 'Sin asignar') as seller_name
-        FROM invoices i
-        LEFT JOIN employees e ON i.seller_employee_id = e.id
-        WHERE i.client_id = $1
-          AND i.created_at >= $2
-          AND i.created_at <= $3
-          AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
-        ORDER BY i.created_at DESC
-      `, [clientId, dateFromStr, dateToStr]);
-
-      res.json({ success: true, invoices: result.rows });
+      res.json({ success: true, invoices });
     } catch (err: any) {
       console.error("[Accounting Invoices Error]:", err);
       res.status(500).json({ success: false, error: err.message });
@@ -324,15 +298,38 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // ENDPOINTS TAREA 3 — CUENTAS BANCARIAS DEL NEGOCIO (CRUD)
   // ══════════════════════════════════════════════════════════════════════════
 
-  // Listar Cuentas Bancarias Activas
+  // Listar Cuentas Bancarias Activas con subcuenta PUC y saldo real
   app.get('/api/clients/:clientId/bank-accounts', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId } = req.params;
       const result = await pool.query(`
-        SELECT id, bank_name, account_type, account_number, account_holder, is_active, created_at
-        FROM business_bank_accounts
-        WHERE client_id = $1 AND is_active = true
-        ORDER BY bank_name ASC
+        SELECT b.id, b.bank_name, b.account_type, b.account_number, b.account_holder,
+               b.puc_code, COALESCE(b.initial_balance, 0)::numeric as initial_balance,
+               b.is_active, b.created_at,
+               COALESCE(aa.name, '') as puc_name,
+               (
+                 CASE
+                   WHEN EXISTS (
+                     SELECT 1 FROM accounting_entries oe
+                     WHERE oe.client_id = b.client_id
+                       AND oe.source_type = 'opening_balance'
+                       AND oe.source_id::text = b.id::text
+                       AND oe.status = 'posted'
+                   ) THEN 0
+                   ELSE COALESCE(b.initial_balance, 0)
+                 END + COALESCE((
+                  SELECT SUM(l.debit - l.credit)
+                  FROM accounting_entry_lines l
+                  JOIN accounting_entries e ON l.entry_id = e.id
+                  WHERE e.client_id = b.client_id
+                    AND e.status = 'posted'
+                    AND l.puc_code = b.puc_code
+                ), 0)
+              )::numeric as current_balance
+       FROM business_bank_accounts b
+       LEFT JOIN accounting_accounts aa ON aa.client_id = b.client_id AND aa.puc_code = b.puc_code
+        WHERE b.client_id = $1 AND b.is_active = true
+        ORDER BY b.bank_name ASC
       `, [clientId]);
       res.json({ success: true, accounts: result.rows });
     } catch (err: any) {
@@ -340,22 +337,52 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
     }
   });
 
-  // Crear Cuenta Bancaria
+  // Crear Cuenta Bancaria (autogenera auxiliar 1110/1120 + asiento saldo inicial opcional)
   app.post('/api/clients/:clientId/bank-accounts', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId } = req.params;
-      const { bank_name, account_type, account_number, account_holder } = req.body;
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden crear cuentas bancarias.' });
+      }
+      const clientId = String(req.params.clientId);
+      const { bank_name, account_type, account_number, account_holder, initial_balance } = req.body;
       if (!bank_name || !account_number) {
         return res.status(400).json({ success: false, error: 'El nombre del banco y el número de cuenta son obligatorios.' });
       }
 
-      const result = await pool.query(`
-        INSERT INTO business_bank_accounts (client_id, bank_name, account_type, account_number, account_holder)
-        VALUES ($1, $2, $3, $4, $5)
+      const initBal = Math.max(0, parseFloat(initial_balance || '0') || 0);
+      const inserted = await pool.query(`
+        INSERT INTO business_bank_accounts (client_id, bank_name, account_type, account_number, account_holder, initial_balance)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING *
-      `, [clientId, bank_name.trim(), account_type || 'ahorros', account_number.trim(), account_holder ? account_holder.trim() : null]);
+      `, [clientId, bank_name.trim(), account_type || 'ahorros', account_number.trim(), account_holder ? account_holder.trim() : null, initBal]);
 
-      res.json({ success: true, account: result.rows[0] });
+      const bankRow = inserted.rows[0];
+      const pucCode = await ensureBankSubaccountForBank({
+        clientId,
+        bankAccountId: bankRow.id,
+        bankName: bankRow.bank_name,
+        accountType: bankRow.account_type,
+        accountNumber: bankRow.account_number,
+      });
+
+      const updated = await pool.query(
+        `UPDATE business_bank_accounts SET puc_code = $1 WHERE id = $2 RETURNING *`,
+        [pucCode, bankRow.id]
+      );
+
+      if (initBal > 0) {
+        await recordBankOpeningBalanceEntry({
+          clientId,
+          bankAccountId: bankRow.id,
+          bankPucCode: pucCode,
+          bankName: bankRow.bank_name,
+          initialBalance: initBal,
+          createdBy: (req as any).user?.name || (req as any).user?.username || 'admin',
+        });
+      }
+
+      await logReqAudit(req, clientId, 'CREAR_CUENTA_BANCARIA', 'Contabilidad', `Cuenta bancaria ${bankRow.bank_name} (${bankRow.account_number}) creada con PUC ${pucCode}.`, { pucCode, initBal }, 'bank_account', bankRow.id);
+      res.json({ success: true, account: updated.rows[0] });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -364,23 +391,87 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // Editar Cuenta Bancaria
   app.put('/api/clients/:clientId/bank-accounts/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId, id } = req.params;
-      const { bank_name, account_type, account_number, account_holder } = req.body;
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden editar cuentas bancarias.' });
+      }
+      const clientId = String(req.params.clientId);
+      const id = String(req.params.id);
+      const { bank_name, account_type, account_number, account_holder, initial_balance } = req.body;
+      const prevRes = await pool.query(`SELECT * FROM business_bank_accounts WHERE id = $1 AND client_id = $2 LIMIT 1`, [id, clientId]);
+      if (prevRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Cuenta bancaria no encontrada.' });
+      }
+      const prevBank = prevRes.rows[0];
+      const parsedInit = initial_balance !== undefined && initial_balance !== null && initial_balance !== ''
+        ? Math.max(0, parseFloat(initial_balance) || 0)
+        : null;
+
+      const initChanged = parsedInit !== null && Math.abs(parsedInit - Number(prevBank.initial_balance || 0)) >= 0.01;
+      if (initChanged) {
+        const origOpenRes = await pool.query(
+          `SELECT TO_CHAR(entry_date, 'YYYY-MM') AS ym FROM accounting_entries
+           WHERE client_id = $1 AND source_type = 'opening_balance' AND source_id::text = $2 AND status = 'posted'
+           ORDER BY created_at DESC LIMIT 1`,
+          [clientId, id]
+        );
+        const targetOpenPeriod = origOpenRes.rows[0]?.ym || getTenantLocalDateStr('America/Bogota').slice(0, 7);
+        if (await isPeriodLocked(clientId, targetOpenPeriod)) {
+          return res.status(409).json({
+            success: false,
+            error: `El período contable ${targetOpenPeriod} está cerrado y no permite modificar el saldo inicial bancario.`,
+          });
+        }
+      }
 
       const result = await pool.query(`
         UPDATE business_bank_accounts
         SET bank_name = COALESCE($1, bank_name),
             account_type = COALESCE($2, account_type),
             account_number = COALESCE($3, account_number),
-            account_holder = COALESCE($4, account_holder)
-        WHERE id = $5 AND client_id = $6
+            account_holder = COALESCE($4, account_holder),
+            initial_balance = COALESCE($5, initial_balance)
+        WHERE id = $6 AND client_id = $7
         RETURNING *
-      `, [bank_name, account_type, account_number, account_holder, id, clientId]);
+      `, [bank_name, account_type, account_number, account_holder, parsedInit, id, clientId]);
 
       if (result.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Cuenta bancaria no encontrada.' });
       }
-      res.json({ success: true, account: result.rows[0] });
+      let bankRow = result.rows[0];
+      if (!bankRow.puc_code) {
+        const pucCode = await ensureBankSubaccountForBank({
+          clientId,
+          bankAccountId: bankRow.id,
+          bankName: bankRow.bank_name,
+          accountType: bankRow.account_type,
+          accountNumber: bankRow.account_number,
+        });
+        const upd = await pool.query(`UPDATE business_bank_accounts SET puc_code = $1 WHERE id = $2 RETURNING *`, [pucCode, bankRow.id]);
+        bankRow = upd.rows[0];
+      }
+
+      if (initChanged && bankRow.puc_code) {
+        const userName = (req as any).user?.full_name || (req as any).user?.name || (req as any).user?.username || 'admin';
+        await reverseEntryForSource({
+          clientId,
+          sourceType: 'opening_balance',
+          sourceId: id,
+          reason: 'Actualización de saldo inicial en cuenta bancaria',
+          createdBy: userName,
+        });
+        if (parsedInit! > 0) {
+          await recordBankOpeningBalanceEntry({
+            clientId,
+            bankAccountId: bankRow.id,
+            bankPucCode: bankRow.puc_code,
+            bankName: bankRow.bank_name,
+            initialBalance: parsedInit!,
+            createdBy: userName,
+          });
+        }
+      }
+
+      res.json({ success: true, account: bankRow });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -389,6 +480,9 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // Eliminar (Soft delete) Cuenta Bancaria
   app.delete('/api/clients/:clientId/bank-accounts/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden eliminar cuentas bancarias.' });
+      }
       const { clientId, id } = req.params;
       await pool.query(`
         UPDATE business_bank_accounts
@@ -409,17 +503,9 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
     try {
       const { clientId } = req.params;
       const period = (req.query.period as string) || 'month';
-      const refDate = (req.query.date as string) || new Date().toISOString().split('T')[0];
-
-      let dateFrom = new Date(refDate);
-      let dateTo = new Date(refDate);
-      dateTo.setHours(23, 59, 59, 999);
-
-      if (period === 'month') dateFrom = new Date(dateFrom.getFullYear(), dateFrom.getMonth(), 1);
-      else if (period === 'quarter') dateFrom = new Date(dateFrom.getFullYear(), Math.floor(dateFrom.getMonth() / 3) * 3, 1);
-      else if (period === 'year') dateFrom = new Date(dateFrom.getFullYear(), 0, 1);
-
-      const daysInPeriod = Math.max(1, Math.ceil((dateTo.getTime() - dateFrom.getTime()) / (1000 * 3600 * 24)));
+      const refDate = (req.query.date as string) || getTenantLocalDateStr('America/Bogota');
+      const { dateFromStr, dateToStr } = getAccountingDateRange({ period, date: refDate });
+      const daysInPeriod = Math.max(1, Math.ceil((new Date(dateToStr).getTime() - new Date(dateFromStr).getTime()) / (1000 * 3600 * 24)));
 
       const rotationRes = await pool.query(`
         SELECT 
@@ -434,10 +520,12 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
           AND i.created_at >= $2 
           AND i.created_at <= $3 
           AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
+          AND COALESCE(i.document_type, 'FV') = 'FV'
+          AND i.invoice_number NOT LIKE 'DS-%'
         WHERE p.client_id = $1
         GROUP BY p.id, p.name, p.stock
         ORDER BY units_sold DESC
-      `, [clientId, dateFrom.toISOString(), dateTo.toISOString()]);
+      `, [clientId, dateFromStr, dateToStr]);
 
       const products = rotationRes.rows.map(r => {
         const currentStock = parseInt(r.current_stock);
@@ -557,7 +645,7 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
       // 1. Promedio de ticket real y total de facturas
       const invRes = await pool.query(
         `SELECT AVG(total_amount) as avg_ticket, COUNT(*) as total_invoices, SUM(total_amount) as total_revenue
-         FROM invoices WHERE client_id = $1 AND status NOT IN ('cancelled', 'annulled', 'anulada')`,
+         FROM invoices WHERE client_id = $1 AND status NOT IN ('cancelled', 'annulled', 'anulada') AND COALESCE(document_type, 'FV') = 'FV' AND invoice_number NOT LIKE 'DS-%'`,
         [clientId]
       );
       const avgTicket = parseFloat(invRes.rows[0]?.avg_ticket || 0);
@@ -567,7 +655,7 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
       // 2. Día de la semana con menor facturación histórica (0=Domingo, 1=Lunes, 2=Martes, etc.)
       const dayRes = await pool.query(
         `SELECT EXTRACT(DOW FROM created_at) as dow, SUM(total_amount) as total
-         FROM invoices WHERE client_id = $1 AND status NOT IN ('cancelled', 'annulled', 'anulada')
+         FROM invoices WHERE client_id = $1 AND status NOT IN ('cancelled', 'annulled', 'anulada') AND COALESCE(document_type, 'FV') = 'FV' AND invoice_number NOT LIKE 'DS-%'
          GROUP BY dow ORDER BY total ASC LIMIT 1`,
         [clientId]
       );
@@ -601,81 +689,435 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   });
 
   // ==========================================
-  // ENDPOINTS DE FINANZAS Y GASTOS FIJOS (CONTABILIDAD)
+  // ENDPOINTS DE FINANZAS Y GASTOS (CONTABILIDAD)
   // ==========================================
 
-  // Obtener Gastos Operativos (Contabilidad)
+  // Obtener Gastos Operativos con filtros (mes/año, método, tipo, estado, PUC)
   app.get('/api/clients/:clientId/fixed-expenses', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId } = req.params;
       const { dateFromStr, dateToStr } = getAccountingDateRange(req.query);
+      const paymentMethod = typeof req.query.paymentMethod === 'string' ? req.query.paymentMethod.trim().toLowerCase() : '';
+      const expenseType = typeof req.query.expenseType === 'string' ? req.query.expenseType.trim().toLowerCase() : '';
+      const pucCode = typeof req.query.pucCode === 'string' ? req.query.pucCode.trim() : '';
+      const branchId = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
+      const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+      const rawYearParam = String(req.query.year || '').trim().toLowerCase();
+      const pendingPayment = String(req.query.pendingPayment || '').toLowerCase() === 'true';
+      const skipDateRangeForCxp = pendingPayment && (!rawYearParam || rawYearParam === 'all');
+      const includeAnnulled = req.query.include_annulled === 'true' || statusFilter === 'all';
 
-      const query = `
-        SELECT *, 
-               TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM-DD') as effective_date, 
-               TO_CHAR(expense_date, 'YYYY-MM-DD') as expense_date_str 
-        FROM monthly_fixed_expenses 
-        WHERE client_id = $1
-          AND COALESCE(expense_date, created_at::date) >= $2::date
-          AND COALESCE(expense_date, created_at::date) <= $3::date
-        ORDER BY COALESCE(expense_date, created_at::date) DESC, created_at DESC
-      `;
-
-      const result = await pool.query(query, [clientId, dateFromStr, dateToStr]);
-      res.json({ success: true, expenses: result.rows });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Agregar Gasto Operativo (Fijo u Ocasional) con Método de Pago
-  app.post('/api/clients/:clientId/fixed-expenses', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
-    try {
-      const { clientId } = req.params;
-      const { concept, category, expense_type, expense_date, amount, notes, period_month_year, payment_method } = req.body;
-
-      if (!concept || !amount) {
-        return res.status(400).json({ success: false, error: 'Concepto y monto son obligatorios.' });
+      const conditions: string[] = [`m.client_id = $1`];
+      const params: any[] = [clientId];
+      if (!skipDateRangeForCxp) {
+        params.push(dateFromStr, dateToStr);
+        conditions.push(
+          `COALESCE(m.expense_date, m.created_at::date) >= $${params.length - 1}::date`,
+          `COALESCE(m.expense_date, m.created_at::date) <= $${params.length}::date`
+        );
       }
 
-      const effDate = expense_date || new Date().toISOString().split('T')[0];
+      if (pendingPayment) {
+        conditions.push(`COALESCE(m.status, 'active') != 'annulled'`);
+        conditions.push(`LOWER(COALESCE(m.payment_method, '')) IN ('por_pagar', 'credito', 'crédito')`);
+        conditions.push(`COALESCE(m.payment_status, 'por_pagar') != 'pagado'`);
+        conditions.push(`GREATEST(0, GREATEST(0, m.amount - COALESCE(m.withholding_amount, 0)) - COALESCE(m.paid_amount, 0)) > 0.5`);
+      } else if (statusFilter && statusFilter !== 'all') {
+        params.push(statusFilter);
+        conditions.push(`COALESCE(m.status, 'active') = $${params.length}`);
+      } else if (!includeAnnulled) {
+        conditions.push(`COALESCE(m.status, 'active') != 'annulled'`);
+      }
+
+      if (paymentMethod && paymentMethod !== 'all') {
+        params.push(paymentMethod);
+        conditions.push(`LOWER(COALESCE(m.payment_method, 'transferencia')) = $${params.length}`);
+      }
+      if (expenseType && expenseType !== 'all') {
+        params.push(expenseType);
+        conditions.push(`LOWER(COALESCE(m.expense_type, 'ocasional')) = $${params.length}`);
+      }
+      if (pucCode) {
+        params.push(`${pucCode}%`);
+        conditions.push(`m.puc_code LIKE $${params.length}`);
+      }
+      if (branchId && branchId !== 'all') {
+        params.push(branchId);
+        conditions.push(`m.branch_id = $${params.length}`);
+      }
+
+      const query = `
+        SELECT m.*,
+               m.third_party_name as supplier_name,
+               m.third_party_doc_number as supplier_document,
+               m.invoice_reference as invoice_number,
+               m.subtotal_amount as subtotal,
+               m.created_by_user_name as created_by,
+               COALESCE(NULLIF(m.net_paid, 0), GREATEST(0, m.amount - COALESCE(m.withholding_amount, 0))) as net_paid,
+               COALESCE(m.paid_amount, 0) as paid_amount,
+               GREATEST(0, GREATEST(0, m.amount - COALESCE(m.withholding_amount, 0)) - COALESCE(m.paid_amount, 0)) as remaining_payable,
+               b.bank_name,
+               b.account_number as bank_account_number,
+               TO_CHAR(COALESCE(m.expense_date, m.created_at::date), 'YYYY-MM-DD') as effective_date,
+               TO_CHAR(m.expense_date, 'YYYY-MM-DD') as expense_date_str
+        FROM monthly_fixed_expenses m
+        LEFT JOIN business_bank_accounts b ON m.bank_account_id = b.id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY COALESCE(m.expense_date, m.created_at::date) DESC, m.created_at DESC
+      `;
+
+      const result = await pool.query(query, params);
+      const enriched = result.rows.map((row) => {
+        const meta = resolveExpenseCategoryMeta(row.category);
+        return {
+          ...row,
+          category_label: meta.label,
+          puc_code: row.puc_code || meta.puc_code,
+          dian_concept_code: row.dian_concept_code || meta.dian_concept,
+          status: row.status || 'active',
+        };
+      });
+
+      const activeRows = enriched.filter((r) => r.status !== 'annulled');
+      const summary = {
+        totalAmount: activeRows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0),
+        totalFixed: activeRows.filter((r) => (r.expense_type || 'ocasional') === 'fijo').reduce((s, r) => s + (parseFloat(r.amount) || 0), 0),
+        totalOccasional: activeRows.filter((r) => (r.expense_type || 'ocasional') !== 'fijo').reduce((s, r) => s + (parseFloat(r.amount) || 0), 0),
+        totalWithholding: activeRows.reduce((s, r) => s + (parseFloat(r.withholding_amount) || 0), 0),
+        count: activeRows.length,
+      };
+
+      let pendingPurchaseOrders: any[] = [];
+      if (pendingPayment) {
+        const poParams: any[] = [clientId];
+        const poDateFilter = skipDateRangeForCxp
+          ? ''
+          : (() => {
+              poParams.push(dateFromStr, dateToStr);
+              return `AND COALESCE(po.received_at, po.created_at) >= $2::timestamp
+             AND COALESCE(po.received_at, po.created_at) <= $3::timestamp`;
+            })();
+        const poCxPRes = await pool.query(
+          `SELECT po.id, po.order_number, po.supplier_invoice_number, po.total_amount,
+                  COALESCE(po.withholding_amount, 0) AS withholding_amount,
+                  GREATEST(0, po.total_amount - COALESCE(po.withholding_amount, 0)) AS net_payable,
+                  COALESCE(po.paid_amount, 0) AS paid_amount,
+                  GREATEST(0, GREATEST(0, COALESCE(po.total_amount, 0) - COALESCE(po.withholding_amount, 0)) - COALESCE(po.paid_amount, 0)) AS remaining_payable,
+                  TO_CHAR(COALESCE(po.received_at, po.created_at), 'YYYY-MM-DD') AS received_date,
+                  TO_CHAR(po.due_date, 'YYYY-MM-DD') AS due_date,
+                  po.payment_status,
+                  s.name AS supplier_name, s.document_type AS supplier_doc_type, s.document_number AS supplier_document
+           FROM purchase_orders po
+           LEFT JOIN suppliers s ON po.supplier_id = s.id
+           WHERE po.client_id = $1
+             AND po.status IN ('recibido', 'received')
+             AND COALESCE(po.payment_status, 'por_pagar') = 'por_pagar'
+             AND GREATEST(0, GREATEST(0, COALESCE(po.total_amount, 0) - COALESCE(po.withholding_amount, 0)) - COALESCE(po.paid_amount, 0)) > 0.5
+             ${poDateFilter}
+           ORDER BY po.received_at DESC NULLS LAST, po.created_at DESC`,
+          poParams
+        );
+        pendingPurchaseOrders = poCxPRes.rows;
+      }
+
+      res.json({ success: true, expenses: enriched, pendingPurchaseOrders, summary });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Agregar Gasto Operativo (Fijo u Ocasional) con validación fiscal, bloqueo de período y PUC automático
+  app.post('/api/clients/:clientId/fixed-expenses', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const {
+        concept, category, expense_type, expense_date, amount, notes, period_month_year, payment_method,
+        puc_code, dian_concept_code, supplier_id, supplier_name, supplier_document, invoice_number,
+        subtotal, tax_rate, tax_amount, withholding_rate, withholding_amount, net_paid,
+        bank_account_id, branch_id, receipt_url, external_source
+      } = req.body;
+
+      const parsedAmount = parseFloat(amount);
+      if (!concept || !String(concept).trim() || isNaN(parsedAmount) || parsedAmount <= 0) {
+        return res.status(400).json({ success: false, error: 'Concepto y monto positivo mayor a cero son obligatorios.' });
+      }
+      if (!category || !String(category).trim()) {
+        return res.status(400).json({ success: false, error: 'Debes seleccionar explícitamente la categoría contable del gasto.' });
+      }
+
+      const effDate = expense_date && /^\d{4}-\d{2}-\d{2}/.test(String(expense_date))
+        ? String(expense_date).slice(0, 10)
+        : getTenantLocalDateStr('America/Bogota');
       const periodMY = period_month_year || effDate.substring(0, 7);
+
+      if (await isPeriodLocked(clientId, periodMY)) {
+        return res.status(409).json({ success: false, error: `El período contable ${periodMY} se encuentra cerrado y no admite nuevos gastos.` });
+      }
+
+      const meta = resolveExpenseCategoryMeta(category);
+      const resolvedPuc = puc_code || meta.puc_code;
+      const resolvedDian = dian_concept_code || meta.dian_concept;
       const cleanPaymentMethod = (payment_method || 'transferencia').toLowerCase().trim();
+      const resolvedExpType = expense_type === 'fijo' ? 'fijo' : 'ocasional';
 
-      const result = await pool.query(
-        `INSERT INTO monthly_fixed_expenses (client_id, concept, category, expense_type, expense_date, amount, notes, period_month_year, payment_method)
-         VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9)
-         RETURNING *, TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM-DD') as effective_date, TO_CHAR(expense_date, 'YYYY-MM-DD') as expense_date_str`,
-        [clientId, concept, category || 'operativo', expense_type || 'fijo', effDate, parseFloat(amount), notes || null, periodMY, cleanPaymentMethod]
-      );
-
-      res.json({ success: true, expense: result.rows[0] });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Eliminar Gasto Fijo Operativo
-  app.delete('/api/clients/:clientId/fixed-expenses/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
-    try {
-      const { clientId, id } = req.params;
-      await pool.query(`DELETE FROM monthly_fixed_expenses WHERE id = $1 AND client_id = $2`, [id, clientId]);
-      res.json({ success: true, message: 'Gasto fijo eliminado.' });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Editar Gasto Operativo (Fijo u Ocasional) con Método de Pago
-  app.put('/api/clients/:clientId/fixed-expenses/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
-    try {
-      const { clientId, id } = req.params;
-      const { concept, category, expense_type, notes, amount, expense_date, payment_method } = req.body;
+      const parsedTaxAmount = parseFloat(tax_amount || '0') || 0;
+      const parsedTaxRate = parseFloat(tax_rate || '0') || 0;
+      const parsedWithholdingRate = parseFloat(withholding_rate || '0') || 0;
+      const parsedSubtotal = subtotal !== undefined && subtotal !== null && subtotal !== ''
+        ? parseFloat(subtotal)
+        : Math.max(0, parsedAmount - parsedTaxAmount);
+      const parsedWithholdingAmount = withholding_amount !== undefined && withholding_amount !== null && withholding_amount !== ''
+        ? parseFloat(withholding_amount)
+        : (parsedWithholdingRate > 0 ? Math.round(parsedSubtotal * (parsedWithholdingRate / 100)) : 0);
+      const parsedNetPaid = net_paid !== undefined && net_paid !== null && net_paid !== ''
+        ? parseFloat(net_paid)
+        : Math.max(0, parsedAmount - parsedWithholdingAmount);
 
       const reqUser = (req as any).user;
-      const userRole = (reqUser?.role || reqUser?.employeeRole || '').toLowerCase();
-      const isEmployee = (reqUser?.isEmployee || reqUser?.employeeId) && userRole !== 'admin' && userRole !== 'superadmin';
-      const isAdmin = !isEmployee;
+      const createdByName = reqUser?.full_name || reqUser?.name || reqUser?.username || 'Usuario ERP';
+      const createdById = reqUser?.userId || reqUser?.employeeId || reqUser?.id || null;
+      const initialPayStatus =
+        cleanPaymentMethod.includes('por_pagar') || cleanPaymentMethod === 'credito' || cleanPaymentMethod === 'crédito'
+          ? 'por_pagar'
+          : 'pagado';
+
+      const result = await pool.query(
+        `INSERT INTO monthly_fixed_expenses (
+           client_id, concept, category, expense_type, expense_date, amount, notes, period_month_year, payment_method, payment_status,
+           puc_code, dian_concept_code, supplier_id, third_party_name, third_party_doc_number, invoice_reference,
+           subtotal_amount, tax_rate, tax_amount, withholding_rate, withholding_amount, net_paid,
+           bank_account_id, branch_id, receipt_url, status, created_by_user_id, created_by_user_name, external_source
+         ) VALUES (
+           $1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10,
+           $11, $12, $13, $14, $15, $16,
+           $17, $18, $19, $20, $21, $22,
+           $23, $24, $25, 'active', $26, $27, $28
+         )
+         RETURNING *, third_party_name as supplier_name, third_party_doc_number as supplier_document, invoice_reference as invoice_number, subtotal_amount as subtotal, created_by_user_name as created_by, TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM-DD') as effective_date, TO_CHAR(expense_date, 'YYYY-MM-DD') as expense_date_str`,
+        [
+          clientId, String(concept).trim(), String(category).trim(), resolvedExpType, effDate, parsedAmount, notes || null, periodMY, cleanPaymentMethod, initialPayStatus,
+          resolvedPuc, resolvedDian, supplier_id || null, supplier_name || null, supplier_document || null, invoice_number || null,
+          parsedSubtotal, parsedTaxRate, parsedTaxAmount, parsedWithholdingRate, parsedWithholdingAmount, parsedNetPaid,
+          bank_account_id || null, branch_id || null, receipt_url || null, createdById, createdByName, external_source || null
+        ]
+      );
+
+      await logReqAudit(
+        req,
+        clientId,
+        'CREAR_GASTO',
+        'Contabilidad',
+        `Gasto registrado: '${concept}' (${resolvedExpType}, PUC ${resolvedPuc}) por $${parsedAmount.toLocaleString('es-CO')} COP.`,
+        { amount: parsedAmount, puc_code: resolvedPuc, payment_method: cleanPaymentMethod, net_paid: parsedNetPaid },
+        'expense',
+        result.rows[0].id
+      );
+
+      recordExpenseAccountingEntry(result.rows[0].id, clientId, createdByName).catch((accErr: any) => {
+        console.warn('[Accounting Hook Expense]:', accErr?.message || accErr);
+      });
+
+      res.json({ success: true, expense: { ...result.rows[0], category_label: meta.label } });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Clonar gastos fijos del mes anterior al período seleccionado
+  app.post('/api/clients/:clientId/fixed-expenses/clone-previous-fixed', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const nowYm = getTenantLocalYearMonth('America/Bogota');
+      const [nowY, nowM] = nowYm.split('-').map((n) => parseInt(n, 10));
+      const targetYear = parseInt(req.body?.year, 10) || nowY;
+      const targetMonth = parseInt(req.body?.month, 10) || nowM;
+      const targetPeriod = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+
+      if (await isPeriodLocked(clientId, targetPeriod)) {
+        return res.status(409).json({ success: false, error: `El período contable ${targetPeriod} está cerrado.` });
+      }
+
+      const prev = shiftMonths(targetYear, targetMonth, -1);
+      const prevPeriod = `${prev.year}-${String(prev.month).padStart(2, '0')}`;
+      const targetDate = `${targetPeriod}-01`;
+
+      const prevFixedRes = await pool.query(
+        `SELECT * FROM monthly_fixed_expenses
+         WHERE client_id = $1
+           AND expense_type = 'fijo'
+           AND COALESCE(status, 'active') = 'active'
+           AND TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM') = $2`,
+        [clientId, prevPeriod]
+      );
+
+      if (prevFixedRes.rows.length === 0) {
+        return res.json({ success: true, cloned: 0, message: `No se encontraron gastos fijos activos en ${prevPeriod}.` });
+      }
+
+      const existingRes = await pool.query(
+        `SELECT LOWER(concept) as concept_lc FROM monthly_fixed_expenses
+         WHERE client_id = $1 AND TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM') = $2 AND COALESCE(status, 'active') = 'active'`,
+        [clientId, targetPeriod]
+      );
+      const existingConcepts = new Set(existingRes.rows.map((r) => r.concept_lc));
+
+      const reqUser = (req as any).user;
+      const createdByName = reqUser?.full_name || reqUser?.name || reqUser?.username || 'Clonación Mensual';
+      let cloned = 0;
+
+      for (const src of prevFixedRes.rows) {
+        if (existingConcepts.has(String(src.concept || '').toLowerCase())) continue;
+        const srcPm = String(src.payment_method || 'transferencia').toLowerCase().trim();
+        const srcPayStatus =
+          srcPm.includes('por_pagar') || srcPm === 'credito' || srcPm === 'crédito' ? 'por_pagar' : 'pagado';
+        const insRes = await pool.query(
+          `INSERT INTO monthly_fixed_expenses (
+             client_id, concept, category, expense_type, expense_date, amount, notes, period_month_year, payment_method, payment_status,
+             puc_code, dian_concept_code, supplier_id, third_party_name, third_party_doc_number,
+             subtotal_amount, tax_rate, tax_amount, withholding_rate, withholding_amount, net_paid,
+             bank_account_id, branch_id, status, created_by_user_name
+           ) VALUES (
+             $1, $2, $3, 'fijo', $4::date, $5, $6, $7, $8, $9,
+             $10, $11, $12, $13, $14,
+             $15, $16, $17, $18, $19, $20,
+             $21, $22, 'active', $23
+           ) RETURNING id`,
+          [
+            clientId, src.concept, src.category, targetDate, src.amount, src.notes, targetPeriod, srcPm, srcPayStatus,
+            src.puc_code, src.dian_concept_code, src.supplier_id, src.third_party_name, src.third_party_doc_number,
+            src.subtotal_amount || src.amount, src.tax_rate || 0, src.tax_amount || 0, src.withholding_rate || 0, src.withholding_amount || 0, src.net_paid || src.amount,
+            src.bank_account_id, src.branch_id, createdByName
+          ]
+        );
+        if (insRes.rows[0]?.id) {
+          await recordExpenseAccountingEntry(insRes.rows[0].id, clientId, createdByName).catch((accErr: any) => {
+            console.warn('[Accounting Hook Clone Expense]:', accErr?.message || accErr);
+          });
+        }
+        cloned++;
+      }
+
+      await logReqAudit(req, clientId, 'CLONAR_GASTOS_FIJOS', 'Contabilidad', `Clonados ${cloned} gastos fijos de ${prevPeriod} hacia ${targetPeriod}.`, { cloned, prevPeriod, targetPeriod }, 'expense_batch', targetPeriod);
+      res.json({ success: true, cloned, message: `Se clonaron ${cloned} gastos fijos del período ${prevPeriod}.` });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Subir comprobante (imagen/PDF) de gasto a almacenamiento tenant (R2 / local)
+  app.post('/api/clients/:clientId/fixed-expenses/:id/receipt', authenticateToken as any, authorizeClientAccess as any, upload.single('file'), async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const id = String(req.params.id);
+      if (!req.file) {
+        return res.status(400).json({ success: false, error: 'Debe adjuntar una imagen o PDF como comprobante.' });
+      }
+      const receiptUrl = await uploadTenantFile(
+        clientId,
+        'receipts',
+        req.file.originalname || `gasto-${id}.bin`,
+        req.file.buffer,
+        req.file.mimetype || 'application/octet-stream'
+      );
+      const upd = await pool.query(
+        `UPDATE monthly_fixed_expenses SET receipt_url = $1 WHERE id = $2 AND client_id = $3 RETURNING *`,
+        [receiptUrl, id, clientId]
+      );
+      if (upd.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Gasto no encontrado.' });
+      }
+      await logReqAudit(req, clientId, 'ADJUNTAR_SOPORTE_GASTO', 'Contabilidad', `Comprobante adjunto al gasto '${upd.rows[0].concept}'.`, { receiptUrl }, 'expense', id);
+      res.json({ success: true, receipt_url: receiptUrl, expense: upd.rows[0] });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Anulación lógica segura de gasto (NO DELETE físico, solo admin/contabilidad con motivo y auditoría)
+  app.delete('/api/clients/:clientId/fixed-expenses/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const id = String(req.params.id);
+      const reqUser = (req as any).user;
+
+      if (!isFinanceWriteRole(reqUser)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden anular gastos registrados.' });
+      }
+
+      const reason = String(req.body?.reason || req.query?.reason || '').trim();
+      if (reason.length < 5) {
+        return res.status(400).json({ success: false, error: 'Debes indicar un motivo de anulación válido (mínimo 5 caracteres).' });
+      }
+
+      const existingRes = await pool.query(
+        `SELECT *, TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM') as ym FROM monthly_fixed_expenses WHERE id = $1 AND client_id = $2`,
+        [id, clientId]
+      );
+      if (existingRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Registro de gasto no encontrado.' });
+      }
+      const existing = existingRes.rows[0];
+      if (existing.status === 'annulled') {
+        return res.status(400).json({ success: false, error: 'Este gasto ya fue anulado previamente.' });
+      }
+      if (await isPeriodLocked(clientId, existing.ym)) {
+        return res.status(409).json({ success: false, error: `El período ${existing.ym} está cerrado y no permite anular gastos.` });
+      }
+      if (await hasActiveExpensePayablePayments(clientId, id, existing.paid_amount)) {
+        return res.status(409).json({
+          success: false,
+          error: 'Este gasto tiene abonos o pagos CxP aplicados en Tesorería. Revierte primero el pago CxP desde el Libro Diario antes de anularlo.',
+        });
+      }
+
+      const annulledBy = reqUser?.full_name || reqUser?.name || reqUser?.username || 'admin';
+      const upd = await pool.query(
+        `UPDATE monthly_fixed_expenses
+         SET status = 'annulled', annulled_reason = $1, annulled_by = $2, annulled_at = CURRENT_TIMESTAMP
+         WHERE id = $3 AND client_id = $4
+         RETURNING *`,
+        [reason, annulledBy, id, clientId]
+      );
+
+      await reverseEntryForSource({
+        clientId,
+        sourceType: 'expense',
+        sourceId: id,
+        reason,
+        createdBy: annulledBy,
+      });
+
+      await logReqAudit(
+        req,
+        clientId,
+        'ANULAR_GASTO',
+        'Contabilidad',
+        `Gasto '${existing.concept}' ($${parseFloat(existing.amount || '0').toLocaleString('es-CO')} COP) anulado. Motivo: ${reason}`,
+        { reason, amount: existing.amount, period: existing.ym },
+        'expense',
+        id
+      );
+
+      res.json({ success: true, expense: upd.rows[0], message: 'Gasto anulado correctamente y auditado.' });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Editar Gasto Operativo (Fijo u Ocasional) con protección por rol y período cerrado
+  app.put('/api/clients/:clientId/fixed-expenses/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const id = String(req.params.id);
+      const {
+        concept, category, expense_type, notes, amount, expense_date, payment_method,
+        puc_code, dian_concept_code, supplier_id, supplier_name, supplier_document, invoice_number,
+        subtotal, tax_rate, tax_amount, withholding_rate, withholding_amount, net_paid,
+        bank_account_id, branch_id
+      } = req.body;
+
+      const reqUser = (req as any).user;
+      const canEditCritical = isFinanceWriteRole(reqUser);
 
       const existingRes = await pool.query(
         `SELECT *, TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM-DD') as effective_date FROM monthly_fixed_expenses WHERE id = $1 AND client_id = $2`,
@@ -685,38 +1127,118 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
         return res.status(404).json({ success: false, error: 'Registro de gasto no encontrado.' });
       }
       const existing = existingRes.rows[0];
+      if (existing.status === 'annulled') {
+        return res.status(400).json({ success: false, error: 'No se puede editar un gasto anulado.' });
+      }
 
-      // Todos los usuarios con acceso pueden editar: concepto, categoría, tipo, notas y método de pago
+      const existingPeriod = existing.effective_date ? String(existing.effective_date).substring(0, 7) : existing.period_month_year;
+      if (await isPeriodLocked(clientId, existingPeriod)) {
+        return res.status(409).json({ success: false, error: `El período contable ${existingPeriod} se encuentra cerrado.` });
+      }
+
+      const criticalAttempt = (
+        (amount !== undefined && parseFloat(amount) !== parseFloat(existing.amount)) ||
+        (expense_date !== undefined && String(expense_date).slice(0, 10) !== existing.effective_date) ||
+        (puc_code !== undefined && puc_code !== existing.puc_code) ||
+        (withholding_amount !== undefined && parseFloat(withholding_amount) !== parseFloat(existing.withholding_amount || '0')) ||
+        (bank_account_id !== undefined && (bank_account_id || null) !== (existing.bank_account_id || null)) ||
+        (payment_method !== undefined && String(payment_method).toLowerCase().trim() !== String(existing.payment_method || '').toLowerCase().trim())
+      );
+      if (criticalAttempt && !canEditCritical) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden modificar monto, fecha, método de pago, PUC o retenciones del gasto.' });
+      }
+      if (criticalAttempt && (await hasActiveExpensePayablePayments(clientId, id, existing.paid_amount))) {
+        return res.status(409).json({
+          success: false,
+          error: 'Este gasto ya tiene abonos CxP registrados. Revierte primero el/los pagos CxP desde el Libro Diario para poder editar valores críticos.',
+        });
+      }
+
       const updatedConcept = concept !== undefined ? concept : existing.concept;
       const updatedCategory = category !== undefined ? category : existing.category;
       const updatedExpenseType = expense_type !== undefined ? expense_type : existing.expense_type;
       const updatedNotes = notes !== undefined ? notes : existing.notes;
       const updatedPaymentMethod = payment_method !== undefined ? String(payment_method).toLowerCase().trim() : (existing.payment_method || 'transferencia');
+      const isMethodChanged =
+        payment_method !== undefined &&
+        updatedPaymentMethod !== String(existing.payment_method || '').toLowerCase().trim();
+      const isNextCreditMethod =
+        updatedPaymentMethod.includes('por_pagar') || updatedPaymentMethod === 'credito' || updatedPaymentMethod === 'crédito';
+      const alreadyPaidViaCxp =
+        String(existing.payment_status || '') === 'pagado' && existing.paid_at != null;
+      const updatedPaymentStatus = alreadyPaidViaCxp
+        ? 'pagado'
+        : isMethodChanged || !existing.payment_status
+          ? isNextCreditMethod
+            ? 'por_pagar'
+            : 'pagado'
+          : existing.payment_status;
 
-      // Solo administradores pueden modificar monto y fecha
-      let updatedAmount = existing.amount;
+      let updatedAmount = parseFloat(existing.amount);
       let updatedExpenseDate = existing.effective_date;
-
-      if (isAdmin) {
+      if (canEditCritical) {
         if (amount !== undefined && amount !== null && amount !== '') {
-          updatedAmount = parseFloat(amount);
+          const parsedAmt = parseFloat(amount);
+          if (isNaN(parsedAmt) || parsedAmt <= 0) {
+            return res.status(400).json({ success: false, error: 'El monto debe ser positivo mayor a cero.' });
+          }
+          updatedAmount = parsedAmt;
         }
         if (expense_date) {
-          updatedExpenseDate = expense_date;
+          updatedExpenseDate = String(expense_date).slice(0, 10);
+          const newPeriod = updatedExpenseDate.substring(0, 7);
+          if (await isPeriodLocked(clientId, newPeriod)) {
+            return res.status(409).json({ success: false, error: `El período destino ${newPeriod} está cerrado.` });
+          }
         }
       }
 
       const periodMY = updatedExpenseDate ? String(updatedExpenseDate).substring(0, 7) : existing.period_month_year;
+      const meta = resolveExpenseCategoryMeta(updatedCategory);
+      const updatedPuc = canEditCritical ? (puc_code || existing.puc_code || meta.puc_code) : (existing.puc_code || meta.puc_code);
+      const updatedDian = canEditCritical ? (dian_concept_code || existing.dian_concept_code || meta.dian_concept) : (existing.dian_concept_code || meta.dian_concept);
+      const updatedTaxAmt = canEditCritical && tax_amount !== undefined ? (parseFloat(tax_amount) || 0) : (parseFloat(existing.tax_amount) || 0);
+      const updatedTaxRate = canEditCritical && tax_rate !== undefined ? (parseFloat(tax_rate) || 0) : (parseFloat(existing.tax_rate) || 0);
+      const updatedSubtotal = canEditCritical && subtotal !== undefined ? (parseFloat(subtotal) || 0) : Math.max(0, updatedAmount - updatedTaxAmt);
+      const updatedWithholdingRate = canEditCritical && withholding_rate !== undefined ? (parseFloat(withholding_rate) || 0) : (parseFloat(existing.withholding_rate) || 0);
+      const updatedWithholdingAmt = canEditCritical && withholding_amount !== undefined
+        ? (parseFloat(withholding_amount) || 0)
+        : (parseFloat(existing.withholding_amount) || 0);
+      const updatedNetPaid = canEditCritical && net_paid !== undefined
+        ? (parseFloat(net_paid) || 0)
+        : Math.max(0, updatedAmount - updatedWithholdingAmt);
 
       const result = await pool.query(
         `UPDATE monthly_fixed_expenses
-         SET concept = $1, category = $2, expense_type = $3, notes = $4, amount = $5, expense_date = $6::date, period_month_year = $7, payment_method = $8
-         WHERE id = $9 AND client_id = $10
-         RETURNING *, TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM-DD') as effective_date, TO_CHAR(expense_date, 'YYYY-MM-DD') as expense_date_str`,
-        [updatedConcept, updatedCategory, updatedExpenseType, updatedNotes, updatedAmount, updatedExpenseDate, periodMY, updatedPaymentMethod, id, clientId]
+         SET concept = $1, category = $2, expense_type = $3, notes = $4, amount = $5, expense_date = $6::date, period_month_year = $7, payment_method = $8,
+             puc_code = $9, dian_concept_code = $10, supplier_id = $11, third_party_name = $12, third_party_doc_number = $13, invoice_reference = $14,
+             subtotal_amount = $15, tax_rate = $16, tax_amount = $17, withholding_rate = $18, withholding_amount = $19, net_paid = $20,
+             bank_account_id = $21, branch_id = $22, payment_status = $25
+         WHERE id = $23 AND client_id = $24
+         RETURNING *, third_party_name as supplier_name, third_party_doc_number as supplier_document, invoice_reference as invoice_number, subtotal_amount as subtotal, created_by_user_name as created_by, TO_CHAR(COALESCE(expense_date, created_at::date), 'YYYY-MM-DD') as effective_date, TO_CHAR(expense_date, 'YYYY-MM-DD') as expense_date_str`,
+        [
+          updatedConcept, updatedCategory, updatedExpenseType, updatedNotes, updatedAmount, updatedExpenseDate, periodMY, updatedPaymentMethod,
+          updatedPuc, updatedDian,
+          supplier_id !== undefined ? (supplier_id || null) : existing.supplier_id,
+          supplier_name !== undefined ? (supplier_name || null) : existing.third_party_name,
+          supplier_document !== undefined ? (supplier_document || null) : existing.third_party_doc_number,
+          invoice_number !== undefined ? (invoice_number || null) : existing.invoice_reference,
+          updatedSubtotal, updatedTaxRate, updatedTaxAmt, updatedWithholdingRate, updatedWithholdingAmt, updatedNetPaid,
+          bank_account_id !== undefined ? (bank_account_id || null) : existing.bank_account_id,
+          branch_id !== undefined ? (branch_id || null) : existing.branch_id,
+          id, clientId, updatedPaymentStatus
+        ]
       );
 
-      res.json({ success: true, expense: result.rows[0], message: 'Gasto actualizado exitosamente.' });
+      await logReqAudit(req, clientId, 'EDITAR_GASTO', 'Contabilidad', `Gasto '${updatedConcept}' actualizado ($${updatedAmount.toLocaleString('es-CO')} COP).`, undefined, 'expense', id);
+
+      if (criticalAttempt) {
+        reverseEntryForSource({ clientId, sourceType: 'expense', sourceId: id, reason: 'Edición contable del gasto' })
+          .then(() => recordExpenseAccountingEntry(id, clientId))
+          .catch((accErr: any) => console.warn('[Accounting Hook Edit Expense]:', accErr?.message || accErr));
+      }
+
+      res.json({ success: true, expense: { ...result.rows[0], category_label: meta.label }, message: 'Gasto actualizado exitosamente.' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -727,101 +1249,59 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // ==========================================
 
   // Modelo financiero consolidado
+  // Obtener Modelo Financiero & Planeación (Fase 4: Margen Real, Equilibrio, Liquidez 30/60/90 y Payback sin doble conteo)
   app.get('/api/clients/:clientId/planning/financial-model', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId } = req.params;
+      const clientId = String(req.params.clientId);
+      const data = await computeDeterministicFinancialModel(clientId);
+      res.json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
-      // 1. Calcular Nómina Total (Salario base + 49.5% Prestaciones de Ley y Carga Empleador)
-      const empRes = await pool.query(
-        `SELECT COALESCE(SUM(COALESCE(basic_salary, 0) + COALESCE(allowances, 0) + COALESCE(transport_allowance, 0)), 0) as total_base
-         FROM employees
-         WHERE client_id = $1 AND is_active = true`,
-        [clientId]
-      );
-      const totalBasePayroll = parseFloat(empRes.rows[0]?.total_base || '0');
-      // Prestaciones sociales + Seguridad Social empleador = ~49.5% adicional sobre el salario base
-      const totalPayrollCost = totalBasePayroll * 1.495;
+  // Simulador determinístico "¿Qué pasa si...?" (<50ms, sin consumo IA)
+  app.post('/api/clients/:clientId/planning/simulate', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('planning_elite_ai_cfo', 'Planeación Élite & Simulador CFO (Plan Escala)'), async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const simulation = await simulateFinancialScenario(clientId, req.body || {});
+      res.json({ success: true, ...simulation });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
 
-      // 2. Sumar Gastos Fijos de Contabilidad
-      const fixedRes = await pool.query(
-        `SELECT COALESCE(SUM(amount), 0) as total_fixed
-         FROM monthly_fixed_expenses
-         WHERE client_id = $1`,
-        [clientId]
-      );
-      const totalFixedExpenses = parseFloat(fixedRes.rows[0]?.total_fixed || '0');
+  // Obtener último plan estratégico IA CFO guardado
+  app.get('/api/clients/:clientId/planning/ai-strategy/latest', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('planning_elite_ai_cfo', 'Planeación Élite & IA CFO (Plan Escala)'), async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const latest = await getLatestAiCfoStrategy(clientId);
+      res.json({ success: true, plan: latest });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
-      // 3. Obtener Inversiones Iniciales (CAPEX)
-      const invRes = await pool.query(
-        `SELECT * FROM enterprise_initial_investment WHERE client_id = $1 ORDER BY created_at ASC`,
-        [clientId]
-      );
-      const investments = invRes.rows;
-      const totalInitialInvestment = investments.reduce((acc: number, item: any) => acc + parseFloat(item.amount || '0'), 0);
-
-      // 4. Obtener Préstamos Bancarios & Deuda
-      const loanRes = await pool.query(
-        `SELECT * FROM enterprise_loans WHERE client_id = $1 AND is_active = true ORDER BY created_at ASC`,
-        [clientId]
-      );
-      const loans = loanRes.rows;
-      const totalMonthlyDebtService = loans.reduce((acc: number, item: any) => acc + parseFloat(item.monthly_installment_amount || '0'), 0);
-
-      // 5. Calcular Margen de Ganancia Promedio del Inventario
-      const prodRes = await pool.query(
-        `SELECT price, cost_price FROM products WHERE client_id = $1 AND price > 0`,
-        [clientId]
-      );
-      let avgMarginRatio = 0.40; // Default 40%
-      if (prodRes.rows.length > 0) {
-        let totalMarginSum = 0;
-        let validProductsCount = 0;
-        for (const p of prodRes.rows) {
-          const price = parseFloat(p.price || '0');
-          const cost = parseFloat(p.cost_price || '0');
-          if (price > 0 && cost >= 0) {
-            const margin = (price - cost) / price;
-            totalMarginSum += margin;
-            validProductsCount++;
-          }
-        }
-        if (validProductsCount > 0) {
-          avgMarginRatio = Math.max(0.10, Math.min(0.90, totalMarginSum / validProductsCount));
-        }
+  // Generar Plan Objetivo IA CFO (@google/genai GEMINI_TOOLS_MODELS + registro tokens en interactions & financial_ai_plans)
+  app.post('/api/clients/:clientId/planning/ai-strategy', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('planning_elite_ai_cfo', 'Planeación Élite & IA CFO (Plan Escala)'), async (req: Request, res: Response) => {
+    try {
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden generar estrategias IA CFO.' });
       }
-
-      // 6. Indicadores Clave de Equilibrio
-      const totalOperationalFixedCosts = totalPayrollCost + totalFixedExpenses;
-      const breakEvenAccounting = avgMarginRatio > 0 ? (totalOperationalFixedCosts / avgMarginRatio) : 0;
-      const breakEvenFinancialReal = avgMarginRatio > 0 ? ((totalOperationalFixedCosts + totalMonthlyDebtService) / avgMarginRatio) : 0;
-
-      res.json({
-        success: true,
-        data: {
-          payroll: {
-            basePayroll: totalBasePayroll,
-            socialBenefitsRate: 0.495,
-            totalPayrollCost: totalPayrollCost
-          },
-          fixedExpenses: {
-            totalFixedExpenses: totalFixedExpenses
-          },
-          investments: {
-            list: investments,
-            totalInitialInvestment: totalInitialInvestment
-          },
-          loans: {
-            list: loans,
-            totalMonthlyDebtService: totalMonthlyDebtService
-          },
-          metrics: {
-            avgMarginRatio: avgMarginRatio,
-            totalOperationalFixedCosts: totalOperationalFixedCosts,
-            breakEvenAccounting: breakEvenAccounting,
-            breakEvenFinancialReal: breakEvenFinancialReal
-          }
-        }
-      });
+      const clientId = String(req.params.clientId);
+      const userName = String((req as any).user?.username || (req as any).user?.full_name || 'Admin');
+      const result = await generateAiCfoStrategy(clientId, req.body || {}, userName);
+      await logReqAudit(
+        req as any,
+        clientId,
+        'IA_CFO_STRATEGY',
+        'Contabilidad',
+        `Plan estratégico IA CFO generado (${result.modelUsed})`,
+        { model: result.modelUsed, tokens: result.tokens, planId: result.planRecord?.id },
+        'financial_ai_plan',
+        result.planRecord?.id
+      );
+      res.json({ success: true, ...result });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -830,19 +1310,24 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // Agregar Inversión Inicial (CAPEX)
   app.post('/api/clients/:clientId/planning/initial-investment', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden registrar inversión CAPEX.' });
+      }
       const { clientId } = req.params;
-      const { category, concept, amount, notes } = req.body;
+      const { category, concept, amount, notes, puc_code, bank_account_id } = req.body;
 
       if (!category || !concept || !amount) {
         return res.status(400).json({ success: false, error: 'Categoría, concepto y monto son obligatorios.' });
       }
 
       const result = await pool.query(
-        `INSERT INTO enterprise_initial_investment (client_id, category, concept, amount, notes)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO enterprise_initial_investment (client_id, category, concept, amount, notes, puc_code, bank_account_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING *`,
-        [clientId, category, concept, parseFloat(amount), notes || null]
+        [clientId, category, concept, parseFloat(amount), notes || null, puc_code || '152405', bank_account_id || null]
       );
+
+      recordAssetPurchaseEntry(result.rows[0].id, String(clientId), (req as any).user?.name || null).catch((e: any) => console.warn('[Accounting Hook CAPEX]:', e?.message));
 
       res.json({ success: true, investment: result.rows[0] });
     } catch (err: any) {
@@ -853,8 +1338,19 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // Eliminar Inversión Inicial
   app.delete('/api/clients/:clientId/planning/initial-investment/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId, id } = req.params;
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden eliminar ítems CAPEX.' });
+      }
+      const clientId = String(req.params.clientId);
+      const id = String(req.params.id);
       await pool.query(`DELETE FROM enterprise_initial_investment WHERE id = $1 AND client_id = $2`, [id, clientId]);
+      await reverseEntryForSource({
+        clientId,
+        sourceType: 'asset_purchase',
+        sourceId: id,
+        reason: 'Eliminación de inversión inicial CAPEX',
+        createdBy: (req as any).user?.name || (req as any).user?.username || 'Planeación ERP',
+      }).catch((e: any) => console.warn('[Accounting Hook Delete CAPEX]:', e?.message));
       res.json({ success: true, message: 'Ítem de inversión inicial eliminado.' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -864,8 +1360,11 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // Agregar Préstamo Bancario / Deuda
   app.post('/api/clients/:clientId/planning/loans', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden registrar préstamos financieros.' });
+      }
       const { clientId } = req.params;
-      const { bank_name, loan_amount, monthly_interest_rate, term_months, notes } = req.body;
+      const { bank_name, loan_amount, monthly_interest_rate, term_months, notes, puc_code, bank_account_id, creditor_nit, disbursement_date } = req.body;
 
       if (!bank_name || !loan_amount || !term_months) {
         return res.status(400).json({ success: false, error: 'Entidad, monto del préstamo y plazo en meses son obligatorios.' });
@@ -883,11 +1382,13 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
       }
 
       const result = await pool.query(
-        `INSERT INTO enterprise_loans (client_id, bank_name, loan_amount, monthly_interest_rate, term_months, monthly_installment_amount, notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO enterprise_loans (client_id, bank_name, loan_amount, monthly_interest_rate, term_months, monthly_installment_amount, notes, puc_code, bank_account_id, creditor_nit, disbursement_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *`,
-        [clientId, bank_name, P, parseFloat(monthly_interest_rate || '1.5'), n, monthlyInstallment, notes || null]
+        [clientId, bank_name, P, parseFloat(monthly_interest_rate || '1.5'), n, monthlyInstallment, notes || null, puc_code || '210510', bank_account_id || null, creditor_nit || null, disbursement_date || null]
       );
+
+      recordLoanDisbursementEntry(result.rows[0].id, String(clientId), (req as any).user?.name || null).catch((e: any) => console.warn('[Accounting Hook Loan]:', e?.message));
 
       res.json({ success: true, loan: result.rows[0] });
     } catch (err: any) {
@@ -898,8 +1399,19 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
   // Eliminar Préstamo Bancario
   app.delete('/api/clients/:clientId/planning/loans/:id', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
-      const { clientId, id } = req.params;
+      if (!isFinanceWriteRole((req as any).user)) {
+        return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden eliminar préstamos bancarios.' });
+      }
+      const clientId = String(req.params.clientId);
+      const id = String(req.params.id);
       await pool.query(`DELETE FROM enterprise_loans WHERE id = $1 AND client_id = $2`, [id, clientId]);
+      await reverseEntryForSource({
+        clientId,
+        sourceType: 'loan_disbursement',
+        sourceId: id,
+        reason: 'Eliminación de préstamo financiero',
+        createdBy: (req as any).user?.name || (req as any).user?.username || 'Planeación ERP',
+      }).catch((e: any) => console.warn('[Accounting Hook Delete Loan]:', e?.message));
       res.json({ success: true, message: 'Préstamo bancario eliminado.' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });

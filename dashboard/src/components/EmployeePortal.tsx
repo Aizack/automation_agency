@@ -2780,6 +2780,7 @@ export const EmployeePortal: React.FC = () => {
                                         <label className="text-[10px] text-on-surface-variant font-medium">Monto a solicitar ($ COP) *</label>
                                         <input 
                                             type="number" 
+                                            step="any"
                                             required
                                             value={advAmount}
                                             onChange={(e) => setAdvAmount(e.target.value)}
@@ -3242,6 +3243,7 @@ export const EmployeePortal: React.FC = () => {
                                         <label className="block text-[11px] font-bold text-on-surface-variant uppercase">Efectivo Entregado por Cliente ($ COP)</label>
                                         <input
                                             type="number"
+                                            step="any"
                                             required
                                             value={receivedCashAmount}
                                             onChange={(e) => setReceivedCashAmount(e.target.value)}

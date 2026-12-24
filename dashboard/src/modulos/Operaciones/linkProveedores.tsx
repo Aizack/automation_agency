@@ -1,6 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
+import { calculateColombiaDv } from '../../data/pucExpenseCategories';
 
 interface Category {
     id: string;
@@ -16,6 +17,12 @@ interface Supplier {
     address: string | null;
     contact_name: string | null;
     is_laboratory: boolean;
+    document_type?: string;
+    document_number?: string | null;
+    dv?: string | null;
+    tax_regime?: string;
+    municipality_code?: string;
+    default_puc_code?: string;
     categories: Array<{ id: string; name: string }>;
     created_at: string;
 }
@@ -42,6 +49,12 @@ export const LinkProveedores: React.FC<SuppliersProps> = ({ clientId }) => {
     const [supplierAddress, setSupplierAddress] = useState('');
     const [supplierContact, setSupplierContact] = useState('');
     const [supplierIsLab, setSupplierIsLab] = useState(false);
+    const [supplierDocType, setSupplierDocType] = useState('NIT');
+    const [supplierDocNumber, setSupplierDocNumber] = useState('');
+    const [supplierDv, setSupplierDv] = useState('');
+    const [supplierTaxRegime, setSupplierTaxRegime] = useState('Responsable de IVA');
+    const [supplierMunicipality, setSupplierMunicipality] = useState('11001');
+    const [supplierDefaultPuc, setSupplierDefaultPuc] = useState('220505');
     const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
     
     // Laboratory jobs view states
@@ -108,6 +121,12 @@ export const LinkProveedores: React.FC<SuppliersProps> = ({ clientId }) => {
             setSupplierAddress(sup.address || '');
             setSupplierContact(sup.contact_name || '');
             setSupplierIsLab(!!sup.is_laboratory);
+            setSupplierDocType(sup.document_type || 'NIT');
+            setSupplierDocNumber(sup.document_number || '');
+            setSupplierDv(sup.dv || '');
+            setSupplierTaxRegime(sup.tax_regime || 'Responsable de IVA');
+            setSupplierMunicipality(sup.municipality_code || '11001');
+            setSupplierDefaultPuc(sup.default_puc_code || '220505');
             setSelectedCategories(sup.categories.map(c => c.id));
         } else {
             setEditingSupplier(null);
@@ -117,6 +136,12 @@ export const LinkProveedores: React.FC<SuppliersProps> = ({ clientId }) => {
             setSupplierAddress('');
             setSupplierContact('');
             setSupplierIsLab(false);
+            setSupplierDocType('NIT');
+            setSupplierDocNumber('');
+            setSupplierDv('');
+            setSupplierTaxRegime('Responsable de IVA');
+            setSupplierMunicipality('11001');
+            setSupplierDefaultPuc('220505');
             setSelectedCategories([]);
         }
         setIsSupplierModalOpen(true);
@@ -133,6 +158,12 @@ export const LinkProveedores: React.FC<SuppliersProps> = ({ clientId }) => {
             address: supplierAddress.trim() || null,
             contact_name: supplierContact.trim() || null,
             is_laboratory: supplierIsLab,
+            document_type: supplierDocType,
+            document_number: supplierDocNumber.trim() || null,
+            dv: supplierDocType === 'NIT' ? (supplierDv.trim() || calculateColombiaDv(supplierDocNumber)) : null,
+            tax_regime: supplierTaxRegime,
+            municipality_code: supplierMunicipality.trim() || '11001',
+            default_puc_code: supplierDefaultPuc.trim() || '220505',
             category_ids: selectedCategories
         };
 
@@ -432,6 +463,81 @@ export const LinkProveedores: React.FC<SuppliersProps> = ({ clientId }) => {
                                     placeholder="Ej: Calle 80 # 24-10 Oficina 301, Bogotá"
                                     className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm focus:border-primary text-on-surface outline-none transition"
                                 />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <label className="text-xs text-on-surface-variant font-medium">Tipo Documento Fiscal (DIAN)</label>
+                                <select
+                                    value={supplierDocType}
+                                    onChange={(e) => setSupplierDocType(e.target.value)}
+                                    className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm focus:border-primary text-on-surface outline-none"
+                                >
+                                    <option value="NIT">NIT (Empresa / Persona Jurídica)</option>
+                                    <option value="CC">Cédula de Ciudadanía (Natural)</option>
+                                    <option value="CE">Cédula de Extranjería</option>
+                                </select>
+                            </div>
+                            <div className="flex gap-2">
+                                <div className="flex flex-col gap-1 flex-grow">
+                                    <label className="text-xs text-on-surface-variant font-medium">Número NIT / Cédula</label>
+                                    <input
+                                        type="text"
+                                        value={supplierDocNumber}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            setSupplierDocNumber(val);
+                                            if (supplierDocType === 'NIT') setSupplierDv(calculateColombiaDv(val));
+                                        }}
+                                        placeholder="900123456"
+                                        className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm font-mono focus:border-primary text-on-surface outline-none"
+                                    />
+                                </div>
+                                {supplierDocType === 'NIT' && (
+                                    <div className="flex flex-col gap-1 w-16">
+                                        <label className="text-xs text-on-surface-variant font-medium">DV</label>
+                                        <input
+                                            type="text"
+                                            maxLength={1}
+                                            value={supplierDv}
+                                            onChange={(e) => setSupplierDv(e.target.value)}
+                                            className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm font-mono text-center focus:border-primary text-on-surface outline-none"
+                                        />
+                                    </div>
+                                )}
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <label className="text-xs text-on-surface-variant font-medium">Régimen Tributario Tercero</label>
+                                <select
+                                    value={supplierTaxRegime}
+                                    onChange={(e) => setSupplierTaxRegime(e.target.value)}
+                                    className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm focus:border-primary text-on-surface outline-none"
+                                >
+                                    <option value="Responsable de IVA">Responsable de IVA</option>
+                                    <option value="No Responsable de IVA">No Responsable de IVA (Doc. Soporte)</option>
+                                    <option value="Regimen Simple">Régimen Simple de Tributación</option>
+                                    <option value="Gran Contribuyente">Gran Contribuyente</option>
+                                </select>
+                            </div>
+                            <div className="flex gap-2">
+                                <div className="flex flex-col gap-1 flex-grow">
+                                    <label className="text-xs text-on-surface-variant font-medium">Cód. DANE</label>
+                                    <input
+                                        type="text"
+                                        value={supplierMunicipality}
+                                        onChange={(e) => setSupplierMunicipality(e.target.value)}
+                                        placeholder="11001"
+                                        className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm font-mono focus:border-primary text-on-surface outline-none"
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1 flex-grow">
+                                    <label className="text-xs text-on-surface-variant font-medium">PUC Pasivo</label>
+                                    <input
+                                        type="text"
+                                        value={supplierDefaultPuc}
+                                        onChange={(e) => setSupplierDefaultPuc(e.target.value)}
+                                        placeholder="220505"
+                                        className="bg-surface-container border border-outline/20 rounded-xl p-2.5 text-sm font-mono focus:border-primary text-on-surface outline-none"
+                                    />
+                                </div>
                             </div>
                         </div>
 

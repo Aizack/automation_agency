@@ -81,6 +81,7 @@ import { verifyPassword, hashPassword, isHashedPassword } from '../utils/passwor
 import { runAutoFixAgent } from '../agents/autoFixAgent';
 import { getPublicCatalog, createCatalogOrder } from '../services/catalogService';
 import { SupportAiService } from '../services/supportAiService';
+import { getAiQuotaStatus, recordAiQuotaConsumption } from '../services/aiQuotaService';
 import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
@@ -141,12 +142,37 @@ export function registerSupportAiRoutes(app: Express) {
     }
   });
 
-  // 3. Enviar mensaje al Agente de Soporte IA (diagnóstico y creación de propuestas estructuradas)
+  // 2.5 Consultar cuota mensual de IA disponible para el asistente
+  app.get('/api/clients/:clientId/support-ai/quota', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const quota = await getAiQuotaStatus(clientId);
+      res.json({ success: true, quota });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 3. Enviar mensaje al Agente de Soporte IA (diagnóstico y creación de propuestas estructuradas, con cuota)
   app.post('/api/clients/:clientId/support-ai/chat', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const clientId = String(req.params.clientId);
       const { message, contextInvoiceNumber } = req.body || {};
       const actor = resolveSupportActor(req);
+
+      const quota = await getAiQuotaStatus(clientId);
+      if (!quota.allowed) {
+        const quotaMsg =
+          quota.reason === 'subscription_suspended'
+            ? 'Tu suscripción está suspendida en modo solo lectura. Usa las opciones del menú rápido o reactiva tu cuenta.'
+            : `Has alcanzado el tope de interacciones IA de tu plan (${quota.usedTurns}/${quota.limitTurns}). Sigue usando el menú determinista ($0) o los Tickets Técnicos sin costo de tokens.`;
+        return res.status(429).json({
+          success: false,
+          quotaExhausted: true,
+          quota,
+          error: quotaMsg,
+        });
+      }
 
       const cliRes = await pool.query(`SELECT name, branch_name FROM clients WHERE id = $1 LIMIT 1`, [clientId]);
       const clientName = cliRes.rows[0]?.branch_name || cliRes.rows[0]?.name || 'Frant ERP';
@@ -163,7 +189,12 @@ export function registerSupportAiRoutes(app: Express) {
         contextInvoiceNumber ? String(contextInvoiceNumber) : undefined
       );
 
-      res.json({ success: true, ...result });
+      if (!result.blocked && String(message || '').trim().length > 0) {
+        await recordAiQuotaConsumption(clientId, { countTurn: true });
+      }
+      const updatedQuota = await getAiQuotaStatus(clientId).catch(() => quota);
+
+      res.json({ success: true, ...result, quota: updatedQuota });
     } catch (err: any) {
       console.error('[SupportAI Chat] Error:', err);
       res.status(500).json({ success: false, error: err.message || 'Error procesando consulta de Soporte IA' });

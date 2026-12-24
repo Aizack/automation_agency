@@ -6,7 +6,17 @@ import type { Employee, Department, Shift, EmployeesModuleProps } from './types/
 import { CustomDatePicker, MODULES } from './components/CustomDatePicker';
 import { MultiBranchAttendanceWidget } from '../Cockpit/widgets/MultiBranchAttendanceWidget';
 import { EmployeeScheduleModal } from './modals/EmployeeScheduleModal';
-export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawClientId, category, viewMode }) => {
+import { ElectronicPayrollRunPanel } from './components/ElectronicPayrollRunPanel';
+import { PaywallUpgradeBanner } from '../../components/PaywallUpgradeBanner';
+
+export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({
+    clientId: rawClientId,
+    category,
+    viewMode,
+    canPayroll = true,
+    canAiCv = true,
+    currentPlanLabel,
+}) => {
     const clientId = (rawClientId && rawClientId !== 'undefined')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
@@ -176,6 +186,19 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
     const [contrPaymentMethod, setContrPaymentMethod] = useState<'cash' | 'transfer'>('cash');
     const [contrBankName, setContrBankName] = useState('');
     const [contrBankAccount, setContrBankAccount] = useState('');
+    const [contrDocType, setContrDocType] = useState('CC');
+    const [contrDocNumber, setContrDocNumber] = useState('');
+    const [contrEmail, setContrEmail] = useState('');
+    const [contrAddress, setContrAddress] = useState('');
+    const [contrMunicipality, setContrMunicipality] = useState('11001');
+    const [contrWorkerType, setContrWorkerType] = useState('01');
+    const [contrWorkerSubtype, setContrWorkerSubtype] = useState('00');
+    const [contrIntegralSalary, setContrIntegralSalary] = useState(false);
+    const [contrHighRiskPension, setContrHighRiskPension] = useState(false);
+    const [contrArlRiskLevel, setContrArlRiskLevel] = useState<number>(1);
+    const [contrEpsName, setContrEpsName] = useState('');
+    const [contrAfpName, setContrAfpName] = useState('');
+    const [contrBankAccountType, setContrBankAccountType] = useState('ahorros');
     const [savingContract, setSavingContract] = useState(false);
 
     // Modals
@@ -246,7 +269,7 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
     const [actionLoading, setActionLoading] = useState(false);
 
     // Turnos Panel states
-    const [activeView, setActiveView] = useState<'list' | 'shifts' | 'advances' | 'requests'>(viewMode === 'turnos' ? 'shifts' : 'list');
+    const [activeView, setActiveView] = useState<'list' | 'shifts' | 'advances' | 'requests' | 'nomina_dian'>(viewMode === 'turnos' ? 'shifts' : 'list');
     const [selectedEmpForShifts, setSelectedEmpForShifts] = useState<Employee | null>(null);
     const [shiftsTab, setShiftsTab] = useState<'hoy' | 'historial'>('hoy');
     const [shiftsSubTab, setShiftsSubTab] = useState<'semana' | 'mes' | 'todos'>('semana');
@@ -466,13 +489,26 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                     cutoff_days: contrPayPeriod === 'mensual' ? (contrCutoff1 || '30') : `${contrCutoff1 || '15'},${contrCutoff2 || '30'}`,
                     pay_days: contrPayPeriod === 'mensual' ? (contrPay1 || '30') : `${contrPay1 || '15'},${contrPay2 || '30'}`,
                     vacation_days_accumulated: contrVacations ? parseFloat(contrVacations) : 0,
-                    hourly_rate: contrBasicSalary ? (parseFloat(contrBasicSalary) / 240) : 0,
+                    hourly_rate: contrBasicSalary ? (parseFloat(contrBasicSalary) / 210) : 0,
                     employment_status: contrEmpStatus,
                     contract_type: contrContractType,
                     activity_status: contrActStatus,
                     payment_method: contrPaymentMethod,
                     bank_name: contrBankName || null,
-                    bank_account_number: contrBankAccount || null
+                    bank_account_type: contrBankAccountType || 'ahorros',
+                    bank_account_number: contrBankAccount || null,
+                    document_type: contrDocType || 'CC',
+                    document_number: contrDocNumber.trim() || null,
+                    email: contrEmail.trim() || null,
+                    address: contrAddress.trim() || null,
+                    municipality_code: contrMunicipality.trim() || null,
+                    worker_type_code: contrWorkerType || '01',
+                    worker_subtype_code: contrWorkerSubtype || '00',
+                    integral_salary: contrIntegralSalary,
+                    high_risk_pension: contrHighRiskPension,
+                    arl_risk_level: contrArlRiskLevel,
+                    eps_name: contrEpsName.trim() || null,
+                    afp_name: contrAfpName.trim() || null
                 })
             });
             const json = await res.json();
@@ -1019,6 +1055,19 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
         setContrPaymentMethod(emp.payment_method || 'cash');
         setContrBankName(emp.bank_name || '');
         setContrBankAccount(emp.bank_account_number || '');
+        setContrBankAccountType((emp as any).bank_account_type || 'ahorros');
+        setContrDocType((emp as any).document_type || 'CC');
+        setContrDocNumber((emp as any).document_number || '');
+        setContrEmail((emp as any).email || '');
+        setContrAddress((emp as any).address || '');
+        setContrMunicipality((emp as any).municipality_code || '11001');
+        setContrWorkerType((emp as any).worker_type_code || '01');
+        setContrWorkerSubtype((emp as any).worker_subtype_code || '00');
+        setContrIntegralSalary(Boolean((emp as any).integral_salary));
+        setContrHighRiskPension(Boolean((emp as any).high_risk_pension));
+        setContrArlRiskLevel(Number((emp as any).arl_risk_level || 1));
+        setContrEpsName((emp as any).eps_name || '');
+        setContrAfpName((emp as any).afp_name || '');
 
         setIsDetailOpen(true);
     };
@@ -2001,6 +2050,7 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                             >
                                 <span className="material-symbols-outlined text-[16px]">refresh</span>
                             </button>
+                            {canAiCv && (
                             <button 
                                 onClick={() => { setCvFiles([]); setCandidatesList([]); setCvError(null); setIsAiCvModalOpen(true); }}
                                 className="px-3.5 py-2 bg-[#FAF8F5] hover:bg-[#F0EDE6] border border-[#E2DFD7] text-[#161616] text-xs font-mono font-bold uppercase tracking-wider rounded-none flex items-center gap-1.5 cursor-pointer transition"
@@ -2009,6 +2059,7 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                 <span className="material-symbols-outlined text-[16px] text-[#D9381E]">smart_toy</span>
                                 Cargar CVs con IA
                             </button>
+                            )}
                             <button 
                                 onClick={openCreateEmpModal}
                                 className="px-4 py-2 bg-[#161616] hover:bg-[#D9381E] border border-[#161616] hover:border-[#D9381E] text-[#F6F4EE] text-xs font-mono font-bold uppercase tracking-wider rounded-none flex items-center gap-1.5 cursor-pointer transition"
@@ -2083,12 +2134,34 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                         </span>
                     )}
                 </button>
+                <button
+                    onClick={() => setActiveView('nomina_dian')}
+                    className={`px-3.5 py-2 text-xs font-mono font-bold uppercase tracking-wider transition cursor-pointer flex items-center gap-2 border ${
+                        activeView === 'nomina_dian'
+                            ? 'bg-[#D9381E] text-white border-[#D9381E]'
+                            : 'bg-transparent text-[#76746E] hover:text-[#161616] hover:bg-[#FAF8F5] border-transparent'
+                    }`}
+                >
+                    <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+                    Nómina Electrónica (CUNE)
+                </button>
             </div>
 
             {loading ? (
                 <div className="flex justify-center py-20">
                     <div className="w-10 h-10 border-2 border-[#161616] border-t-transparent rounded-none animate-spin"></div>
                 </div>
+            ) : activeView === 'nomina_dian' ? (
+                canPayroll ? (
+                    <ElectronicPayrollRunPanel clientId={clientId} />
+                ) : (
+                    <PaywallUpgradeBanner
+                        title="Nómina Electrónica Colombia (CUNE) & Prestaciones 2026"
+                        description="Liquida nómina con leyes 2026, transmite documentos soporte de pago CUNE ante la DIAN vía Factus y contabiliza automáticamente en PUC 5105 desde el Plan Escala (o activando cualquier paquete anual CUNE desde $79.000/año)."
+                        requiredPlanLabel="Escala"
+                        currentPlanLabel={currentPlanLabel}
+                    />
+                )
             ) : activeView === 'shifts' ? (
                 renderShiftsPanel()
             ) : activeView === 'advances' ? (
@@ -2228,12 +2301,14 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                                             >
                                                                 Ficha/Turnos
                                                             </button>
+                                                            {canPayroll && (
                                                             <button 
                                                                 onClick={() => openPayrollModal(emp)}
                                                                 className="px-2.5 py-1.5 bg-[#FAF8F5] border border-[#E2DFD7] hover:bg-[#FAF8F5] border border-[#E2DFD7] text-[#161616] border-0 rounded-none text-[10px] font-bold cursor-pointer transition"
                                                             >
                                                                 Nómina
                                                             </button>
+                                                            )}
                                                             <button
                                                                 onClick={() => setScheduleEmp(emp)}
                                                                 title="Configurar Horario Semanal y Días Libres"
@@ -2890,11 +2965,11 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                             </div>
                                         )}
                                         <div className="flex justify-between py-1 border-t border-white/5">
-                                            <span>Recargos Nocturnos Liquidados (+35%)</span>
+                                            <span>Recargos Nocturnos 19:00–06:00 (+35%)</span>
                                             <span className="font-mono text-[#161616]">+${new Intl.NumberFormat('es-CO').format(payrollSummary.night_surcharge)} COP</span>
                                         </div>
                                         <div className="flex justify-between py-1 border-t border-white/5">
-                                            <span>Recargos Dominicales/Festivos (+75%)</span>
+                                            <span>Recargos Dominicales/Festivos (+{payrollSummary.metrics?.sundayRateConst || 90}% Ley 2466)</span>
                                             <span className="font-mono text-[#161616]">+${new Intl.NumberFormat('es-CO').format(payrollSummary.sunday_surcharge)} COP</span>
                                         </div>
                                         <div className="flex justify-between py-1.5 border-t border-white/5 font-bold text-sm text-[#161616]">
@@ -2916,6 +2991,12 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                             <span>Aporte a Pensión Obligatoria (4%)</span>
                                             <span className="font-mono text-red-500">-${new Intl.NumberFormat('es-CO').format(payrollSummary.deductions.pension)} COP</span>
                                         </div>
+                                        {payrollSummary.deductions.fsp > 0 && (
+                                            <div className="flex justify-between py-1 border-t border-white/5">
+                                                <span>Fondo Solidaridad Pensional (FSP)</span>
+                                                <span className="font-mono text-red-500">-${new Intl.NumberFormat('es-CO').format(payrollSummary.deductions.fsp)} COP</span>
+                                            </div>
+                                        )}
                                         {payrollSummary.deductions.advances > 0 && (
                                             <div className="flex justify-between py-1 border-t border-white/5">
                                                 <span>Deducción por Anticipos Recibidos</span>
@@ -3399,6 +3480,74 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                         </div>
                                     </div>
 
+                                    <div className="bg-white/5 p-4 rounded-none border border-[#E2DFD7] space-y-3">
+                                        <h4 className="font-bold text-xs text-[#161616] uppercase tracking-wider">Datos Nómina Electrónica DIAN (Res. 000013)</h4>
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Tipo Documento</label>
+                                                <select value={contrDocType} onChange={(e) => setContrDocType(e.target.value)} className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none">
+                                                    <option value="CC">Cédula (CC)</option>
+                                                    <option value="CE">Extranjería (CE)</option>
+                                                    <option value="PPT">PPT</option>
+                                                    <option value="PA">Pasaporte</option>
+                                                </select>
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Número Documento *</label>
+                                                <input type="text" value={contrDocNumber} onChange={(e) => setContrDocNumber(e.target.value)} placeholder="Ej: 1020304050" className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs font-mono text-[#161616] outline-none" />
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Correo Desprendible</label>
+                                                <input type="email" value={contrEmail} onChange={(e) => setContrEmail(e.target.value)} placeholder="empleado@correo.com" className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none" />
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Código Municipio DANE</label>
+                                                <input type="text" value={contrMunicipality} onChange={(e) => setContrMunicipality(e.target.value)} placeholder="11001" className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs font-mono text-[#161616] outline-none" />
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Nivel Riesgo ARL</label>
+                                                <select value={contrArlRiskLevel} onChange={(e) => setContrArlRiskLevel(Number(e.target.value))} className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none">
+                                                    <option value={1}>Nivel I (0.522%)</option>
+                                                    <option value={2}>Nivel II (1.044%)</option>
+                                                    <option value={3}>Nivel III (2.436%)</option>
+                                                    <option value={4}>Nivel IV (4.350%)</option>
+                                                    <option value={5}>Nivel V (6.960%)</option>
+                                                </select>
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Tipo Trabajador DIAN</label>
+                                                <select value={contrWorkerType} onChange={(e) => setContrWorkerType(e.target.value)} className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none">
+                                                    <option value="01">01 - Dependiente</option>
+                                                    <option value="02">02 - Servicio doméstico</option>
+                                                    <option value="12">12 - Aprendiz lectivo</option>
+                                                    <option value="19">19 - Aprendiz productivo</option>
+                                                </select>
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">EPS</label>
+                                                <input type="text" value={contrEpsName} onChange={(e) => setContrEpsName(e.target.value)} placeholder="Ej: Sura / Sanitas" className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none" />
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Fondo Pensión (AFP)</label>
+                                                <input type="text" value={contrAfpName} onChange={(e) => setContrAfpName(e.target.value)} placeholder="Ej: Porvenir / Protección" className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none" />
+                                            </div>
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] text-[#76746E] font-medium">Dirección Residencia</label>
+                                                <input type="text" value={contrAddress} onChange={(e) => setContrAddress(e.target.value)} placeholder="Dirección física" className="bg-[#FAF8F5] border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none" />
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap gap-4 pt-1">
+                                            <label className="flex items-center gap-2 text-xs cursor-pointer">
+                                                <input type="checkbox" checked={contrIntegralSalary} onChange={(e) => setContrIntegralSalary(e.target.checked)} />
+                                                <span>Salario Integral (IBC 70% · &ge; 13 SMLMV)</span>
+                                            </label>
+                                            <label className="flex items-center gap-2 text-xs cursor-pointer">
+                                                <input type="checkbox" checked={contrHighRiskPension} onChange={(e) => setContrHighRiskPension(e.target.checked)} />
+                                                <span>Pensión Alto Riesgo</span>
+                                            </label>
+                                        </div>
+                                    </div>
+
                                     <div className="bg-white/5 p-4 rounded-none border border-[#E2DFD7] space-y-4">
                                         <h4 className="font-bold text-xs text-[#161616] uppercase tracking-wider">Esquema de Pago y Salario</h4>
                                         <div className="grid grid-cols-2 gap-3">
@@ -3431,6 +3580,7 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                                 <label className="text-[10px] text-[#76746E] font-medium">Salario Base Mensual ($ COP)</label>
                                                 <input 
                                                     type="number" 
+                                                    step="any"
                                                     value={contrBasicSalary} 
                                                     onChange={(e) => {
                                                         const val = e.target.value;
@@ -3452,6 +3602,7 @@ export const LinkEmpleados: React.FC<EmployeesModuleProps> = ({ clientId: rawCli
                                                 <label className="text-[10px] text-[#76746E] font-medium">Auxilio de Transporte ($ COP)</label>
                                                 <input 
                                                     type="number" 
+                                                    step="any"
                                                     value={contrTransportAllowance} 
                                                     onChange={(e) => setContrTransportAllowance(e.target.value)}
                                                     onFocus={(e) => {

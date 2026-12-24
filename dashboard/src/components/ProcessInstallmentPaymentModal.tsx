@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../utils/api';
+import { BankAccountSelectField } from '../modulos/Cartera/components/BankAccountSelectField';
+import { payFullInvoiceDirectApi, registerInstallmentPaymentApi } from '../modulos/Cartera/functions/carteraApi';
+import type { CarteraPaymentMethod, PaymentActionType } from '../modulos/Cartera/types/cartera.types';
 
 export interface InstallmentData {
   id: string;
@@ -41,9 +44,10 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
   const [activeInstallment, setActiveInstallment] = useState<InstallmentData | null>(installment || null);
   const [allInstallments, setAllInstallments] = useState<InstallmentData[]>([]);
 
-  const [actionType, setActionType] = useState<'pay' | 'accumulate' | 'refinance'>('pay');
+  const [actionType, setActionType] = useState<PaymentActionType>('pay');
   const [payAmount, setPayAmount] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito' | 'sistecredito' | 'addi'>('efectivo');
+  const [paymentMethod, setPaymentMethod] = useState<CarteraPaymentMethod>('efectivo');
+  const [bankAccountId, setBankAccountId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [transactionSuccess, setTransactionSuccess] = useState(false);
 
@@ -114,55 +118,32 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
     try {
       setSubmitting(true);
       const numericAmount = parseFloat(payAmount) || 0;
+      const selectedBank = paymentMethod === 'transferencia' && bankAccountId ? bankAccountId : undefined;
 
       if (activeInstallment) {
-        // Factura con cuotas estructuradas: pagar cuota
-        const res = await fetch(`/api/clients/${clientId}/invoices/${invoice.id}/installments/${activeInstallment.id}/pay`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            amount: numericAmount,
-            actionType,
-            paymentMethod: (actionType === 'pay' && numericAmount > 0) ? paymentMethod : null
-          })
+        await registerInstallmentPaymentApi(clientId, invoice.id, activeInstallment.id, {
+          amount: numericAmount,
+          actionType,
+          paymentMethod: actionType === 'pay' && numericAmount > 0 ? paymentMethod : null,
+          bankAccountId: actionType === 'pay' && numericAmount > 0 ? selectedBank : undefined,
         });
-        const json = await res.json();
-        if (json.success) {
-          setTransactionSuccess(true);
-          setTimeout(() => {
-            setTransactionSuccess(false);
-            onSuccess();
-            onClose();
-          }, 1200);
-        } else {
-          alert(json.error || 'Error al procesar la cuota.');
-        }
       } else {
-        // Factura directa sin cuotas: pagar factura directa
         const activeUserName = localStorage.getItem('emp_name') || localStorage.getItem('session_name') || '';
-        const res = await fetch(`/api/clients/${clientId}/invoices/${invoice.id}/pay`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            paid_by_name: activeUserName,
-            payment_method: paymentMethod,
-            amount: numericAmount
-          })
+        await payFullInvoiceDirectApi(clientId, invoice.id, {
+          paid_by_name: activeUserName,
+          payment_method: paymentMethod,
+          bank_account_id: selectedBank,
+          amount: numericAmount,
         });
-        const json = await res.json();
-        if (json.success) {
-          setTransactionSuccess(true);
-          setTimeout(() => {
-            setTransactionSuccess(false);
-            onSuccess();
-            onClose();
-          }, 1200);
-        } else {
-          alert(json.error || 'Error al registrar el pago de la factura.');
-        }
       }
-    } catch (err: any) {
-      alert('Error de conexión al procesar el pago.');
+      setTransactionSuccess(true);
+      setTimeout(() => {
+        setTransactionSuccess(false);
+        onSuccess();
+        onClose();
+      }, 1200);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Error de conexión al procesar el pago.');
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +238,7 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
                 </label>
                 <select
                   value={actionType}
-                  onChange={(e) => setActionType(e.target.value as any)}
+                  onChange={(e) => setActionType(e.target.value as PaymentActionType)}
                   className="w-full bg-white border border-[#E2DFD7] rounded-none px-3 py-2 text-[#161616] focus:border-[#161616] outline-none cursor-pointer text-xs font-mono"
                 >
                   <option value="pay">💵 Registrar Abono o Pago Normal</option>
@@ -276,8 +257,8 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
                   <input
                     type="number"
                     required
-                    step="0.01"
-                    min="1"
+                    step="any"
+                    min="0.01"
                     value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
                     className="w-full bg-white border border-[#E2DFD7] rounded-none px-3 py-2 text-[#161616] focus:border-[#161616] outline-none text-xs font-mono font-bold"
@@ -301,7 +282,11 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
                     </label>
                     <select
                       value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value as any)}
+                      onChange={(e) => {
+                        const next = e.target.value as CarteraPaymentMethod;
+                        setPaymentMethod(next);
+                        if (next !== 'transferencia') setBankAccountId('');
+                      }}
                       className="w-full bg-white border border-[#E2DFD7] rounded-none px-3 py-2 text-[#161616] focus:border-[#161616] outline-none cursor-pointer text-xs font-mono font-bold"
                     >
                       <option value="efectivo">💵 Efectivo (Suma a Caja)</option>
@@ -311,6 +296,12 @@ export const ProcessInstallmentPaymentModal: React.FC<ProcessInstallmentPaymentM
                       <option value="sistecredito">🛍️ Sistecrédito</option>
                       <option value="addi">⚡ Addi</option>
                     </select>
+                    <BankAccountSelectField
+                      clientId={clientId}
+                      visible={paymentMethod === 'transferencia'}
+                      value={bankAccountId}
+                      onChange={setBankAccountId}
+                    />
                     {paymentMethod === 'efectivo' && (
                       <span className="text-[10px] text-[#137333] font-mono block pt-0.5">
                         ● Este abono ingresará directamente al Arqueo de Caja del turno activo.

@@ -1,6 +1,16 @@
 import React from 'react';
 import type { InvoiceItemInput } from '../../types/invoice.types';
 
+export interface OpticaLensItemShape {
+    productType?: string;
+    lensDesign?: string;
+    lensMaterial?: string;
+    lensTreatment?: string;
+}
+
+export type OpticaLensField = 'lensDesign' | 'lensMaterial' | 'lensTreatment';
+export const DEFAULT_LENS_SERVICE_NAME = 'Servicio de Lentes';
+
 interface OpticaStep2ActionsProps {
     onAddLensService: () => void;
 }
@@ -18,13 +28,17 @@ export const OpticaStep2Actions: React.FC<OpticaStep2ActionsProps> = ({ onAddLen
     );
 };
 
-interface OpticaItemFieldsProps {
-    item: InvoiceItemInput;
+interface OpticaItemFieldsProps<T extends OpticaLensItemShape = InvoiceItemInput> {
+    item: T;
     index: number;
-    handleItemChange: (index: number, field: keyof InvoiceItemInput, value: any) => void;
+    handleItemChange: (index: number, field: OpticaLensField, value: string) => void;
 }
 
-export const OpticaItemFields: React.FC<OpticaItemFieldsProps> = ({ item, index, handleItemChange }) => {
+export function OpticaItemFields<T extends OpticaLensItemShape>({
+    item,
+    index,
+    handleItemChange,
+}: OpticaItemFieldsProps<T>) {
     if (item.productType !== 'lens') return null;
 
     return (
@@ -81,10 +95,10 @@ export const OpticaItemFields: React.FC<OpticaItemFieldsProps> = ({ item, index,
             </div>
         </div>
     );
-};
+}
 
 interface OpticaItemSummaryProps {
-    item: InvoiceItemInput;
+    item: OpticaLensItemShape;
 }
 
 export const OpticaItemSummary: React.FC<OpticaItemSummaryProps> = ({ item }) => {

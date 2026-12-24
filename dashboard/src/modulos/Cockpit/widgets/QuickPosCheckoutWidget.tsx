@@ -260,6 +260,7 @@ export const QuickPosCheckoutWidget: React.FC<QuickPosCheckoutWidgetProps> = ({
           />
           <input
             type="number"
+            step="any"
             value={deliveryFee}
             onChange={(e) => setDeliveryFee(Number(e.target.value) || 0)}
             placeholder="Envío $"
@@ -278,6 +279,7 @@ export const QuickPosCheckoutWidget: React.FC<QuickPosCheckoutWidgetProps> = ({
         </div>
         <button
           type="button"
+          data-tour="cockpit-quick-action"
           disabled={submitting || cart.length === 0}
           onClick={handleEmitQuickSale}
           className="px-5 py-3 bg-[#D9381E] hover:bg-[#b82e18] disabled:opacity-40 text-white font-mono font-bold text-xs uppercase tracking-wider border-0 cursor-pointer shadow-sm transition"

@@ -84,6 +84,7 @@ import { SupportAiService } from '../services/supportAiService';
 import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
+import { getAppointmentAvailabilityForDate } from '../services/appointmentAvailabilityService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
 
 export function registerClinicalAndAppointmentsRoutes(app: Express) {
@@ -240,115 +241,8 @@ app.get('/api/clients/:clientId/appointments/availability', authenticateToken as
       return res.status(400).json({ success: false, error: 'El parámetro date es requerido (YYYY-MM-DD).' });
     }
 
-    const settingsRes = await pool.query(
-      `SELECT slot_duration_minutes, opening_time, closing_time, working_days
-       FROM appointment_settings
-       WHERE client_id = $1`,
-      [clientId]
-    );
-
-    const settings = settingsRes.rows[0] || {
-      slot_duration_minutes: 30,
-      opening_time: '08:00:00',
-      closing_time: '19:00:00'
-    };
-
-    const slotDuration = Number(settings.slot_duration_minutes || 30);
-    const openingTime = settings.opening_time || '08:00:00';
-    const closingTime = settings.closing_time || '19:00:00';
-
-    // Agenda 100% abierta por defecto. El negocio tiene el control total de sus citas.
-    // Solo se bloquea si el propio negocio registró un bloqueo manual explícito en appointment_schedule_blocks:
-    const fullDayBlock = await pool.query(
-      `SELECT reason FROM appointment_schedule_blocks
-       WHERE client_id = $1 AND is_active = TRUE AND block_type = 'day' AND target_date = $2`,
-      [clientId, date]
-    );
-
-    if (fullDayBlock.rows.length > 0) {
-      return res.json({
-        success: true,
-        date,
-        slotDurationMinutes: slotDuration,
-        availableSlots: [],
-        unavailableSlots: [],
-        blocked: true,
-        reason: fullDayBlock.rows[0].reason || 'Día bloqueado'
-      });
-    }
-
-    const openingMinutes = timeToMinutes(openingTime);
-    const closingMinutes = timeToMinutes(closingTime);
-    const generatedSlots: string[] = [];
-
-    for (let current = openingMinutes; current < closingMinutes; current += slotDuration) {
-      const end = current + slotDuration;
-      if (end > closingMinutes) break;
-      generatedSlots.push(minutesToTime(current));
-    }
-
-    const occupiedRes = await pool.query(
-      `SELECT to_char(appointment_date, 'HH24:MI') as slot_time
-       FROM appointments
-       WHERE client_id = $1
-         AND DATE(appointment_date) = $2
-         AND status IN ('scheduled', 'confirmed', 'completed')`,
-      [clientId, date]
-    );
-
-    const occupiedSlots = new Set<string>(occupiedRes.rows.map(r => r.slot_time));
-
-    const selectedDate = new Date(`${date}T00:00:00`);
-    const dayOfWeek = selectedDate.getDay();
-    const normalizedDay = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-
-    const blockRes = await pool.query(
-      `SELECT start_time, end_time
-       FROM appointment_schedule_blocks
-       WHERE client_id = $1
-         AND is_active = TRUE
-         AND block_type = 'slot'
-         AND (
-           (target_date = $2)
-           OR
-           (target_date IS NULL AND day_of_week = $3)
-         )`,
-      [clientId, date, normalizedDay]
-    );
-
-    const blockedRanges: Array<{ start: number; end: number }> = [];
-    for (const row of blockRes.rows) {
-      blockedRanges.push({
-        start: timeToMinutes(row.start_time),
-        end: timeToMinutes(row.end_time)
-      });
-    }
-
-    const availableSlots: string[] = [];
-    const unavailableSlots: string[] = [];
-
-    for (const slot of generatedSlots) {
-      const startMinutes = timeToMinutes(slot);
-      const endMinutes = startMinutes + slotDuration;
-      const occupied = occupiedSlots.has(slot);
-      const blocked = blockedRanges.some(range => startMinutes < range.end && endMinutes > range.start);
-
-      if (occupied || blocked) {
-        unavailableSlots.push(slot);
-      } else {
-        availableSlots.push(slot);
-      }
-    }
-
-    res.json({
-      success: true,
-      date,
-      slotDurationMinutes: slotDuration,
-      availableSlots,
-      unavailableSlots,
-      blocked: false,
-      reason: null
-    });
+    const availability = await getAppointmentAvailabilityForDate(String(clientId), date);
+    res.json({ success: true, ...availability });
   } catch (err: any) {
     console.error("[Appointments Availability] Error:", err);
     res.status(500).json({ success: false, error: err.message });

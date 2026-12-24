@@ -2,7 +2,8 @@
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
 import { printBarcodes } from '../Impresion/functions/barcodePrinter';
-import { SaaSErpProductFormModal } from '../../components/SaaSErpProductFormModal';
+import { SaaSErpProductFormModal, type ProductReferenceCandidate } from '../Inventario';
+import { matchesFuzzyTokens } from '../Cockpit/utils/textSearch';
 
 interface Supplier {
     id: string;
@@ -20,7 +21,9 @@ interface Product {
     id: string;
     name: string;
     sku: string;
+    brand?: string | null;
     price: string | number;
+    cost_price?: string | number;
     has_variants?: boolean;
     variants?: ProductVariant[];
 }
@@ -110,6 +113,17 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
     const [disputeNotesInput, setDisputeNotesInput] = useState('');
     const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
+    // Campos fiscales y de tesorería al recibir Orden de Compra
+    const [bankAccounts, setBankAccounts] = useState<Array<{ id: string; bank_name: string; account_number: string; puc_code?: string }>>([]);
+    const [receiveInvoiceNum, setReceiveInvoiceNum] = useState('');
+    const [receiveSubtotal, setReceiveSubtotal] = useState('');
+    const [receiveTaxAmount, setReceiveTaxAmount] = useState('0');
+    const [receiveWithholdingAmount, setReceiveWithholdingAmount] = useState('0');
+    const [receivePaymentStatus, setReceivePaymentStatus] = useState<'por_pagar' | 'pagado'>('por_pagar');
+    const [receiveDueDate, setReceiveDueDate] = useState('');
+    const [receivePaymentMethod, setReceivePaymentMethod] = useState<'transferencia' | 'efectivo' | 'tarjeta'>('transferencia');
+    const [receiveBankAccountId, setReceiveBankAccountId] = useState('');
+
     // Campos formulario Orden de Compra
     const [supplierId, setSupplierId] = useState('');
     const [orderNumber, setOrderNumber] = useState('');
@@ -126,7 +140,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
     const fetchData = async () => {
         try {
             setLoading(true);
-            const [poRes, supRes, prodRes, catRes] = await Promise.all([
+            const [poRes, supRes, prodRes, catRes, bankRes] = await Promise.all([
                 fetch(`/api/clients/${clientId}/purchase-orders`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 }),
@@ -138,6 +152,9 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                 }),
                 fetch(`/api/clients/${clientId}/categories`, {
                     headers: { 'Authorization': `Bearer ${token}` }
+                }),
+                fetch(`/api/clients/${clientId}/bank-accounts`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
                 })
             ]);
 
@@ -145,11 +162,13 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
             const supJson = await supRes.json();
             const prodJson = await prodRes.json();
             const catJson = await catRes.json();
+            const bankJson = await bankRes.json();
 
             if (poJson.success) setPurchaseOrders(poJson.purchaseOrders);
             if (supJson.success) setSuppliers(supJson.suppliers);
             if (prodJson.success) setProducts(prodJson.products);
             if (catJson.success && Array.isArray(catJson.categories)) setCategories(catJson.categories);
+            if (bankJson.success && Array.isArray(bankJson.accounts)) setBankAccounts(bankJson.accounts);
         } catch (err) {
             console.error("Error loading purchase orders data:", err);
         } finally {
@@ -233,9 +252,18 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                 };
             }
         } else if (field === 'product_id') {
+            const matchedProd = products.find(p => p.id === value);
             newItems[index].product_id = value;
             newItems[index].is_new_product = false;
             newItems[index].new_product_data = null;
+            if (matchedProd) {
+                newItems[index].product_name = matchedProd.name;
+                newItems[index].sku = matchedProd.sku || '';
+                if (!newItems[index].cost_price || Number(newItems[index].cost_price) === 0) {
+                    const defaultCost = Number(matchedProd.cost_price || 0);
+                    if (defaultCost > 0) newItems[index].cost_price = defaultCost;
+                }
+            }
         }
         setItems(newItems);
     };
@@ -244,6 +272,32 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
     const handleOpenNewProductModal = (index: number) => {
         setNewProductTargetIndex(index);
         setIsNewProductModalOpen(true);
+    };
+
+    // Vincular un producto ya existente elegido desde el buscador del modal en lugar de duplicarlo
+    const handleSelectExistingProductFromModal = (prod: ProductReferenceCandidate) => {
+        if (newProductTargetIndex === null) return;
+
+        const updatedItems = [...items];
+        const currentItem = updatedItems[newProductTargetIndex];
+        const existingCost = Number(currentItem?.cost_price || 0);
+        const prodCost = Number(prod.cost_price || 0);
+
+        updatedItems[newProductTargetIndex] = {
+            ...currentItem,
+            product_id: prod.id,
+            product_name: prod.name,
+            sku: prod.sku || '',
+            quantity: currentItem?.quantity && currentItem.quantity > 0 ? currentItem.quantity : 1,
+            cost_price: existingCost > 0 ? existingCost : prodCost,
+            is_new_product: false,
+            new_product_data: null,
+        };
+
+        setItems(updatedItems);
+        setItemSearchTerms((prev) => ({ ...prev, [newProductTargetIndex]: '' }));
+        setIsNewProductModalOpen(false);
+        setNewProductTargetIndex(null);
     };
 
     // Guardar borrador del Producto Nuevo (JSON sin insertar en catálogo) usando el formulario completo de Inventario
@@ -347,6 +401,15 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
         setReviewOrder(po);
         setDisputeNotesInput(po.dispute_notes || '');
         setNewVariantNames({});
+        const estSub = po.items.reduce((s, it) => s + Number(it.quantity || 0) * Number(it.cost_price || 0), 0) + Number(po.shipping_cost || 0);
+        setReceiveInvoiceNum('');
+        setReceiveSubtotal(estSub > 0 ? String(Math.round(estSub)) : String(Math.round(Number(po.total_amount || 0))));
+        setReceiveTaxAmount('0');
+        setReceiveWithholdingAmount('0');
+        setReceivePaymentStatus('por_pagar');
+        setReceiveDueDate('');
+        setReceivePaymentMethod('transferencia');
+        setReceiveBankAccountId('');
         setReviewItems(
             po.items.map(it => {
                 const matchedProd = (!it.is_new_product && it.product_id)
@@ -491,7 +554,15 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                     'Authorization': `Bearer ${token}`
                 },
                 body: JSON.stringify({
-                    reviewed_items: payloadItems
+                    reviewed_items: payloadItems,
+                    supplier_invoice_number: receiveInvoiceNum.trim() || undefined,
+                    subtotal: receiveSubtotal !== '' ? Number(receiveSubtotal) : undefined,
+                    tax_amount: receiveTaxAmount !== '' ? Number(receiveTaxAmount) : 0,
+                    withholding_amount: receiveWithholdingAmount !== '' ? Number(receiveWithholdingAmount) : 0,
+                    payment_status: receivePaymentStatus,
+                    due_date: receiveDueDate || undefined,
+                    payment_method: receivePaymentMethod,
+                    bank_account_id: receiveBankAccountId || undefined,
                 })
             });
 
@@ -782,6 +853,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                     <label className="text-[11px] font-bold text-[#6B6862] uppercase">Costo de Envío / Flete (COP)</label>
                                     <input 
                                         type="number" 
+                                        step="any"
                                         value={shippingCost}
                                         onChange={(e) => setShippingCost(e.target.value === '' ? '' : parseFloat(e.target.value))}
                                         placeholder="Ej: 15000"
@@ -850,7 +922,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                                         }`}
                                                     >
                                                         <span className="material-symbols-outlined text-[14px]">add_box</span>
-                                                        {item.is_new_product ? '✨ Producto Nuevo Defini' : '+ Producto Nuevo'}
+                                                        {item.is_new_product ? '✨ Producto Nuevo Definido' : '+ Producto Nuevo'}
                                                     </button>
                                                     <button 
                                                         type="button"
@@ -892,7 +964,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                                             <div className="relative">
                                                                 <input
                                                                     type="text"
-                                                                    placeholder="🔍 Filtrar por nombre o SKU..."
+                                                                    placeholder="🔍 Filtrar por marca, referencia o SKU..."
                                                                     value={itemSearchTerms[idx] || ''}
                                                                     onChange={(e) => setItemSearchTerms({ ...itemSearchTerms, [idx]: e.target.value })}
                                                                     className="w-full bg-[#FAF8F5] border border-[#E2DFD7] rounded-none px-2 py-1 text-[11px] text-[#161616] outline-none font-sans placeholder:text-[#8C877D]"
@@ -916,14 +988,20 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                                                 <option value="">-- Selecciona del Catálogo --</option>
                                                                 {products
                                                                     .filter(p => {
-                                                                        const term = (itemSearchTerms[idx] || '').trim().toLowerCase();
+                                                                        const term = (itemSearchTerms[idx] || '').trim();
                                                                         if (!term) return true;
-                                                                        return (p.name && p.name.toLowerCase().includes(term)) || 
-                                                                               (p.sku && p.sku.toLowerCase().includes(term)) ||
-                                                                               p.id === item.product_id;
+                                                                        if (p.id === item.product_id) return true;
+                                                                        return matchesFuzzyTokens(term, [
+                                                                            p.brand,
+                                                                            p.name,
+                                                                            p.sku,
+                                                                            ...(p.variants || []).flatMap(v => [v.sku, v.variant_name])
+                                                                        ]);
                                                                     })
                                                                     .map(p => (
-                                                                        <option key={p.id} value={p.id}>{p.name} {p.sku ? `(${p.sku})` : ''}</option>
+                                                                        <option key={p.id} value={p.id}>
+                                                                            {p.brand ? `[${p.brand}] ` : ''}{p.name} {p.sku ? `(${p.sku})` : ''}
+                                                                        </option>
                                                                     ))}
                                                             </select>
                                                         </div>
@@ -945,6 +1023,7 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                                     <input 
                                                         type="number" 
                                                         required
+                                                        step="any"
                                                         min="0"
                                                         value={item.cost_price ?? 0}
                                                         onChange={(e) => handleItemChange(idx, 'cost_price', e.target.value)}
@@ -993,6 +1072,8 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                 isAdmin={true}
                 editingProduct={newProductTargetIndex !== null && items[newProductTargetIndex]?.is_new_product ? items[newProductTargetIndex].new_product_data : null}
                 isDraftMode={true}
+                existingProducts={products}
+                onSelectExistingProduct={handleSelectExistingProductFromModal}
                 onSaveDraft={handleSaveProductDraftFromModal}
                 fetchCategories={async () => {
                     try {
@@ -1176,6 +1257,115 @@ export const LinkOrdenesCompra: React.FC<PurchaseOrdersProps> = ({ clientId }) =
                                         })}
                                     </tbody>
                                 </table>
+                            </div>
+
+                            {/* Sección Fiscal y Tesorería de Recepción */}
+                            <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-3.5 space-y-3">
+                                <h5 className="text-[11px] font-mono font-bold text-[#161616] uppercase tracking-wider">
+                                    Datos Fiscales de Factura Proveedor & Tesorería (PUC 1435 / 2408 / 2205)
+                                </h5>
+                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Nº Factura Proveedor</label>
+                                        <input
+                                            type="text"
+                                            placeholder="Ej: FE-4501"
+                                            value={receiveInvoiceNum}
+                                            onChange={(e) => setReceiveInvoiceNum(e.target.value)}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Subtotal ($ COP)</label>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            min={0}
+                                            value={receiveSubtotal}
+                                            onChange={(e) => setReceiveSubtotal(e.target.value)}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">IVA / Impuesto ($ COP)</label>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            min={0}
+                                            value={receiveTaxAmount}
+                                            onChange={(e) => setReceiveTaxAmount(e.target.value)}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Retención ($ COP)</label>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            min={0}
+                                            value={receiveWithholdingAmount}
+                                            onChange={(e) => setReceiveWithholdingAmount(e.target.value)}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs items-end">
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Estado de Pago</label>
+                                        <select
+                                            value={receivePaymentStatus}
+                                            onChange={(e) => setReceivePaymentStatus(e.target.value as 'por_pagar' | 'pagado')}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        >
+                                            <option value="por_pagar">Por Pagar (Crédito / CxP 2205)</option>
+                                            <option value="pagado">Pagado de Contado</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Fecha Vencimiento</label>
+                                        <input
+                                            type="date"
+                                            value={receiveDueDate}
+                                            onChange={(e) => setReceiveDueDate(e.target.value)}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Método de Pago</label>
+                                        <select
+                                            value={receivePaymentMethod}
+                                            onChange={(e) => setReceivePaymentMethod(e.target.value as any)}
+                                            className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                        >
+                                            <option value="transferencia">Transferencia / Banco</option>
+                                            <option value="efectivo">Efectivo (Caja 110505)</option>
+                                            <option value="tarjeta">Tarjeta Empresarial</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        {receivePaymentStatus === 'pagado' && receivePaymentMethod !== 'efectivo' ? (
+                                            <>
+                                                <label className="block text-[10px] font-mono uppercase text-[#6B6862] mb-1">Cuenta Bancaria Salida</label>
+                                                <select
+                                                    value={receiveBankAccountId}
+                                                    onChange={(e) => setReceiveBankAccountId(e.target.value)}
+                                                    className="w-full bg-white border border-[#E2DFD7] p-2 font-mono text-xs outline-none"
+                                                >
+                                                    <option value="">Cuenta bancaria general (111005)</option>
+                                                    {bankAccounts.map((b) => (
+                                                        <option key={b.id} value={b.id}>
+                                                            {b.bank_name} ****{String(b.account_number || '').slice(-4)}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </>
+                                        ) : (
+                                            <div className="bg-white border border-[#E2DFD7] p-2 font-mono text-[11px] text-[#161616]">
+                                                Neto: <strong>${Math.max(0, (Number(receiveSubtotal) || 0) + (Number(receiveTaxAmount) || 0) - (Number(receiveWithholdingAmount) || 0)).toLocaleString('es-CO')}</strong>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
                             </div>
 
                             {/* Sección de Observaciones y Reclamo */}

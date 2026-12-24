@@ -1,5 +1,7 @@
 import { pool } from './postgres';
 import { ClientConfig } from '../core/config';
+import { DEFAULT_CLIENT_ACTIVE_TOOLS } from '../config/planCatalog';
+import { seedAccountingAccountsForClient } from '../data/pucColombiaSeed';
 
 /**
  * Registra un nuevo cliente (Tenant) en la base de datos PostgreSQL.
@@ -23,17 +25,22 @@ export const createClient = async (client: {
   country?: string;
   country_code?: string;
   timezone?: string;
+  plan_tier?: string;
+  is_billing_exempt?: boolean;
+  billing_exempt_reason?: string | null;
 }): Promise<void> => {
   try {
     await pool.query(
-      `INSERT INTO clients (id, name, phone_number, system_prompt, active_tools, agent_phone, drive_folder_id, username, password, email, contact_name, owner_phone, first_message_notified, is_activated, category, status, country, country_code, timezone)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'active', $16, $17, $18)`,
+      `INSERT INTO clients (id, name, phone_number, system_prompt, active_tools, agent_phone, drive_folder_id, username, password, email, contact_name, owner_phone, first_message_notified, is_activated, category, status, country, country_code, timezone, plan_tier, is_billing_exempt, billing_exempt_reason)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'active', $16, $17, $18, $19, $20, $21)`,
       [
         client.id,
         client.name,
         client.phone_number || null,
         client.system_prompt,
-        client.active_tools || [],
+        client.active_tools && client.active_tools.length > 0
+          ? client.active_tools
+          : DEFAULT_CLIENT_ACTIVE_TOOLS,
         client.agent_phone || null,
         client.drive_folder_id || null,
         client.username || null,
@@ -46,10 +53,16 @@ export const createClient = async (client: {
         client.category || 'optica',
         client.country || 'Colombia',
         client.country_code || '57',
-        client.timezone || 'America/Bogota'
+        client.timezone || 'America/Bogota',
+        client.plan_tier || (client.is_billing_exempt ? 'escala' : 'esencial'),
+        Boolean(client.is_billing_exempt),
+        client.billing_exempt_reason || (client.is_billing_exempt ? 'Cortesía Full Indefinida (Sin Cobro)' : null)
       ]
     );
     console.log(`[CRUD] Client '${client.name}' (ID: ${client.id}) successfully created.`);
+    seedAccountingAccountsForClient(client.id).catch((err) =>
+      console.warn(`[CRUD] Seed PUC inicial diferido para ${client.id}:`, err?.message)
+    );
   } catch (error) {
     console.error("[CRUD] ❌ Error creating client in DB:", error);
     throw error;
@@ -95,6 +108,16 @@ export const getClientById = async (id: string): Promise<ClientConfig | null> =>
         has_custom_tax_id AS "hasCustomTaxId",
         legal_name AS "legalName",
         custom_tax_id AS "customTaxId",
+        COALESCE(tax_regime, 'no_responsable_iva') AS "tax_regime",
+        COALESCE(default_tax_rate, 0) AS "default_tax_rate",
+        COALESCE(prices_include_tax, TRUE) AS "prices_include_tax",
+        COALESCE(is_withholding_agent, FALSE) AS "is_withholding_agent",
+        municipality_code,
+        ciiu_code,
+        COALESCE(fiscal_mode, 'disabled') AS fiscal_mode,
+        COALESCE(plan_tier, 'esencial') AS "planTier",
+        COALESCE(is_billing_exempt, FALSE) AS "isBillingExempt",
+        billing_exempt_reason AS "billingExemptReason",
         meta_phone_number_id AS "metaPhoneNumberId",
         meta_waba_id AS "metaWabaId",
         meta_wa_token AS "metaWaToken",
@@ -153,7 +176,10 @@ const ALLOWED_CLIENT_COLUMNS = new Set([
   'timezone',
   'mfa_enabled',
   'mfa_methods',
-  'mfa_totp_secret'
+  'mfa_totp_secret',
+  'plan_tier',
+  'is_billing_exempt',
+  'billing_exempt_reason'
 ]);
 
 /**
@@ -242,6 +268,11 @@ export const listClients = async (): Promise<ClientConfig[]> => {
         category,
         enabled_modules AS "enabledModules",
         logo_url,
+        parent_client_id AS "parentClientId",
+        COALESCE(plan_tier, 'esencial') AS "planTier",
+        COALESCE(is_billing_exempt, FALSE) AS "isBillingExempt",
+        billing_exempt_reason AS "billingExemptReason",
+        COALESCE(fiscal_mode, 'disabled') AS "fiscalMode",
         meta_phone_number_id AS "metaPhoneNumberId",
         meta_waba_id AS "metaWabaId",
         meta_wa_token AS "metaWaToken"

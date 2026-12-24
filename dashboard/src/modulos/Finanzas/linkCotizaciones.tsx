@@ -2,11 +2,22 @@
 import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
 import type { QuoteItem, Quote, QuoteProduct as Product, QuotesModuleProps } from './types/finanzas.types';
-export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawClientId }) => {
+import {
+    OpticaStep2Actions,
+    OpticaItemFields,
+    OpticaItemSummary,
+    DEFAULT_LENS_SERVICE_NAME,
+    type OpticaLensField,
+} from '../Facturacion/verticals/optica';
+import { resolveStoreVertical } from '../Facturacion/verticals/verticalResolver';
+
+export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawClientId, category }) => {
     const clientId = (rawClientId && rawClientId !== 'undefined' && rawClientId !== 'admin')
         ? rawClientId
         : (localStorage.getItem('current_client_id') || localStorage.getItem('emp_client_id') || 'client_test_optica');
 
+    const [clientCategory, setClientCategory] = useState<string>(category || '');
+    const vertical = resolveStoreVertical(clientCategory || category);
     const [quotes, setQuotes] = useState<Quote[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
     const [loading, setLoading] = useState(true);
@@ -70,7 +81,17 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
     useEffect(() => {
         fetchQuotes();
         fetchProducts();
-    }, [clientId]);
+        if (!category) {
+            fetch(`/api/clients/${clientId}`)
+                .then(r => (r.ok ? r.json() : null))
+                .then(json => {
+                    if (json?.success && json.data?.category) {
+                        setClientCategory(String(json.data.category));
+                    }
+                })
+                .catch(() => {});
+        }
+    }, [clientId, category]);
 
     // Handle adding item to quote draft
     const handleAddLineItem = () => {
@@ -91,7 +112,8 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
             quantity: qty,
             unit_price: basePrice,
             discount_pct: disc,
-            subtotal
+            subtotal,
+            product_type: 'inventory',
         };
 
         setLineItems(prev => [...prev, newItem]);
@@ -101,6 +123,36 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
         setAddQty(1);
         setAddCustomPrice('');
         setAddDiscountPct(0);
+    };
+
+    const handleAddLensServiceItem = () => {
+        const newLensItem: QuoteItem = {
+            name: DEFAULT_LENS_SERVICE_NAME,
+            quantity: 1,
+            unit_price: 0,
+            discount_pct: 0,
+            subtotal: 0,
+            product_type: 'lens',
+            lens_design: '',
+            lens_material: '',
+            lens_treatment: '',
+        };
+        setLineItems(prev => [...prev, newLensItem]);
+    };
+
+    const handleLensFieldChange = (index: number, field: OpticaLensField, value: string) => {
+        const fieldMap: Record<OpticaLensField, 'lens_design' | 'lens_material' | 'lens_treatment'> = {
+            lensDesign: 'lens_design',
+            lensMaterial: 'lens_material',
+            lensTreatment: 'lens_treatment',
+        };
+        const targetKey = fieldMap[field];
+        setLineItems(prev => {
+            const copy = [...prev];
+            if (!copy[index]) return prev;
+            copy[index] = { ...copy[index], [targetKey]: value };
+            return copy;
+        });
     };
 
     const handleRemoveLineItem = (idx: number) => {
@@ -192,7 +244,8 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
             });
             const json = await res.json();
             if (json.success) {
-                alert(`¡Cotización convertida a Factura ${json.invoice_number} con éxito!`);
+                const invNum = json.invoice?.invoice_number || json.invoice_number || '';
+                alert(`¡Cotización convertida a Factura ${invNum} con éxito!`);
                 setConvertQuote(null);
                 fetchQuotes();
             } else {
@@ -742,6 +795,7 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                     <label className="text-[10px] text-[#76746E] font-mono font-bold uppercase">Precio Unit. ($)</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         placeholder="0"
                                         value={addCustomPrice}
                                         onChange={(e) => setAddCustomPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
@@ -766,6 +820,7 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                     <label className="text-[10px] text-[#76746E] font-mono font-bold uppercase">% Desc.</label>
                                     <input
                                         type="number"
+                                        step="any"
                                         min="0"
                                         max="100"
                                         value={addDiscountPct}
@@ -775,17 +830,20 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                 </div>
                             </div>
 
-                            {/* Botón Agregar Ítem */}
-                            <div className="pt-2">
+                            {/* Botones Agregar Ítem y Servicio de Lentes (Óptica) */}
+                            <div className="pt-2 flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
                                     onClick={handleAddLineItem}
                                     disabled={!selectedProdId && !prodSearchInput.trim()}
-                                    className="bg-white hover:bg-[#FAF8F5] text-[#161616] border border-[#E2DFD7] font-mono font-bold text-xs py-2 px-4 rounded-none transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1.5 shadow-xs uppercase tracking-wider"
+                                    className="bg-white hover:bg-[#FAF8F5] text-[#161616] border border-[#E2DFD7] font-mono font-bold text-xs py-2.5 px-4 rounded-none transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1.5 shadow-xs uppercase tracking-wider"
                                 >
                                     <span className="material-symbols-outlined text-[16px] text-[#D9381E]">add_circle</span>
                                     + Agregar Ítem a Cotización
                                 </button>
+                                {vertical === 'optica' && (
+                                    <OpticaStep2Actions onAddLensService={handleAddLensServiceItem} />
+                                )}
                             </div>
 
                             {/* Lista de Ítems Agregados con edición en línea */}
@@ -804,10 +862,36 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                         </thead>
                                         <tbody className="divide-y divide-[#E2DFD7]">
                                             {lineItems.map((item, idx) => (
-                                                <tr key={idx} className="hover:bg-[#FAF8F5]/60">
+                                                <React.Fragment key={idx}>
+                                                <tr className="hover:bg-[#FAF8F5]/60">
                                                     <td className="p-2 font-semibold text-[#161616]">
-                                                        {item.name}
-                                                        {item.sku ? <span className="text-[10px] text-[#76746E] font-mono ml-1">({item.sku})</span> : null}
+                                                        {item.product_type === 'lens' ? (
+                                                            <div className="space-y-1">
+                                                                <span className="text-[10px] text-[#161616] font-bold uppercase tracking-wider flex items-center gap-1">
+                                                                    <span className="material-symbols-outlined text-[14px] text-[#D9381E]">visibility</span>
+                                                                    CONCEPTO DEL SERVICIO DE LENTES
+                                                                </span>
+                                                                <input
+                                                                    type="text"
+                                                                    value={item.name}
+                                                                    onChange={(e) => {
+                                                                        const nextName = e.target.value;
+                                                                        setLineItems(prev => {
+                                                                            const copy = [...prev];
+                                                                            copy[idx] = { ...copy[idx], name: nextName };
+                                                                            return copy;
+                                                                        });
+                                                                    }}
+                                                                    placeholder={DEFAULT_LENS_SERVICE_NAME}
+                                                                    className="w-full bg-[#FAF8F5] border border-[#161616] px-2.5 py-1.5 text-xs text-[#161616] font-bold outline-none rounded-none font-sans"
+                                                                />
+                                                            </div>
+                                                        ) : (
+                                                            <>
+                                                                {item.name}
+                                                                {item.sku ? <span className="text-[10px] text-[#76746E] font-mono ml-1">({item.sku})</span> : null}
+                                                            </>
+                                                        )}
                                                     </td>
                                                     <td className="p-2 text-center">
                                                         <input
@@ -830,6 +914,7 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                                     <td className="p-2 text-right">
                                                         <input
                                                             type="number"
+                                                            step="any"
                                                             min="0"
                                                             value={item.unit_price}
                                                             onChange={(e) => {
@@ -848,6 +933,7 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                                     <td className="p-2 text-center">
                                                         <input
                                                             type="number"
+                                                            step="any"
                                                             min="0"
                                                             max="100"
                                                             value={item.discount_pct || 0}
@@ -875,6 +961,23 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                                         </button>
                                                     </td>
                                                 </tr>
+                                                {vertical === 'optica' && item.product_type === 'lens' && (
+                                                    <tr className="bg-[#FAF8F5]/50">
+                                                        <td colSpan={6} className="px-2 pb-3 pt-0">
+                                                            <OpticaItemFields
+                                                                item={{
+                                                                    productType: item.product_type,
+                                                                    lensDesign: item.lens_design,
+                                                                    lensMaterial: item.lens_material,
+                                                                    lensTreatment: item.lens_treatment,
+                                                                }}
+                                                                index={idx}
+                                                                handleItemChange={handleLensFieldChange}
+                                                            />
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                                </React.Fragment>
                                             ))}
                                         </tbody>
                                     </table>
@@ -1053,7 +1156,19 @@ export const LinkCotizaciones: React.FC<QuotesModuleProps> = ({ clientId: rawCli
                                 <tbody className="divide-y divide-[#E2DFD7]">
                                     {(typeof viewQuote.items === 'string' ? JSON.parse(viewQuote.items) : (viewQuote.items || [])).map((it: QuoteItem, idx: number) => (
                                         <tr key={idx}>
-                                            <td className="py-2 text-[#161616] font-medium">{it.name}</td>
+                                            <td className="py-2 text-[#161616] font-medium">
+                                                {it.name}
+                                                {vertical === 'optica' && (
+                                                    <OpticaItemSummary
+                                                        item={{
+                                                            productType: it.product_type,
+                                                            lensDesign: it.lens_design,
+                                                            lensMaterial: it.lens_material,
+                                                            lensTreatment: it.lens_treatment,
+                                                        }}
+                                                    />
+                                                )}
+                                            </td>
                                             <td className="py-2 text-center font-mono">{it.quantity}</td>
                                             <td className="py-2 text-right font-mono">{formatCOP(it.unit_price)}</td>
                                             <td className="py-2 text-right font-mono font-bold text-[#161616]">{formatCOP(it.subtotal)}</td>

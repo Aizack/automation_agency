@@ -85,6 +85,9 @@ import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
+import { getTenantLocalDateStr } from '../utils/dateTime';
+import { computeCashShiftSummary } from '../services/cashShiftSummaryService';
+import { recordCashShiftDifferenceEntry } from '../services/accountingAutomationService';
 
 export function registerCashShiftsRoutes(app: Express) {
   // --- SAAS ERP: ARQUEO Y RELEVO DE CAJA (TURNOS DE EMPLEADOS) ---
@@ -125,110 +128,29 @@ export function registerCashShiftsRoutes(app: Express) {
         return res.json({ success: true, isOpen: false, currentShift: null });
       }
 
-      const startTime = openShift.start_time;
-
-      // Calcular ventas en efectivo desde el inicio del turno (o del día si no hubo turno previo cerrado)
-      const salesQuery = await pool.query(
-        `SELECT 
-           LOWER(COALESCE(payment_method, 'efectivo')) as method,
-           COALESCE(SUM(total_amount), 0)::numeric as total
-         FROM invoices
-         WHERE client_id = $1 
-           AND status NOT IN ('cancelled', 'annulled', 'anulada')
-           AND (
-             created_at >= $2 
-             OR (
-               created_at >= DATE_TRUNC('day', $2)
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_shifts prev_cs 
-                 WHERE prev_cs.client_id = $1 
-                   AND prev_cs.status = 'closed' 
-                   AND prev_cs.end_time > invoices.created_at
-               )
-             )
-           )
-         GROUP BY LOWER(COALESCE(payment_method, 'efectivo'))`,
-        [clientId, startTime]
-      );
-
-      let cashSales = 0;
-      let cardSales = 0;
-      let transferSales = 0;
-
-      for (const row of salesQuery.rows) {
-        const amt = parseFloat(row.total || '0');
-        if (row.method === 'efectivo' || row.method === 'contado') cashSales += amt;
-        else if (row.method.includes('tarjeta')) cardSales += amt;
-        else transferSales += amt;
-      }
-
-      // Cuotas / abonos de crédito cobrados en efectivo durante el turno (filtrado estricto)
-      const installmentsQuery = await pool.query(
-        `SELECT 
-           LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'transferencia')) as method,
-           COALESCE(SUM(ii.paid_amount), 0)::numeric as total
-         FROM invoice_installments ii
-         JOIN invoices i ON i.id = ii.invoice_id
-         WHERE i.client_id = $1 
-           AND ii.status IN ('paid', 'partially_paid')
-           AND i.payment_method IN ('credito', 'cuotas')
-           AND (
-             ii.paid_at >= $2
-             OR (
-               ii.paid_at >= DATE_TRUNC('day', $2)
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_shifts prev_cs 
-                 WHERE prev_cs.client_id = $1 
-                   AND prev_cs.status = 'closed' 
-                   AND prev_cs.end_time > ii.paid_at
-               )
-             )
-           )
-         GROUP BY LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'transferencia'))`,
-        [clientId, startTime]
-      );
-      for (const row of installmentsQuery.rows) {
-        const amt = parseFloat(row.total || '0');
-        if (row.method === 'efectivo' || row.method === 'contado') cashSales += amt;
-        else if (row.method.includes('tarjeta')) cardSales += amt;
-        else transferSales += amt;
-      }
-
-      // Calcular gastos en efectivo registrados desde el inicio del turno (solo pagos de caja menor/efectivo)
-      const expensesQuery = await pool.query(
-        `SELECT COALESCE(SUM(amount), 0)::numeric as total_expenses
-         FROM monthly_fixed_expenses
-         WHERE client_id = $1 
-           AND LOWER(COALESCE(payment_method, 'transferencia')) IN ('efectivo', 'efectivo_caja')
-           AND (
-             created_at >= $2
-             OR (
-               created_at >= DATE_TRUNC('day', $2)
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_shifts prev_cs 
-                 WHERE prev_cs.client_id = $1 
-                   AND prev_cs.status = 'closed' 
-                   AND prev_cs.end_time > monthly_fixed_expenses.created_at
-               )
-             )
-           )`,
-        [clientId, startTime]
-      );
-      const cashExpenses = parseFloat(expensesQuery.rows[0]?.total_expenses || '0');
+      const summary = await computeCashShiftSummary({
+        clientId: String(clientId),
+        startTime: openShift.start_time,
+        usePreviousShiftCutoff: true,
+        includeDetails: false,
+      });
 
       const initialBase = parseFloat(openShift.initial_cash || '0');
-      const expectedCash = initialBase + cashSales - cashExpenses;
+      const expectedCash = initialBase + summary.cashSales - summary.totalOutflowsFrom110505;
 
       res.json({
         success: true,
         isOpen: true,
         currentShift: {
           ...openShift,
-          live_cash_sales: cashSales,
-          live_card_sales: cardSales,
-          live_transfer_sales: transferSales,
-          live_total_sales: cashSales + cardSales + transferSales,
-          live_cash_expenses: cashExpenses,
+          live_cash_sales: summary.cashSales,
+          live_card_sales: summary.cardSales,
+          live_transfer_sales: summary.transferSales,
+          live_total_sales: summary.totalSales,
+          live_cash_expenses: summary.cashExpenses,
+          live_cash_transfers: summary.cashTransfers,
+          live_cash_advances: summary.cashAdvances,
+          live_cash_outflows_other: summary.cashRefundsAndTreasuryOutflows,
           live_expected_cash: expectedCash
         }
       });
@@ -337,101 +259,16 @@ export function registerCashShiftsRoutes(app: Express) {
       }
 
       const currentShift = shiftQuery.rows[0];
-      const startTime = currentShift.start_time;
+      const summary = await computeCashShiftSummary({
+        clientId: String(clientId),
+        startTime: currentShift.start_time,
+        usePreviousShiftCutoff: true,
+        includeDetails: false,
+      });
 
-      // Calcular ventas desde el inicio del turno (o del día si no hubo turno previo cerrado)
-      const salesQuery = await pool.query(
-        `SELECT 
-           LOWER(COALESCE(payment_method, 'efectivo')) as method,
-           COALESCE(SUM(total_amount), 0)::numeric as total
-         FROM invoices
-         WHERE client_id = $1 
-           AND status NOT IN ('cancelled', 'annulled', 'anulada')
-           AND (
-             created_at >= $2 
-             OR (
-               created_at >= DATE_TRUNC('day', $2)
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_shifts prev_cs 
-                 WHERE prev_cs.client_id = $1 
-                   AND prev_cs.status = 'closed' 
-                   AND prev_cs.end_time > invoices.created_at
-               )
-             )
-           )
-         GROUP BY LOWER(COALESCE(payment_method, 'efectivo'))`,
-        [clientId, startTime]
-      );
-
-      let cashSales = 0;
-      let cardSales = 0;
-      let transferSales = 0;
-
-      for (const row of salesQuery.rows) {
-        const amt = parseFloat(row.total || '0');
-        if (row.method === 'efectivo' || row.method === 'contado') cashSales += amt;
-        else if (row.method.includes('tarjeta')) cardSales += amt;
-        else transferSales += amt;
-      }
-
-      // Cuotas / abonos de crédito cobrados en efectivo durante el turno (filtrado estricto)
-      const installmentsQuery = await pool.query(
-        `SELECT 
-           LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'transferencia')) as method,
-           COALESCE(SUM(ii.paid_amount), 0)::numeric as total
-         FROM invoice_installments ii
-         JOIN invoices i ON i.id = ii.invoice_id
-         WHERE i.client_id = $1 
-           AND ii.status IN ('paid', 'partially_paid')
-           AND i.payment_method IN ('credito', 'cuotas')
-           AND (
-             ii.paid_at >= $2
-             OR (
-               ii.paid_at >= DATE_TRUNC('day', $2)
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_shifts prev_cs 
-                 WHERE prev_cs.client_id = $1 
-                   AND prev_cs.status = 'closed' 
-                   AND prev_cs.end_time > ii.paid_at
-               )
-             )
-           )
-         GROUP BY LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'transferencia'))`,
-        [clientId, startTime]
-      );
-      for (const row of installmentsQuery.rows) {
-        const amt = parseFloat(row.total || '0');
-        if (row.method === 'efectivo' || row.method === 'contado') cashSales += amt;
-        else if (row.method.includes('tarjeta')) cardSales += amt;
-        else transferSales += amt;
-      }
-
-      // Gastos en efectivo (filtrado estricto por método de pago efectivo de caja)
-      const expensesQuery = await pool.query(
-        `SELECT COALESCE(SUM(amount), 0)::numeric as total_expenses
-         FROM monthly_fixed_expenses
-         WHERE client_id = $1 
-           AND LOWER(COALESCE(payment_method, 'transferencia')) IN ('efectivo', 'efectivo_caja')
-           AND (
-             created_at >= $2
-             OR (
-               created_at >= DATE_TRUNC('day', $2)
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_shifts prev_cs 
-                 WHERE prev_cs.client_id = $1 
-                   AND prev_cs.status = 'closed' 
-                   AND prev_cs.end_time > monthly_fixed_expenses.created_at
-               )
-             )
-           )`,
-        [clientId, startTime]
-      );
-      const cashExpenses = parseFloat(expensesQuery.rows[0]?.total_expenses || '0');
-
-      const totalSales = cashSales + cardSales + transferSales;
       const reportedCash = parseFloat(reportedCashInDrawer || '0');
       const baseCash = parseFloat(currentShift.initial_cash || '0');
-      const expectedCash = baseCash + cashSales - cashExpenses;
+      const expectedCash = baseCash + summary.cashSales - summary.totalOutflowsFrom110505;
       const cashDiff = reportedCash - expectedCash;
 
       const pcTime = pcTimestamp ? new Date(pcTimestamp) : new Date();
@@ -448,22 +285,24 @@ export function registerCashShiftsRoutes(app: Express) {
              total_transfer_sales = $5,
              total_sales = $6,
              cash_expenses = $7,
-             expected_cash = $8,
-             reported_cash_in_drawer = $9,
-             cash_difference = $10,
+             cash_transfers = $8,
+             expected_cash = $9,
+             reported_cash_in_drawer = $10,
+             cash_difference = $11,
              status = 'closed',
-             notes = CASE WHEN $11 != '' THEN COALESCE(notes || E'\n', '') || $11 ELSE notes END,
+             notes = CASE WHEN $12 != '' THEN COALESCE(notes || E'\\n', '') || $12 ELSE notes END,
              confirmed_at = NOW()
-         WHERE id = $12 AND client_id = $13
+         WHERE id = $13 AND client_id = $14
          RETURNING *`,
         [
           String(closedByName).trim(),
           employeeInName ? String(employeeInName).trim() : null,
-          cashSales,
-          cardSales,
-          transferSales,
-          totalSales,
-          cashExpenses,
+          summary.cashSales,
+          summary.cardSales,
+          summary.transferSales,
+          summary.totalSales,
+          summary.cashExpenses + summary.cashAdvances + summary.cashRefundsAndTreasuryOutflows,
+          summary.cashTransfers,
           expectedCash,
           reportedCash,
           cashDiff,
@@ -472,6 +311,18 @@ export function registerCashShiftsRoutes(app: Express) {
           clientId
         ]
       );
+
+      if (Math.abs(cashDiff) >= 1) {
+        recordCashShiftDifferenceEntry({
+          clientId: String(clientId),
+          shiftId: String(currentShift.id),
+          cashDifference: cashDiff,
+          shiftDate: summary.shiftLocalDate,
+          createdBy: String(closedByName).trim(),
+        }).catch((accErr: unknown) => {
+          console.warn('[Accounting Hook CashShiftDiff]:', accErr instanceof Error ? accErr.message : String(accErr));
+        });
+      }
 
       res.json({
         success: true,
@@ -508,32 +359,17 @@ export function registerCashShiftsRoutes(app: Express) {
       const serverTime = new Date();
       const clockDriftSeconds = isNaN(pcTime.getTime()) ? 0 : Math.round(Math.abs(serverTime.getTime() - pcTime.getTime()) / 1000);
 
-      // Calcular ventas del día en efectivo, tarjeta y transferencia
-      const salesQuery = await pool.query(
-        `SELECT 
-           LOWER(COALESCE(payment_method, 'efectivo')) as method,
-           COALESCE(SUM(total_amount), 0)::numeric as total
-         FROM invoices
-         WHERE client_id = $1 AND DATE(created_at) = CURRENT_DATE AND status NOT IN ('cancelled', 'annulled', 'anulada')
-         GROUP BY LOWER(COALESCE(payment_method, 'efectivo'))`,
-        [clientId]
-      );
+      const todayBogota = getTenantLocalDateStr('America/Bogota', serverTime);
+      const summary = await computeCashShiftSummary({
+        clientId: String(clientId),
+        startTime: `${todayBogota}T00:00:00-05:00`,
+        usePreviousShiftCutoff: false,
+        includeDetails: false,
+      });
 
-      let cashSales = 0;
-      let cardSales = 0;
-      let transferSales = 0;
-
-      for (const row of salesQuery.rows) {
-        const amt = parseFloat(row.total || '0');
-        if (row.method === 'efectivo' || row.method === 'contado') cashSales += amt;
-        else if (row.method.includes('tarjeta')) cardSales += amt;
-        else transferSales += amt;
-      }
-
-      const totalSales = cashSales + cardSales + transferSales;
       const reportedCash = parseFloat(reportedCashInDrawer || '0');
       const baseCash = parseFloat(initialCash || '0');
-      const expectedCash = baseCash + cashSales;
+      const expectedCash = baseCash + summary.cashSales - summary.totalOutflowsFrom110505;
       const cashDiff = reportedCash - expectedCash;
 
       const insertResult = await pool.query(
@@ -541,9 +377,10 @@ export function registerCashShiftsRoutes(app: Express) {
            client_id, employee_out_id, employee_out_name, employee_in_id, employee_in_name,
            opened_by_name, closed_by_name,
            initial_cash, total_cash_sales, total_card_sales, total_transfer_sales, total_sales,
+           cash_expenses, cash_transfers,
            reported_cash_in_drawer, expected_cash, cash_difference, status, notes, client_timestamp, server_timestamp, clock_drift_seconds
          )
-         VALUES ($1, $2, $3, $4, $5, $3, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pending_confirmation', $14, $15, $16, $17)
+         VALUES ($1, $2, $3, $4, $5, $3, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'pending_confirmation', $16, $17, $18, $19)
          RETURNING *`,
         [
           clientId,
@@ -552,10 +389,12 @@ export function registerCashShiftsRoutes(app: Express) {
           employeeInId || null,
           employeeInName,
           baseCash,
-          cashSales,
-          cardSales,
-          transferSales,
-          totalSales,
+          summary.cashSales,
+          summary.cardSales,
+          summary.transferSales,
+          summary.totalSales,
+          summary.cashExpenses + summary.cashAdvances + summary.cashRefundsAndTreasuryOutflows,
+          summary.cashTransfers,
           reportedCash,
           expectedCash,
           cashDiff,
@@ -590,127 +429,31 @@ export function registerCashShiftsRoutes(app: Express) {
       }
 
       const shift = shiftRes.rows[0];
-      const startTime = shift.start_time;
-      const endTime = shift.end_time || null;
+      const summary = await computeCashShiftSummary({
+        clientId: String(clientId),
+        startTime: shift.start_time,
+        endTime: shift.status === 'open' ? null : (shift.end_time || null),
+        usePreviousShiftCutoff: true,
+        includeDetails: true,
+      });
 
-      // 1. Facturas en efectivo durante el turno
-      const invoicesRes = await pool.query(
-        `SELECT id, invoice_number, total_amount, payment_method, created_at, customer_name, customer_phone
-         FROM invoices
-         WHERE client_id = $1 
-           AND status NOT IN ('cancelled', 'annulled', 'anulada')
-           AND LOWER(COALESCE(payment_method, 'efectivo')) IN ('efectivo', 'contado')
-           AND created_at >= $2 
-           AND ($3::timestamp IS NULL OR created_at <= $3)
-         ORDER BY created_at ASC`,
-        [clientId, startTime, endTime]
-      );
-
-      // 2. Abonos a créditos cobrados en efectivo durante el turno
-      const installmentsRes = await pool.query(
-        `SELECT ii.id, ii.paid_amount, ii.paid_at, ii.payment_method, ii.installment_number, i.invoice_number, i.customer_name
-         FROM invoice_installments ii
-         JOIN invoices i ON i.id = ii.invoice_id
-         WHERE i.client_id = $1 
-           AND ii.status IN ('paid', 'partially_paid')
-           AND LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'transferencia')) IN ('efectivo', 'contado')
-           AND ii.paid_at >= $2 
-           AND ($3::timestamp IS NULL OR ii.paid_at <= $3)
-         ORDER BY ii.paid_at ASC`,
-        [clientId, startTime, endTime]
-      );
-
-      // 3. Gastos pagados en efectivo de caja menor
-      const expensesRes = await pool.query(
-        `SELECT id, concept, category, amount, created_at, notes, payment_method
-         FROM monthly_fixed_expenses
-         WHERE client_id = $1 
-           AND LOWER(COALESCE(payment_method, 'transferencia')) IN ('efectivo', 'efectivo_caja')
-           AND created_at >= $2 
-           AND ($3::timestamp IS NULL OR created_at <= $3)
-         ORDER BY created_at ASC`,
-        [clientId, startTime, endTime]
-      );
-
-      // 4. Anticipos a empleados entregados en efectivo
-      let advancesRows: any[] = [];
-      try {
-        const advancesRes = await pool.query(
-          `SELECT ea.id, ea.amount, ea.delivered_at, ea.payment_method, ea.notes,
-                  COALESCE(NULLIF(TRIM(CONCAT(e.name, ' ', e.last_name)), ''), 'Empleado') as employee_name
-           FROM employee_advances ea
-           LEFT JOIN employees e ON ea.employee_id = e.id
-           WHERE ea.client_id = $1 
-             AND ea.status = 'delivered'
-             AND LOWER(COALESCE(ea.payment_method, 'transferencia')) IN ('efectivo', 'efectivo_caja')
-             AND ea.delivered_at >= $2 
-             AND ($3::timestamp IS NULL OR ea.delivered_at <= $3)
-           ORDER BY ea.delivered_at ASC`,
-          [clientId, startTime, endTime]
-        );
-        advancesRows = advancesRes.rows;
-      } catch (e) {
-        advancesRows = [];
-      }
-
-      const incomes = [
-        ...invoicesRes.rows.map(inv => ({
-          id: inv.id,
-          time: inv.created_at,
-          type: 'Factura POS / Venta',
-          doc_number: `Factura #${inv.invoice_number}`,
-          entity_name: inv.customer_name || 'Cliente Mostrador',
-          amount: parseFloat(inv.total_amount || '0'),
-          payment_method: inv.payment_method || 'efectivo'
-        })),
-        ...installmentsRes.rows.map(inst => ({
-          id: inst.id,
-          time: inst.paid_at,
-          type: 'Abono Cuota Crédito',
-          doc_number: `Cuota #${inst.installment_number} (Factura #${inst.invoice_number})`,
-          entity_name: inst.customer_name || 'Cliente Cartera',
-          amount: parseFloat(inst.paid_amount || '0'),
-          payment_method: inst.payment_method || 'efectivo'
-        }))
-      ].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
-
-      const expenses = [
-        ...expensesRes.rows.map(exp => ({
-          id: exp.id,
-          time: exp.created_at,
-          type: 'Gasto de Caja Menor',
-          doc_number: exp.category ? `Categoría: ${exp.category}` : 'Gasto Operativo',
-          entity_name: exp.concept,
-          notes: exp.notes,
-          amount: parseFloat(exp.amount || '0'),
-          payment_method: exp.payment_method || 'efectivo'
-        })),
-        ...advancesRows.map(adv => ({
-          id: adv.id,
-          time: adv.delivered_at,
-          type: 'Anticipo de Nómina',
-          doc_number: 'Anticipo de Sueldo',
-          entity_name: adv.employee_name,
-          notes: adv.notes,
-          amount: parseFloat(adv.amount || '0'),
-          payment_method: adv.payment_method || 'efectivo'
-        }))
-      ].sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
-
-      const totalCashIncomes = incomes.reduce((sum, item) => sum + item.amount, 0);
-      const totalCashExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
+      const totalCashIncomes = summary.incomes.reduce((sum, item) => sum + item.amount, 0);
+      const totalCashExpenses = summary.expenses.reduce((sum, item) => sum + item.amount, 0);
+      const totalCashTransfers = summary.transfers.reduce((sum, item) => sum + item.amount, 0);
       const initialCash = parseFloat(shift.initial_cash || '0');
-      const expectedCash = initialCash + totalCashIncomes - totalCashExpenses;
+      const expectedCash = initialCash + totalCashIncomes - totalCashExpenses - totalCashTransfers;
 
       res.json({
         success: true,
         shift,
-        incomes,
-        expenses,
+        incomes: summary.incomes,
+        expenses: summary.expenses,
+        transfers: summary.transfers,
         summary: {
           initial_cash: initialCash,
           total_cash_incomes: totalCashIncomes,
           total_cash_expenses: totalCashExpenses,
+          total_cash_transfers: totalCashTransfers,
           expected_cash: expectedCash,
           reported_cash_in_drawer: parseFloat(shift.reported_cash_in_drawer || '0'),
           cash_difference: parseFloat(shift.cash_difference || '0'),
@@ -728,6 +471,26 @@ export function registerCashShiftsRoutes(app: Express) {
   app.put('/api/clients/:clientId/cash-shifts/:shiftId/confirm', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId, shiftId } = req.params;
+      const existingRes = await pool.query(
+        `SELECT id, status, cash_difference, shift_date, start_time, server_timestamp, employee_in_name, closed_by_name
+         FROM cash_shifts
+         WHERE client_id = $1 AND id = $2
+         LIMIT 1`,
+        [clientId, shiftId]
+      );
+      if (existingRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Turno de caja no encontrado.' });
+      }
+      const prevShift = existingRes.rows[0] as {
+        status: string;
+        cash_difference?: string;
+        shift_date?: Date | string;
+        start_time?: Date | string;
+        server_timestamp?: Date | string;
+        employee_in_name?: string;
+        closed_by_name?: string;
+      };
+
       const result = await pool.query(
         `UPDATE cash_shifts 
          SET status = 'confirmed', confirmed_at = NOW() 
@@ -736,8 +499,21 @@ export function registerCashShiftsRoutes(app: Express) {
         [clientId, shiftId]
       );
 
-      if (result.rows.length === 0) {
-        return res.status(404).json({ success: false, error: 'Turno de caja no encontrado.' });
+      const diffAmt = Number(prevShift.cash_difference || 0);
+      if (prevShift.status === 'pending_confirmation' && Math.abs(diffAmt) >= 1) {
+        const shiftDate = getTenantLocalDateStr(
+          'America/Bogota',
+          new Date(prevShift.start_time || prevShift.server_timestamp || Date.now())
+        );
+        await recordCashShiftDifferenceEntry({
+          clientId: String(clientId),
+          shiftId: String(shiftId),
+          cashDifference: diffAmt,
+          shiftDate,
+          createdBy: String(prevShift.employee_in_name || prevShift.closed_by_name || 'Sistema'),
+        }).catch((accErr: unknown) => {
+          console.warn('[Accounting Hook CashShiftConfirm]:', accErr instanceof Error ? accErr.message : String(accErr));
+        });
       }
 
       res.json({ success: true, shift: result.rows[0] });

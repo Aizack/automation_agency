@@ -194,6 +194,35 @@ export async function sendEmailForClient(
 }
 
 /**
+ * Envía un correo transaccional desde el mailer oficial de la plataforma Frant ERP / Diaz Lab
+ * (para preaviso Ley 1480, mora y confirmaciones SaaS independientes del correo Gmail del tenant).
+ */
+export async function sendPlatformEmail(options: {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const transporter = getTransporter();
+    if (!transporter) {
+      return { success: false, error: 'Transporte SMTP oficial de plataforma no configurado en .env.' };
+    }
+    const systemFrom = process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.GMAIL_USER || 'contacto@diazlab.online';
+    await transporter.sendMail({
+      from: `"Frant ERP Facturación" <${systemFrom}>`,
+      to: options.to,
+      subject: options.subject,
+      text: options.text,
+      html: options.html,
+    });
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error enviando correo de plataforma.' };
+  }
+}
+
+/**
  * Envía un código OTP de autenticación de doble factor (MFA) por correo electrónico.
  */
 export async function sendEmailOtp(to: string, code: string): Promise<{ success: boolean; error?: string }> {

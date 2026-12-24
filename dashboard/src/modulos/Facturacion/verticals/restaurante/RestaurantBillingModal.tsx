@@ -40,8 +40,6 @@ export const RestaurantBillingModal: React.FC<RestaurantBillingModalProps> = ({
     onInvoiceCreated,
     initialInvoiceNumber
 }) => {
-    if (!isOpen) return null;
-
     const [activeTab, setActiveTab] = useState<RestaurantBillingTab>('mesas');
     const [loading, setLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -126,8 +124,9 @@ export const RestaurantBillingModal: React.FC<RestaurantBillingModalProps> = ({
     };
 
     useEffect(() => {
+        if (!isOpen) return;
         fetchRestaurantData();
-    }, [clientId]);
+    }, [clientId, isOpen]);
 
     const handleSelectTableWithOrders = (table: any, currentKds: any[]) => {
         setSelectedTable(table);
@@ -345,6 +344,8 @@ export const RestaurantBillingModal: React.FC<RestaurantBillingModalProps> = ({
             setSubmitting(false);
         }
     };
+
+    if (!isOpen) return null;
 
     return createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#161616]/70 backdrop-blur-xs p-2 sm:p-4 animate-fade-in">
@@ -793,6 +794,7 @@ export const RestaurantBillingModal: React.FC<RestaurantBillingModalProps> = ({
                                         <span>Propina Sugerida:</span>
                                         <input
                                             type="number"
+                                            step="any"
                                             min="0"
                                             max="30"
                                             value={tipPercentage}
@@ -873,6 +875,7 @@ export const RestaurantBillingModal: React.FC<RestaurantBillingModalProps> = ({
                                             <label className="text-[9px] text-[#76746E] uppercase">Recibido en Efectivo</label>
                                             <input
                                                 type="number"
+                                                step="any"
                                                 value={cashReceived}
                                                 onChange={e => setCashReceived(e.target.value)}
                                                 placeholder="$ 0"
@@ -894,6 +897,7 @@ export const RestaurantBillingModal: React.FC<RestaurantBillingModalProps> = ({
                         <div className="pt-4 border-t border-[#E2DFD7]">
                             <button
                                 type="button"
+                                data-tour="btn-rest-pos-cobrar"
                                 disabled={submitting || (activeSelectedItems.length === 0 && !selectedDelivery)}
                                 onClick={handleProcessPayment}
                                 className="w-full py-3.5 bg-[#D9381E] hover:bg-[#B82E17] text-white font-mono font-bold text-xs uppercase tracking-wider transition cursor-pointer shadow-md disabled:opacity-50 flex items-center justify-center gap-2 border-0"

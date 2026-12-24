@@ -19,6 +19,8 @@ import {
 import { encryptToken, decryptToken, signOAuthState, verifyOAuthState } from '../services/cryptoService';
 import { GEMINI_LITE_PRIMARY, GEMINI_LITE_MODELS, buildGeminiConfig } from '../config/geminiModels';
 import { runFactusDianTestSet, emitFactusInvoice } from '../services/factusService';
+import { annulInvoiceWithAccounting, ServiceHttpError } from '../services/invoiceLifecycleService';
+import { getOnboardingGuideState, saveOnboardingGuideProgress } from '../services/onboardingGuideService';
 import {
   generate6DigitOtp,
   generateBackupCodes,
@@ -79,6 +81,10 @@ import { getClientConfigById } from '../core/config';
 import { asyncHandler } from '../middlewares/errorHandler';
 import { StructuredLogger } from '../utils/structuredLogger';
 import { verifyPassword, hashPassword, isHashedPassword } from '../utils/passwordUtils';
+import { resolveRolePermissions, isSuperAdminUser } from '../config/rolePermissions';
+import { requirePlanFeature } from '../middlewares/planFeatureMiddleware';
+import { setTenantBillingAccess } from '../services/subscriptionService';
+import { DEFAULT_CLIENT_ACTIVE_TOOLS, normalizePlanTier } from '../config/planCatalog';
 import { runAutoFixAgent } from '../agents/autoFixAgent';
 import { getPublicCatalog, createCatalogOrder } from '../services/catalogService';
 import { SupportAiService } from '../services/supportAiService';
@@ -194,7 +200,10 @@ app.post('/api/clients', authenticateToken as any, requireRole(['superadmin', 'a
       contact_name,
       category,
       country,
-      country_code
+      country_code,
+      plan_tier,
+      is_billing_exempt,
+      billing_exempt_reason
     } = req.body;
 
     if (!name) {
@@ -231,7 +240,7 @@ app.post('/api/clients', authenticateToken as any, requireRole(['superadmin', 'a
       name, 
       phone_number: cleanPhone, 
       system_prompt: finalPrompt, 
-      active_tools: active_tools || [], 
+      active_tools: Array.isArray(active_tools) && active_tools.length > 0 ? active_tools : DEFAULT_CLIENT_ACTIVE_TOOLS, 
       agent_phone: agent_phone || null,
       drive_folder_id: finalDriveFolderId,
       username: username || null,
@@ -241,7 +250,10 @@ app.post('/api/clients', authenticateToken as any, requireRole(['superadmin', 'a
       is_activated: true,
       category: category || 'optica',
       country: finalCountry,
-      country_code: finalCountryCode
+      country_code: finalCountryCode,
+      plan_tier: plan_tier ? normalizePlanTier(plan_tier) : is_billing_exempt ? 'escala' : 'esencial',
+      is_billing_exempt: Boolean(is_billing_exempt),
+      billing_exempt_reason: billing_exempt_reason || null
     });
 
     // Sincronizar automáticamente el usuario administrador en `users` y `user_client_roles`
@@ -368,6 +380,44 @@ app.post('/api/clients/:id/activate', authenticateToken as any, requireRole(['su
   }
 });
 
+// 7.1 Actualizar acceso VIP Full Cortesía (Sin Cobro) o Plan comercial de una empresa (Exclusivo SuperAdmin)
+app.patch(
+  '/api/clients/:id/billing-access',
+  authenticateToken as any,
+  requireRole(['superadmin']) as any,
+  async (req: Request, res: Response) => {
+    try {
+      const authReq = req as AuthenticatedRequest;
+      if (!isSuperAdminUser(authReq.user)) {
+        return res.status(403).json({ success: false, error: 'Solo el SuperAdmin global puede modificar exenciones o planes manualmente.' });
+      }
+      const id = String(req.params.id);
+      const { isBillingExempt, billingExemptReason, planTier } = req.body || {};
+      const subscription = await setTenantBillingAccess({
+        clientId: id,
+        isBillingExempt: isBillingExempt !== undefined ? Boolean(isBillingExempt) : undefined,
+        billingExemptReason: billingExemptReason !== undefined ? billingExemptReason : undefined,
+        planTier: planTier ? normalizePlanTier(planTier) : undefined,
+        actorUserId: authReq.user?.userId || authReq.user?.id || null,
+        actorName: authReq.user?.username || 'SuperAdmin',
+      });
+      await logReqAudit(
+        authReq,
+        id,
+        'UPDATE_BILLING_ACCESS',
+        'Configuración',
+        `Actualizado acceso comercial / cortesía VIP de ${id}`,
+        { isBillingExempt: subscription.isBillingExempt, planTier: subscription.planTier },
+        'client',
+        id
+      ).catch(() => {});
+      res.json({ success: true, subscription });
+    } catch (error: any) {
+      res.status(400).json({ success: false, error: error.message });
+    }
+  }
+);
+
 // --- ENDPOINTS DE GESTIÓN DE ASESORES HUMANOS (CASCADA) ---
 
 // 7.1 Listar asesores de un cliente
@@ -384,7 +434,7 @@ app.get('/api/clients/:clientId/agents', authenticateToken as any, authorizeClie
   }
 });
 
-// 7.2 Agregar o actualizar asesor de un cliente
+// 7.2 Agregar o actualizar asesor de un cliente (normalizando indicativo WhatsApp)
 app.post('/api/clients/:clientId/agents', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId } = req.params;
@@ -394,14 +444,33 @@ app.post('/api/clients/:clientId/agents', authenticateToken as any, authorizeCli
       return res.status(400).json({ success: false, error: 'Campos requeridos incompletos.' });
     }
 
-    await pool.query(
-      `INSERT INTO agent_contacts (client_id, name, phone, priority) 
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (client_id, phone) 
-       DO UPDATE SET name = EXCLUDED.name, priority = EXCLUDED.priority`,
-      [clientId, name, phone, priority]
-    );
-    res.json({ success: true, message: 'Asesor agregado o actualizado correctamente.' });
+    const { normalizePhoneForWhatsApp } = await import('../services/trialRegistrationService');
+    const { findMatchingAgentByPhone } = await import('../services/humanTakeoverContextService');
+
+    const countryRes = await pool.query(`SELECT country_code FROM clients WHERE id = $1 LIMIT 1`, [clientId]);
+    const countryCode = String(countryRes.rows[0]?.country_code || '57');
+    const normalizedPhone = normalizePhoneForWhatsApp(String(phone), countryCode);
+    if (!normalizedPhone || normalizedPhone.length < 8) {
+      return res.status(400).json({ success: false, error: 'Número de WhatsApp inválido.' });
+    }
+
+    const existingAgent = await findMatchingAgentByPhone(String(clientId), normalizedPhone);
+    if (existingAgent) {
+      await pool.query(
+        `UPDATE agent_contacts SET name = $1, phone = $2, priority = $3 WHERE id = $4 AND client_id = $5`,
+        [String(name).trim(), normalizedPhone, Number(priority), existingAgent.id, clientId]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO agent_contacts (client_id, name, phone, priority) 
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (client_id, phone) 
+         DO UPDATE SET name = EXCLUDED.name, priority = EXCLUDED.priority`,
+        [clientId, String(name).trim(), normalizedPhone, Number(priority)]
+      );
+    }
+
+    res.json({ success: true, phone: normalizedPhone, message: 'Asesor agregado o actualizado correctamente.' });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -583,7 +652,7 @@ app.post('/api/clients/:id/sync-drive', authenticateToken as any, authorizeClien
 // Registro público de inquilinos (tiendas)
 app.post('/api/auth/register-client', async (req: Request, res: Response) => {
   try {
-    const { contact_name, username, password, phone_number, email, business_name, name, category, country, country_code, accept_terms } = req.body;
+    const { contact_name, username, password, phone_number, email, business_name, name, category, country, country_code, accept_terms, desired_plan, billing_cycle, has_dian } = req.body;
 
     if (!contact_name || !username || !password || !phone_number) {
       return res.status(400).json({ success: false, error: 'Faltan campos obligatorios para el registro.' });
@@ -631,14 +700,15 @@ app.post('/api/auth/register-client', async (req: Request, res: Response) => {
 
     await pool.query(`
       INSERT INTO clients (
-        id, name, phone_number, system_prompt, status, 
+        id, name, phone_number, system_prompt, active_tools, status, 
         username, password, email, contact_name, is_activated, category, drive_folder_id, country, country_code
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
     `, [
       clientId,
       finalBusinessName,
       cleanPhone,
       systemPrompt,
+      DEFAULT_CLIENT_ACTIVE_TOOLS,
       'active',
       username,
       password,
@@ -691,7 +761,23 @@ app.post('/api/auth/register-client', async (req: Request, res: Response) => {
       console.error("[register-client] Error sincronizando usuario en users:", userSyncErr);
     }
 
-    res.json({ success: true, message: 'Registro exitoso.', data: { clientId } });
+    // Inicializar automáticamente Trial de 14 días (Sandbox DIAN + dueño verificado en agent_contacts)
+    try {
+      const { initializeNewTenantTrial } = await import('../services/trialRegistrationService');
+      await initializeNewTenantTrial({
+        clientId,
+        contactName: contact_name,
+        rawPhone: cleanPhone,
+        countryCode: finalCountryCode,
+        desiredPlan: typeof desired_plan === 'string' ? desired_plan : undefined,
+        billingCycle: typeof billing_cycle === 'string' ? billing_cycle : undefined,
+        hasDian: has_dian !== false && has_dian !== '0' && has_dian !== 'false',
+      });
+    } catch (trialErr: any) {
+      console.warn('[Register API] No se pudo inicializar Trial automático:', trialErr?.message);
+    }
+
+    res.json({ success: true, message: 'Registro exitoso.', data: { clientId, trialDays: 14, planTier: 'trial' } });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -733,7 +819,10 @@ app.post('/api/clients/:clientId/register-business', authenticateToken as any, a
 app.put('/api/clients/:clientId/profile-settings', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId } = req.params;
-    const { name, nit, address, phone_number, email, invoice_footer, category, person_type } = req.body;
+    const {
+      name, nit, address, phone_number, email, invoice_footer, category, person_type,
+      tax_regime, default_tax_rate, prices_include_tax, is_withholding_agent, municipality_code, ciiu_code
+    } = req.body;
 
     await pool.query(`
       UPDATE clients 
@@ -745,8 +834,14 @@ app.put('/api/clients/:clientId/profile-settings', authenticateToken as any, aut
           email = $5, 
           invoice_footer = $6,
           category = COALESCE($7, category),
-          person_type = COALESCE($8, person_type)
-      WHERE id = $9
+          person_type = COALESCE($8, person_type),
+          tax_regime = COALESCE($9, tax_regime),
+          default_tax_rate = COALESCE($10, default_tax_rate),
+          prices_include_tax = COALESCE($11, prices_include_tax),
+          is_withholding_agent = COALESCE($12, is_withholding_agent),
+          municipality_code = COALESCE($13, municipality_code),
+          ciiu_code = COALESCE($14, ciiu_code)
+      WHERE id = $15
     `, [
       name || null, 
       nit || null, 
@@ -755,7 +850,13 @@ app.put('/api/clients/:clientId/profile-settings', authenticateToken as any, aut
       email || null, 
       invoice_footer || null, 
       category || null, 
-      person_type || null, 
+      person_type || null,
+      tax_regime || null,
+      default_tax_rate !== undefined && default_tax_rate !== '' ? Number(default_tax_rate) : null,
+      prices_include_tax !== undefined ? Boolean(prices_include_tax) : null,
+      is_withholding_agent !== undefined ? Boolean(is_withholding_agent) : null,
+      municipality_code || null,
+      ciiu_code || null,
       clientId
     ]);
 
@@ -1158,10 +1259,26 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     health.status = 'degraded';
   }
 
-  // Estado de WhatsApp
-  health.whatsapp = whatsappState.status || 'unknown';
-  if (whatsappState.status !== 'CONNECTED') {
-    health.status = health.status === 'error' ? 'error' : 'degraded';
+  // Estado de WhatsApp (Meta Cloud API oficial por defecto; Puppeteer solo si ENABLE_PUPPETEER_QR=true)
+  let metaCloudConfigured = Boolean(process.env.META_PHONE_NUMBER_ID && process.env.META_WA_TOKEN);
+  if (!metaCloudConfigured) {
+    try {
+      const mRes = await pool.query(
+        `SELECT 1 FROM clients WHERE meta_phone_number_id IS NOT NULL AND meta_wa_token IS NOT NULL LIMIT 1`
+      );
+      metaCloudConfigured = mRes.rows.length > 0;
+    } catch {
+      metaCloudConfigured = false;
+    }
+  }
+
+  if (metaCloudConfigured) {
+    health.whatsapp = 'META_CLOUD_API';
+  } else {
+    health.whatsapp = whatsappState.status || 'unknown';
+    if (process.env.ENABLE_PUPPETEER_QR === 'true' && whatsappState.status !== 'CONNECTED') {
+      health.status = health.status === 'error' ? 'error' : 'degraded';
+    }
   }
 
   const httpStatus = health.status === 'ok' ? 200 : health.status === 'degraded' ? 200 : 503;
@@ -1348,7 +1465,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
           }
         }
 
-        const permissions = Array.isArray(tenantUser.permissions_json?.modules) ? tenantUser.permissions_json.modules : [];
+        const permissions = resolveRolePermissions(tenantUser.tenant_role, tenantUser.permissions_json?.modules);
         const isSuperAdminUser = Boolean(tenantUser.is_global_admin || ((tenantUser.client_id === 'client_admin' || tenantUser.client_id === 'admin') && tenantUser.username.toLowerCase() === 'admin'));
         const sessionRole = isSuperAdminUser ? 'superadmin' : 'client';
         const sessionId = crypto.randomUUID();
@@ -1356,7 +1473,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
         await registerActiveSession('user', tenantUser.user_id, tenantUser.client_id, sessionId, req);
 
         const token = jwt.sign(
-          { id: tenantUser.client_id, userId: tenantUser.user_id, name: tenantUser.full_name || tenantUser.username, username: tenantUser.username, role: sessionRole, clientId: tenantUser.client_id, permissions, sessionId },
+          { id: tenantUser.client_id, userId: tenantUser.user_id, name: tenantUser.full_name || tenantUser.username, username: tenantUser.username, role: sessionRole, tenantRole: tenantUser.tenant_role, clientId: tenantUser.client_id, permissions, sessionId },
           JWT_SECRET,
           { expiresIn: '12h' }
         );
@@ -1417,7 +1534,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
           return res.status(403).json({ success: false, error: 'La tienda vinculada no está activa.' });
         }
 
-        const permissions = Array.isArray(empUser.allowed_modules) ? empUser.allowed_modules : [];
+        const permissions = resolveRolePermissions(empUser.employee_role, empUser.allowed_modules);
         const allowedBranches = Array.isArray(empUser.allowed_branches)
           ? empUser.allowed_branches
           : (typeof empUser.allowed_branches === 'string' ? JSON.parse(empUser.allowed_branches || '[]') : []);
@@ -1854,147 +1971,31 @@ app.post('/api/auth/mfa/update-methods', authenticateToken as any, async (req: R
 
 // ── Anulación Auditable de Facturas ──
 app.post('/api/clients/:clientId/invoices/:invoiceId/annul', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
-  const dbClient = await pool.connect();
   try {
-    await dbClient.query('BEGIN');
-    const { clientId, invoiceId } = req.params;
-    const { reason } = req.body;
     const reqUser = (req as any).user;
-
-    if (!reason || !reason.trim()) {
-      return res.status(400).json({ success: false, error: 'Debes proporcionar la razón de anulación de la factura.' });
+    const result = await annulInvoiceWithAccounting({
+      clientId: String(req.params.clientId),
+      invoiceId: String(req.params.invoiceId),
+      reason: String(req.body?.reason || ''),
+      userId: reqUser?.userId || reqUser?.id || reqUser?.employeeId || null,
+      userRole: reqUser?.role || 'admin',
+      userName: reqUser?.name || reqUser?.contact_name || reqUser?.username || 'Admin',
+    });
+    return res.json({ success: true, message: `Factura ${result.invoiceNumber} anulada correctamente. Stock devuelto a inventario.` });
+  } catch (err: unknown) {
+    if (err instanceof ServiceHttpError) {
+      return res.status(err.statusCode).json({ success: false, error: err.message });
     }
-
-    const invCheck = await dbClient.query(`SELECT id, status, invoice_number, customer_name FROM invoices WHERE client_id = $1 AND id = $2`, [clientId, invoiceId]);
-    if (invCheck.rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Factura no encontrada.' });
-    }
-
-    const inv = invCheck.rows[0];
-    if (inv.status === 'annulled') {
-      return res.status(400).json({ success: false, error: 'Esta factura ya fue anulada previamente.' });
-    }
-
-    await dbClient.query(`UPDATE invoices SET status = 'annulled', updated_at = NOW() WHERE client_id = $1 AND id = $2`, [clientId, invoiceId]);
-
-    const itemsRes = await dbClient.query(
-      `SELECT product_id, variant_id, quantity, product_name, product_type 
-       FROM invoice_items 
-       WHERE invoice_id = $1`, 
-      [invoiceId]
-    );
-
-    const isUUID = (val: any) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-    for (const item of itemsRes.rows) {
-      const qty = parseInt(item.quantity) || 1;
-      const validProdId = isUUID(item.product_id) ? item.product_id : null;
-      const validVariantId = isUUID(item.variant_id) ? item.variant_id : null;
-
-      // 1. Si tenía variante específica, devolver stock a la variante
-      if (validVariantId) {
-        await dbClient.query(
-          `UPDATE product_variants 
-           SET stock = stock + $1 
-           WHERE id = $2 AND client_id = $3`,
-          [qty, validVariantId, clientId]
-        );
-      }
-
-      // 2. Si tenía producto base, devolver stock al producto
-      if (validProdId) {
-        const prodRes = await dbClient.query(
-          `UPDATE products 
-           SET stock = stock + $1 
-           WHERE id = $2 AND client_id = $3
-           RETURNING stock, min_stock, name`,
-          [qty, validProdId, clientId]
-        );
-
-        const currentStock = prodRes.rows[0]?.stock || 0;
-        const prevStock = Math.max(0, currentStock - qty);
-
-        // Registrar movimiento de inventario en bitácora
-        try {
-          await dbClient.query(
-            `INSERT INTO stock_movements (client_id, product_id, movement_type, quantity, previous_stock, new_stock, reference_id, reference_type, notes, created_by)
-             VALUES ($1, $2, 'annulment_restock', $3, $4, $5, $6, 'invoice', $7, $8)`,
-            [
-              clientId, 
-              validProdId, 
-              qty, 
-              prevStock, 
-              currentStock, 
-              invoiceId, 
-              `Reintegro por anulación de factura ${inv.invoice_number}: ${reason.trim()}`, 
-              reqUser?.name || reqUser?.username || 'Admin'
-            ]
-          );
-        } catch (movErr) {
-          console.warn('[Invoice Annul] Warning al registrar stock_movement:', movErr);
-        }
-      }
-    }
-
-    // Cancelar órdenes de laboratorio asociadas si existían
-    try {
-      await dbClient.query(`UPDATE lab_jobs SET status = 'cancelled' WHERE invoice_id = $1 AND client_id = $2`, [invoiceId, clientId]);
-    } catch (labErr) {
-      // Ignorar si no aplica
-    }
-
-    // Cancelar cuotas asociadas en invoice_installments (Cartera)
-    try {
-      await dbClient.query(`UPDATE invoice_installments SET status = 'cancelled' WHERE invoice_id = $1`, [invoiceId]);
-    } catch (instErr) {
-      console.warn('[Invoice Annul] Warning al cancelar cuotas de cartera:', instErr);
-    }
-
-    // Registrar en tabla de anulaciones (Sanitización estricta de UUID para prevenir abortos en PostgreSQL)
-    const rawUserId = reqUser?.userId || reqUser?.id || reqUser?.employeeId || null;
-    const isValUUID = (val: any) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-    const annulledUserId = isValUUID(rawUserId) ? rawUserId : (isValUUID(reqUser?.userId) ? reqUser.userId : null);
-    const annulledUserName = reqUser?.name || reqUser?.contact_name || reqUser?.username || 'Admin';
-
-    await dbClient.query(
-      `INSERT INTO invoice_annulments (client_id, invoice_id, annulled_by_user_id, annulled_by_name, reason)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [clientId, invoiceId, isValUUID(rawUserId) ? rawUserId : (reqUser?.id || null), annulledUserName, reason.trim()]
-    );
-
-    // Registrar en bitácora de auditoría general
-    try {
-      await dbClient.query(`
-        INSERT INTO system_audit_logs (client_id, user_id, user_name, user_role, action, module, entity_type, entity_id, description, details)
-        VALUES ($1, $2, $3, $4, 'ANULAR_FACTURA', 'Facturación', 'invoice', $5, $6, $7)
-      `, [
-        clientId,
-        annulledUserId,
-        annulledUserName,
-        reqUser?.role || 'admin',
-        invoiceId,
-        `Anulación de factura ${inv.invoice_number} (Cliente: ${inv.customer_name || 'N/A'}). Motivo: ${reason.trim()}`,
-        JSON.stringify({ invoice_number: inv.invoice_number, reason: reason.trim(), items_restocked: itemsRes.rows.length })
-      ]);
-    } catch (auditErr) {
-      console.warn('[Invoice Annul] Warning al registrar auditoría:', auditErr);
-    }
-
-    await dbClient.query('COMMIT');
-    return res.json({ success: true, message: `Factura ${inv.invoice_number} anulada correctamente. Stock devuelto a inventario.` });
-  } catch (err: any) {
-    await dbClient.query('ROLLBACK');
+    const msg = err instanceof Error ? err.message : 'Error anulando factura';
     console.error('[Invoice Annul] Error anulando factura:', err);
-    return res.status(500).json({ success: false, error: err.message || 'Error anulando factura' });
-  } finally {
-    dbClient.release();
+    return res.status(500).json({ success: false, error: msg });
   }
 });
 
 // ── Carga e Integración IA de Hojas de Vida (AI CV Batch Onboarding) ──
 const cvUpload = multer({ dest: path.join(__dirname, '../uploads/cvs') });
 
-app.post('/api/clients/:clientId/employees/parse-cv-batch', authenticateToken as any, authorizeClientAccess as any, (cvUpload.array('cv_files', 10) as any), async (req: Request, res: Response) => {
+app.post('/api/clients/:clientId/employees/parse-cv-batch', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('payroll_full', 'Carga IA de Hojas de Vida (Plan Escala)'), (cvUpload.array('cv_files', 10) as any), async (req: Request, res: Response) => {
   try {
     const files = req.files as Express.Multer.File[];
     if (!files || files.length === 0) {
@@ -2115,23 +2116,7 @@ app.get('/api/me', authenticateToken as any, async (req: Request, res: Response)
       }
 
       const emp = employeeResult.rows[0];
-      const ROLE_PERMISSIONS: Record<string, string[]> = {
-        admin:        ['inventory', 'crm', 'billing', 'employees', 'appointments', 'formulas', 'lab', 'campaigns', 'suppliers', 'purchase_orders', 'cartera', 'domicilios', 'marketing', 'settings', 'contabilidad', 'registro_gastos'],
-        vendedor:     ['crm', 'billing', 'inventory', 'cartera', 'registro_gastos'],
-        optometra:    ['appointments', 'formulas', 'crm'],
-        laboratorio:  ['lab'],
-        recepcion:    ['appointments', 'crm', 'registro_gastos'],
-        contabilidad: ['billing', 'cartera', 'inventory', 'contabilidad', 'registro_gastos'],
-        domicilios:   ['domicilios', 'cartera'],
-        agent:        ['crm'],
-      };
-
-      const employeeRoleLower = (emp.role || '').toLowerCase().trim();
-      const defaultPerms = ROLE_PERMISSIONS[employeeRoleLower] ?? ['inventory', 'crm', 'billing', 'employees', 'appointments', 'formulas', 'lab', 'campaigns', 'suppliers', 'purchase_orders', 'cartera', 'domicilios', 'marketing', 'settings', 'contabilidad', 'registro_gastos'];
-      const empModules = Array.isArray(emp.allowed_modules) 
-        ? emp.allowed_modules 
-        : (typeof emp.allowed_modules === 'string' ? JSON.parse(emp.allowed_modules || '[]') : []);
-      const permissions = empModules.length > 0 ? empModules : defaultPerms;
+      const permissions = resolveRolePermissions(emp.role, emp.allowed_modules);
       const allowedBranches = Array.isArray(emp.allowed_branches)
         ? emp.allowed_branches
         : (typeof emp.allowed_branches === 'string' ? JSON.parse(emp.allowed_branches || '[]') : []);
@@ -2171,7 +2156,7 @@ app.get('/api/me', authenticateToken as any, async (req: Request, res: Response)
         const tUser = tenantUserResult.rows[0];
         const isSuperAdmin = Boolean(tUser.is_global_admin || ((tUser.client_id === 'client_admin' || tUser.client_id === 'admin') && tUser.username.toLowerCase() === 'admin'));
         const sessionRole = isSuperAdmin ? 'superadmin' : 'client';
-        const permissions = Array.isArray(tUser.permissions_json?.modules) ? tUser.permissions_json.modules : [];
+        const permissions = resolveRolePermissions(tUser.tenant_role, tUser.permissions_json?.modules);
 
         return res.json({
           success: true,
@@ -2993,9 +2978,15 @@ app.post('/api/wa-auth/login', async (req: Request, res: Response) => {
 
     const client = result.rows[0];
 
-    // Verificar contraseña (texto plano temporal)
-    if (client.password !== password) {
+    const isWaAuthValid = await verifyPassword(String(password), String(client.password || ''));
+    if (!isWaAuthValid) {
       return res.status(401).json({ success: false, error: 'Usuario o contraseña incorrectos.' });
+    }
+    if (!isHashedPassword(String(client.password || ''))) {
+      try {
+        const hashed = await hashPassword(String(password));
+        await pool.query(`UPDATE clients SET password = $1 WHERE id = $2`, [hashed, client.id]);
+      } catch {}
     }
 
     // Registrar la sesión de WhatsApp por 10 minutos (600,000 ms)
@@ -3013,43 +3004,39 @@ app.post('/api/wa-auth/login', async (req: Request, res: Response) => {
   }
 });
 
-// --- ENDPOINT DE METRICAS DE PAGOS (WEBHOOK) ---
-app.post('/api/payments/webhook', async (req: Request, res: Response) => {
+// --- ENDPOINT DE METRICAS DE PAGOS (WEBHOOK LEGADO DESHABILITADO POR SEGURIDAD) ---
+app.post('/api/payments/webhook', async (_req: Request, res: Response) => {
+  return res.status(410).json({
+    success: false,
+    error: 'Webhook legado sin firma criptográfica deshabilitado. Utiliza /api/webhooks/bold o /api/webhooks/davipay.',
+  });
+});
+
+// --- MODO GUÍA / DEMO SPACE (PERSISTENCIA POR TIENDA Y EMPLEADO) ---
+app.get('/api/clients/:clientId/onboarding-guide', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
-    const { clientId, status, planName, amount } = req.body;
-    console.log(`[Payments Webhook] 💳 Recibido webhook de pago para cliente: ${clientId}, estado: ${status}, plan: ${planName}, monto: $${amount}`);
-
-    if (status === 'succeeded' || status === 'paid') {
-      const clientData = await getClientById(clientId);
-      if (!clientData) {
-        return res.status(404).json({ success: false, error: 'Cliente no encontrado' });
-      }
-
-      // 1. Actualizar estado del cliente a activo en PostgreSQL
-      await updateClientStatus(clientId, 'active');
-      console.log(`[Payments Webhook] ✅ Estado del cliente '${clientId}' actualizado a 'active'.`);
-
-      // 2. Notificar al dueño por WhatsApp usando la conexión activa de WhatsApp
-      const ownerPhone = clientData.ownerPhone || clientData.phoneNumber;
-      if (ownerPhone && client) {
-        const target = ownerPhone.includes('@c.us') ? ownerPhone : `${ownerPhone}@c.us`;
-        const confirmationMsg = `💳 *¡Pago Confirmado Exitosamente!*\n\nHemos recibido tu pago de $${amount} USD por la suscripción al *${planName || 'Plan Seleccionado'}*.\n\nTu bot de servicio ahora está activo de forma permanente y listo para seguir atendiendo a tus clientes. ¡Mucho éxito en la automatización de tu negocio! 🚀`;
-        
-        await client.sendMessage(target, confirmationMsg);
-        console.log(`[Payments Webhook] Notificación de pago enviada al dueño: ${ownerPhone}`);
-      }
-
-      res.json({ success: true, message: 'Pago procesado y cliente activado.' });
-    } else {
-      res.json({ success: true, message: 'Pago no exitoso, no se requiere acción.' });
-    }
-  } catch (error: any) {
-    console.error("[Payments Webhook] Error procesando webhook de pago:", error);
-    res.status(500).json({ success: false, error: error.message });
+    const { clientId } = req.params;
+    const reqUser = (req as any).user;
+    const employeeId = (req.query.employeeId as string) || reqUser?.employeeId || null;
+    const state = await getOnboardingGuideState(String(clientId), employeeId ? String(employeeId) : null);
+    res.json({ success: true, ...state });
+  } catch (err: any) {
+    console.error('[GET onboarding-guide Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
-
-
+app.put('/api/clients/:clientId/onboarding-guide', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+  try {
+    const { clientId } = req.params;
+    const reqUser = (req as any).user;
+    const employeeId = req.body?.employeeId || reqUser?.employeeId || null;
+    const state = await saveOnboardingGuideProgress(String(clientId), req.body || {}, employeeId ? String(employeeId) : null);
+    res.json({ success: true, ...state });
+  } catch (err: any) {
+    console.error('[PUT onboarding-guide Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 }

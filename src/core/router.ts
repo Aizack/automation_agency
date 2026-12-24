@@ -4,6 +4,21 @@ import { pool } from '../database/postgres';
 import { activeWaSessions } from '../services/whatsapp';
 import { GuardrailsService } from '../services/guardrailsService';
 import { FastPathService } from '../services/fastPathService';
+import { estimateGeminiCostUsd, GEMINI_TOOLS_MODELS } from '../config/geminiModels';
+import { getPlanDefinition } from '../config/planCatalog';
+import { getAiQuotaStatus, recordAiQuotaConsumption } from '../services/aiQuotaService';
+import { getBoldCredentials } from '../services/boldService';
+import { handleOwnerPendingConfirmation } from '../tools/ownerModeTools';
+import {
+  buildCustomerConversationContext,
+  findMatchingAgentByPhone,
+  initiateHumanTakeover,
+  normalizePhoneDigits,
+} from '../services/humanTakeoverContextService';
+import {
+  dispatchOwnerLoginPrompt,
+  isOwnerLoginIntent,
+} from '../services/whatsappOwnerFlowService';
 
 // Mapas en memoria para gestionar confirmaciones pendientes
 // 1. Confirmación del Asesor (¿Desea mandar notificación al cliente de que ya está disponible? si/no)
@@ -59,21 +74,19 @@ export const routeIncomingMessage = async (
 
   const clientId = clientConfig.id;
   const cleanMessage = messageText.trim().toLowerCase();
+  const senderDigits = normalizePhoneDigits(senderPhone) || senderPhone;
 
   // --- MODELO DE TRASPASO HUMANO (HUMAN TAKEOVER) ---
 
-  // Buscar si el sender es un asesor registrado de este cliente
-  const agentRes = await pool.query(
-    `SELECT name, phone, status FROM agent_contacts WHERE client_id = $1 AND phone = $2 LIMIT 1`,
-    [clientId, senderPhone]
-  );
-  const isAgent = agentRes.rows.length > 0;
-  const agentData = agentRes.rows[0];
+  // Buscar si el sender es un asesor registrado de este cliente (tolerando '+', '57' o últimos 10 dígitos)
+  const agentData = await findMatchingAgentByPhone(clientId, senderPhone);
+  const isAgent = agentData !== null;
+  const canonicalAgentPhone = agentData?.phone || senderDigits;
 
   // ==========================================
   // CASO A: QUIEN ESCRIBE ES UN ASESOR HUMANO
   // ==========================================
-  if (isAgent) {
+  if (isAgent && agentData) {
     const agentName = agentData.name;
     const isVerifiedAdmin = agentData.role === 'admin' && agentData.is_verified === true;
 
@@ -81,25 +94,30 @@ export const routeIncomingMessage = async (
     const adminActiveSessionRes = await pool.query(
       `SELECT id, customer_phone, customer_name, interacted_with_agent
        FROM takeover_sessions 
-       WHERE client_id = $1 AND current_agent_phone = $2 AND status = 'active'
+       WHERE client_id = $1 AND current_agent_phone IN ($2, $3, $4) AND status = 'active'
        LIMIT 1`,
-      [clientId, senderPhone]
+      [clientId, canonicalAgentPhone, senderDigits, senderPhone]
     );
     const hasActiveTakeover = adminActiveSessionRes.rows.length > 0;
 
     // Si es un Administrador Verificado y NO está en un traspaso activo, está hablando con el bot administrativo
     if (isVerifiedAdmin && !hasActiveTakeover) {
       // 1. Validar si la sesión rápida está activa (20 minutos)
-      const session = activeWaSessions.get(senderPhone);
+      const session = activeWaSessions.get(senderDigits) || activeWaSessions.get(senderPhone);
       const isSessionActive = session && session.expiresAt > Date.now();
 
       if (!isSessionActive) {
-        // Enlace rápido de re-autenticación por inactividad
-        return `🔒 Tu sesión administrativa se ha suspendido por inactividad. Toca este enlace rápido para reanudar con tu huella digital o PIN:\n🔗 https://frant.app/auth-fast?phone=${senderPhone}`;
+        // Sesión administrativa expirada (20m): enviar formulario nativo WhatsApp Flow o enlace seguro /auth-fast
+        const loginPrompt = await dispatchOwnerLoginPrompt(
+          clientId,
+          senderDigits,
+          '🔒 Tu sesión de Modo Dueño expiró por inactividad (20 min). Inicia sesión para continuar consultando tu negocio:'
+        );
+        return loginPrompt.sentNativeFlow ? undefined : loginPrompt.fallbackText;
       }
 
       // 2. Renovar la sesión por 20 minutos
-      activeWaSessions.set(senderPhone, {
+      activeWaSessions.set(senderDigits, {
         clientId,
         expiresAt: Date.now() + 20 * 60 * 1000
       });
@@ -107,37 +125,70 @@ export const routeIncomingMessage = async (
       // 3. Procesar comandos de estado rápidos
       if (cleanMessage === '/out' || cleanMessage === '/busy') {
         await pool.query(
-          `UPDATE agent_contacts SET status = 'offline' WHERE client_id = $1 AND phone = $2`,
-          [clientId, senderPhone]
+          `UPDATE agent_contacts SET status = 'offline' WHERE id = $1 AND client_id = $2`,
+          [agentData.id, clientId]
         );
-        console.log(`[Router] 👤 Administrador ${agentName} (${senderPhone}) se puso ausente.`);
+        console.log(`[Router] 👤 Administrador ${agentName} (${senderDigits}) se puso ausente.`);
         return `Te has puesto en modo ausente. Ya no recibirás alertas de nuevos clientes. Para ponerte disponible responde /in`;
       }
 
       if (cleanMessage === '/in' || cleanMessage === '/online') {
         await pool.query(
-          `UPDATE agent_contacts SET status = 'online' WHERE client_id = $1 AND phone = $2`,
-          [clientId, senderPhone]
+          `UPDATE agent_contacts SET status = 'online' WHERE id = $1 AND client_id = $2`,
+          [agentData.id, clientId]
         );
-        console.log(`[Router] 👤 Administrador ${agentName} (${senderPhone}) se puso en línea.`);
+        console.log(`[Router] 👤 Administrador ${agentName} (${senderDigits}) se puso en línea.`);
         return `Te has puesto en línea. Volverás a recibir alertas de clientes en espera.`;
       }
+
+      // 3.5 Confirmación SÍ/NO determinista (Costo $0 tokens) para acciones gerenciales / Bold / Soporte IA
+      const pendingActionRes = await handleOwnerPendingConfirmation(clientId, senderPhone, messageText, agentName);
+      if (pendingActionRes.handled && pendingActionRes.response) {
+        pool.query(
+          `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+           VALUES ($1, $2, $3, $4, 0, 0, 0)`,
+          [clientId, senderPhone, messageText, pendingActionRes.response]
+        ).catch(() => {});
+        return pendingActionRes.response;
+      }
+
+      // 3.6 Validar cuota IA / estado de suscripción antes de llamar Gemini
+      const adminQuota = await getAiQuotaStatus(clientId);
+      if (!adminQuota.allowed) {
+        const quotaMsg =
+          adminQuota.reason === 'subscription_suspended'
+            ? `🔒 *Cuenta en Modo Solo Lectura:* la suscripción de *${clientConfig.name}* está vencida. Reactívala desde el panel administrativo para reanudar el asistente IA.`
+            : `🛑 *Tope Mensual IA Alcanzado (${adminQuota.usedTurns}/${adminQuota.limitTurns}):* Puedes activar una recarga (+1.000 turnos / +200 audios por $29.900 COP) en tu panel para continuar usando el Modo Dueño.`;
+        return quotaMsg;
+      }
+
+      const ownerPlan = getPlanDefinition(adminQuota.planTier);
+      const boldCreds = await getBoldCredentials(clientId).catch(() => null);
 
       // 4. Instanciar el agente de IA con el prompt y las herramientas de administración
       console.log(`[Router] 🛡️ Ejecutando comando administrativo de +${senderPhone} para ${clientConfig.name}`);
       const adminClientConfig = {
         ...clientConfig,
-        systemPrompt: `Eres el asistente administrativo interno de la óptica ${clientConfig.name}. Tu objetivo es ayudar al equipo de trabajo a consultar existencias de productos e inventario, buscar precios en el catálogo, ver estados de cuenta o saldos de clientes y registrar pagos reportados. Escribe siempre de forma corta, directa y profesional en español.`,
-        activeTools: [...clientConfig.activeTools, 'consultarInventario', 'consultarEstadoCuenta', 'reportarPago']
+        systemPrompt: `Eres el asistente administrativo interno (Modo Dueño) de ${clientConfig.name}. Tu objetivo es ayudar al equipo autorizado a consultar ventas del día, caja, citas, inventario, estados de cuenta de clientes, cartera, asignaciones de tareas y operaciones gerenciales permitidas en su plan. Escribe siempre de forma corta, ejecutiva, exacta y profesional en español.`,
+        activeTools: [...clientConfig.activeTools, 'consultarInventario', 'consultarEstadoCuenta', 'reportarPago', 'asignarTarea']
       };
 
       const agent = new AIAgent(adminClientConfig);
-      const agentResponse = await agent.processMessage(messageText, senderPhone, sendVoiceFn);
-      const { text: responseText, inputTokens, outputTokens } = agentResponse;
+      const agentResponse = await agent.processMessage(messageText, senderPhone, sendVoiceFn, {
+        isVerifiedAdmin: true,
+        allowOwnerAdvancedTools: ownerPlan.features.owner_wa_advanced,
+        boldEnabled: Boolean(boldCreds?.enabled),
+        modelOverride: GEMINI_TOOLS_MODELS[0],
+      });
+      const { text: responseText, inputTokens, outputTokens, modelUsed } = agentResponse;
+
+      if (modelUsed !== 'semantic_cache' && modelUsed !== 'error' && (inputTokens > 0 || outputTokens > 0)) {
+        await recordAiQuotaConsumption(clientId, { countTurn: true });
+      }
 
       // Registrar métricas de interacción
       try {
-        const estimatedCost = (inputTokens * 0.000000075) + (outputTokens * 0.000000300);
+        const estimatedCost = estimateGeminiCostUsd(modelUsed, inputTokens, outputTokens);
         await pool.query(`
           INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
           VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -152,24 +203,24 @@ export const routeIncomingMessage = async (
     // A.1 Manejar Comandos de Estado del Asesor (/out y /in)
     if (cleanMessage === '/out' || cleanMessage === '/busy') {
       await pool.query(
-        `UPDATE agent_contacts SET status = 'offline' WHERE client_id = $1 AND phone = $2`,
-        [clientId, senderPhone]
+        `UPDATE agent_contacts SET status = 'offline' WHERE id = $1 AND client_id = $2`,
+        [agentData.id, clientId]
       );
-      console.log(`[Router] 👤 Asesor ${agentName} (${senderPhone}) se puso ausente.`);
+      console.log(`[Router] 👤 Asesor ${agentName} (${senderDigits}) se puso ausente.`);
       return `Te has puesto en modo ausente. Ya no recibirás alertas de nuevos clientes. Para ponerte disponible responde /in`;
     }
 
     if (cleanMessage === '/in' || cleanMessage === '/online') {
       await pool.query(
-        `UPDATE agent_contacts SET status = 'online' WHERE client_id = $1 AND phone = $2`,
-        [clientId, senderPhone]
+        `UPDATE agent_contacts SET status = 'online' WHERE id = $1 AND client_id = $2`,
+        [agentData.id, clientId]
       );
-      console.log(`[Router] 👤 Asesor ${agentName} (${senderPhone}) se puso en línea.`);
+      console.log(`[Router] 👤 Asesor ${agentName} (${senderDigits}) se puso en línea.`);
       return `Te has puesto en línea. Volverás a recibir alertas de clientes en espera.`;
     }
 
     // A.2 Verificar si este asesor tiene una confirmación pendiente (si/no de disponibilidad tardía)
-    const pendingConfirm = pendingAgentConfirmations.get(senderPhone);
+    const pendingConfirm = pendingAgentConfirmations.get(senderDigits) || pendingAgentConfirmations.get(senderPhone);
     if (pendingConfirm) {
       if (cleanMessage === 'si' || cleanMessage === 'sí') {
         // El asesor quiere conectarse tardíamente con el cliente.
@@ -183,6 +234,7 @@ export const routeIncomingMessage = async (
         );
 
         if (sessionRes.rows.length === 0 || sessionRes.rows[0].interacted_with_agent) {
+          pendingAgentConfirmations.delete(senderDigits);
           pendingAgentConfirmations.delete(senderPhone);
           return "El cliente ya está siendo atendido por otro asesor.";
         }
@@ -192,22 +244,24 @@ export const routeIncomingMessage = async (
         // Guardamos la confirmación pendiente del cliente
         pendingCustomerConfirmations.set(pendingConfirm.customerPhone, {
           clientId,
-          agentPhone: senderPhone,
+          agentPhone: canonicalAgentPhone,
           agentName,
           sessionId: session.id
         });
 
         // Enviar propuesta al cliente
         if (sendMessageFn) {
-          const clientPrompt = `-Hola ${pendingConfirm.customerName} parece que nuestro acesor ${agentName} ya está disponible y quiere atenderte, deseas que te comunique con ${agentName} o quieres seguir conmigo?`;
-          await sendMessageFn(pendingConfirm.customerPhone, clientPrompt);
+          const clientPrompt = `Hola ${pendingConfirm.customerName}, nuestro asesor ${agentName} ya está disponible y quiere atenderte. ¿Deseas que te comunique con ${agentName} o prefieres seguir conmigo? (Responde sí / no)`;
+          await sendMessageFn(normalizePhoneDigits(pendingConfirm.customerPhone) || pendingConfirm.customerPhone, clientPrompt);
         }
 
+        pendingAgentConfirmations.delete(senderDigits);
         pendingAgentConfirmations.delete(senderPhone);
         return `Se ha enviado la consulta al cliente. Por favor espera a que confirme si desea hablar contigo.`;
       } 
       
       if (cleanMessage === 'no') {
+        pendingAgentConfirmations.delete(senderDigits);
         pendingAgentConfirmations.delete(senderPhone);
         return "Operación cancelada. El cliente continuará con el asistente virtual.";
       }
@@ -219,9 +273,9 @@ export const routeIncomingMessage = async (
     const activeSessionRes = await pool.query(
       `SELECT id, customer_phone, customer_name, interacted_with_agent
        FROM takeover_sessions 
-       WHERE client_id = $1 AND current_agent_phone = $2 AND status = 'active'
+       WHERE client_id = $1 AND current_agent_phone IN ($2, $3, $4) AND status = 'active'
        LIMIT 1`,
-      [clientId, senderPhone]
+      [clientId, canonicalAgentPhone, senderDigits, senderPhone]
     );
 
     if (activeSessionRes.rows.length > 0) {
@@ -291,7 +345,7 @@ export const routeIncomingMessage = async (
         : 'hace unos momentos';
 
       // Registrar la confirmación pendiente del asesor
-      pendingAgentConfirmations.set(senderPhone, {
+      pendingAgentConfirmations.set(senderDigits, {
         clientId,
         customerPhone,
         customerName,
@@ -385,9 +439,10 @@ export const routeIncomingMessage = async (
           );
 
           if (sendMessageFn) {
-            // Enviar alerta al primer asesor
-            const alertMsg = `⚠️ *ALERTA:* El cliente +${senderPhone} solicita hablar con un humano.\n\n*Instrucciones del Chat:*\n• Escribe cualquier respuesta aquí para contestarle.\n• Responde */close* para cerrar el traspaso.\n• Responde */out* para ponerte ausente.`;
-            await sendMessageFn(firstAgent.phone, alertMsg);
+            // Enviar alerta al primer asesor con contexto del cliente
+            const contextSummary = await buildCustomerConversationContext(clientId, senderPhone, messageText);
+            const alertMsg = `⚠️ *REINTENTO DE TRASPASO:* ${customerName} (+${senderPhone}) sigue esperando atención humana.\n\n${contextSummary}\n\n*Instrucciones del Chat:*\n• Escribe cualquier respuesta aquí para contestarle.\n• Responde */close* para cerrar el traspaso.\n• Responde */out* para ponerte ausente.`;
+            await sendMessageFn(normalizePhoneDigits(firstAgent.phone) || firstAgent.phone, alertMsg);
           }
 
           return "Entendido. Intentaré comunicarte de nuevo, por favor dame dos minutos.";
@@ -405,7 +460,10 @@ export const routeIncomingMessage = async (
 
         if (sendMessageFn) {
           for (const agent of onlineAgentsRes.rows) {
-            await sendMessageFn(agent.phone, `☎️ *SOLICITUD DE LLAMADA:* El cliente +${senderPhone} solicita que lo llamen por teléfono.`);
+            await sendMessageFn(
+              normalizePhoneDigits(agent.phone) || agent.phone,
+              `☎️ *SOLICITUD DE LLAMADA:* ${customerName} (+${senderPhone}) solicita que lo llamen por teléfono.`
+            );
           }
         }
 
@@ -429,7 +487,10 @@ export const routeIncomingMessage = async (
 
     // Reenviar el mensaje del cliente al asesor asignado
     if (session.current_agent_phone && sendMessageFn) {
-      await sendMessageFn(session.current_agent_phone, `[Cliente +${senderPhone}]: ${messageText}`);
+      await sendMessageFn(
+        normalizePhoneDigits(session.current_agent_phone) || session.current_agent_phone,
+        `[Cliente +${senderPhone}]: ${messageText}`
+      );
     }
 
     // Actualizamos el timestamp de la sesión
@@ -441,104 +502,28 @@ export const routeIncomingMessage = async (
     return "🤖 El asistente virtual está pausado y tu conversación fue transferida a un asesor humano. Si deseas hablar con el bot de nuevo en cualquier momento, escribe 'IA'.";
   }
 
-  // B.3 Detectar si el cliente solicita explícitamente un humano (Regla semántica rápida antes de Gemini)
-  const isRequestingHuman = /\b(humano|asesor|soporte|persona|operador|agente)\b/i.test(messageText);
+  // B.2.5 Solicitud de Modo Dueño por administrador sin sesión/verificación activa aún
+  if (clientId !== 'admin' && isOwnerLoginIntent(messageText)) {
+    const loginPrompt = await dispatchOwnerLoginPrompt(
+      clientId,
+      senderDigits,
+      `🔐 *Acceso Modo Dueño — ${clientConfig.name}*\nAutentícate con tu usuario y contraseña de administrador para consultar ventas, caja, DIAN y pedidos en tiempo real.`
+    );
+    return loginPrompt.sentNativeFlow ? undefined : loginPrompt.fallbackText;
+  }
+
+  // B.3 Detectar si el cliente solicita explícitamente un humano (incluyendo opción 6 / botón asesor)
+  const isRequestingHuman =
+    /\b(humano|asesor|soporte|persona|operador|agente)\b/i.test(messageText) ||
+    /^(?:6|6️⃣|hablar\s+con\s+alguien|atenci[oó]n\s+humana|btn_asesor)$/i.test(messageText.trim());
   if (isRequestingHuman) {
-    console.log(`[Router] ⚠️ Cliente ${senderPhone} solicita atención humana. Buscando asesores disponibles.`);
-
-    // Determinar departamento necesario basándose en palabras clave
-    let targetDepartment = 'recepcion';
-    const isCartera = /\b(pago|pagar|factura|deuda|cobro|cuota|cartera|mora|vencido)\b/i.test(messageText);
-    const isRecepcion = /\b(cita|agendar|agenda|turno|calendario|fecha|recepcion|recepcionista)\b/i.test(messageText);
-    if (isCartera) {
-      targetDepartment = 'cartera';
-    } else if (isRecepcion) {
-      targetDepartment = 'recepcion';
-    }
-
-    console.log(`[Router] 🏢 Departamento destino asignado: '${targetDepartment}'`);
-
-    // Obtener el nombre del cliente desde los appointments previos (si lo hay)
-    let customerName = 'Cliente';
-    const apptRes = await pool.query(
-      `SELECT customer_name FROM appointments WHERE client_id = $1 AND customer_phone = $2 ORDER BY created_at DESC LIMIT 1`,
-      [clientId, senderPhone]
-    );
-    if (apptRes.rows.length > 0) {
-      customerName = apptRes.rows[0].customer_name;
-    }
-
-    // Buscar el primer asesor en línea del departamento correcto
-    let onlineAgentsRes = await pool.query(
-      `SELECT name, phone FROM agent_contacts 
-       WHERE client_id = $1 AND status = 'online' AND department = $2 
-       ORDER BY priority ASC LIMIT 1`,
-      [clientId, targetDepartment]
-    );
-
-    // Fallback a cualquier asesor si no hay nadie online en ese departamento
-    if (onlineAgentsRes.rows.length === 0) {
-      console.log(`[Router] ⚠️ Sin asesores en línea en '${targetDepartment}'. Buscando en cualquier departamento...`);
-      onlineAgentsRes = await pool.query(
-        `SELECT name, phone FROM agent_contacts 
-         WHERE client_id = $1 AND status = 'online' 
-         ORDER BY priority ASC LIMIT 1`,
-        [clientId]
-      );
-    }
-
-    // Buscar si ya existe una sesión previa para este cliente y número
-    const existingSessionRes = await pool.query(
-      `SELECT id FROM takeover_sessions WHERE client_id = $1 AND customer_phone = $2 LIMIT 1`,
-      [clientId, senderPhone]
-    );
-    const hasExistingSession = existingSessionRes.rows.length > 0;
-
-    if (onlineAgentsRes.rows.length > 0) {
-      const firstAgent = onlineAgentsRes.rows[0];
-
-      // Abrir sesión de traspaso activa asignada al primer asesor
-      if (hasExistingSession) {
-        await pool.query(
-          `UPDATE takeover_sessions 
-           SET status = 'active', current_agent_phone = $1, escalation_index = 0, assigned_at = NOW(), interacted_with_agent = FALSE, customer_name = $2, department = $3, updated_at = NOW()
-           WHERE client_id = $4 AND customer_phone = $5`,
-          [firstAgent.phone, customerName, targetDepartment, clientId, senderPhone]
-        );
-      } else {
-        await pool.query(
-          `INSERT INTO takeover_sessions (client_id, customer_phone, status, current_agent_phone, escalation_index, assigned_at, interacted_with_agent, customer_name, department) 
-           VALUES ($1, $2, 'active', $3, 0, NOW(), FALSE, $4, $5)`,
-          [clientId, senderPhone, firstAgent.phone, customerName, targetDepartment]
-        );
-      }
-
-      // Enviar alerta al primer asesor
-      if (sendMessageFn) {
-        const alertMsg = `⚠️ *ALERTA [Dpto: ${targetDepartment.toUpperCase()}]:* El cliente +${senderPhone} solicita hablar con un humano.\n\nMensaje: "${messageText}"\n\n*Instrucciones del Chat:*\n• Escribe cualquier respuesta aquí para contestarle.\n• Responde */close* para cerrar el traspaso.\n• Responde */out* para ponerte ausente.`;
-        await sendMessageFn(firstAgent.phone, alertMsg);
-      }
-
-      return "Entendido. He pausado el asistente virtual y transferido tu conversación a un asesor humano. En un momento te responderá.\n\n*(Si deseas reactivar la IA para seguir conversando con el bot, escribe 'IA' en cualquier momento)*";
-    } else {
-      // Si no hay ningún asesor en línea disponible en el momento
-      if (hasExistingSession) {
-        await pool.query(
-          `UPDATE takeover_sessions 
-           SET status = 'waiting_fallback', current_agent_phone = NULL, escalation_index = -1, assigned_at = NOW(), interacted_with_agent = FALSE, customer_name = $1, department = $2, updated_at = NOW()
-           WHERE client_id = $3 AND customer_phone = $4`,
-          [customerName, targetDepartment, clientId, senderPhone]
-        );
-      } else {
-        await pool.query(
-          `INSERT INTO takeover_sessions (client_id, customer_phone, status, current_agent_phone, escalation_index, assigned_at, interacted_with_agent, customer_name, department) 
-           VALUES ($1, $2, 'waiting_fallback', NULL, -1, NOW(), FALSE, $3, $4)`,
-          [clientId, senderPhone, customerName, targetDepartment]
-        );
-      }
-
-      return "Lo siento parece que todos nuestros agentes están ocupados en el momento puedes seguir platicando conmigo o podemos intentarlo una vez más, pero no te preocupes cuando uno de nuestros asesores esté disponible te lo haré saber. ¿Qué deseas hacer? (Responde 'IA', 'Reintentar' o 'Llamada')";
-    }
+    console.log(`[Router] ⚠️ Cliente ${senderPhone} solicita atención humana. Iniciando traspaso con contexto.`);
+    return await initiateHumanTakeover({
+      clientId,
+      senderPhone,
+      messageText,
+      sendMessageFn,
+    });
   }
 
   // --- FLUJO CONVERSACIONAL DE IA & OPTIMIZACIONES ---
@@ -558,7 +543,7 @@ export const routeIncomingMessage = async (
   }
 
   // 2. Fast-Path Router: Respuestas deterministas a preguntas frecuentes (Horarios, Ubicación, Métodos de Pago, Catálogo) (Costo $0 tokens)
-  const fastPathCheck = await FastPathService.checkFastPath(messageText, clientConfig);
+  const fastPathCheck = await FastPathService.checkFastPath(messageText, clientConfig, senderPhone);
   if (fastPathCheck.handled && fastPathCheck.response) {
     console.log(`[Router] ⚡ Fast-Path activado (${fastPathCheck.intent}). Respondiendo con Costo $0 tokens.`);
     pool.query(`
@@ -569,21 +554,47 @@ export const routeIncomingMessage = async (
     return fastPathCheck.response;
   }
 
+  // 2.5 Control estricto de Tope Mensual IA / Degradación Determinista ($0 tokens)
+  const quotaStatus = await getAiQuotaStatus(clientId);
+  if (!quotaStatus.allowed) {
+    console.log(`[Router] 🛑 Tope IA alcanzado (${quotaStatus.reason}) para ${clientConfig.name}. Degradando a menú determinista ($0 tokens).`);
+    const fallbackMenu = await FastPathService.checkFastPath('hola', clientConfig, senderPhone);
+    const fallbackReply =
+      quotaStatus.reason === 'subscription_suspended'
+        ? `Hola, gracias por comunicarte con *${clientConfig.name}*. En este momento nuestra línea automática está pausada temporalmente. Puedes comunicarte directamente con un asesor de la tienda.`
+        : `${fallbackMenu.response || `¡Hola! Gracias por escribir a *${clientConfig.name}*.`}\n\n_(Responde *1 a 6* para consultas rápidas o *6* para hablar con un asesor humano.)_`;
+
+    pool.query(`
+      INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+      VALUES ($1, $2, $3, $4, 0, 0, 0)
+    `, [clientId, senderPhone || 'desconocido', messageText, fallbackReply]).catch(() => {});
+
+    return fallbackReply;
+  }
+
+  const publicBoldCreds = await getBoldCredentials(clientId).catch(() => null);
+
   // 3. Instanciar el Agente con la configuración del Cliente
   const agent = new AIAgent(clientConfig);
 
   // 4. Procesar el mensaje (RAG, LLM, Tools)
-  const agentResponse = await agent.processMessage(messageText, senderPhone, sendVoiceFn);
-  const { text: responseText, inputTokens, outputTokens } = agentResponse;
+  const agentResponse = await agent.processMessage(messageText, senderPhone, sendVoiceFn, {
+    isVerifiedAdmin: false,
+    allowOwnerAdvancedTools: false,
+    boldEnabled: Boolean(publicBoldCreds?.enabled),
+    sendMessageFn,
+  });
+  const { text: responseText, inputTokens, outputTokens, modelUsed } = agentResponse;
 
-  console.log(`[Router] Respuesta generada: ${responseText} (Prompt Tokens: ${inputTokens}, Candidate Tokens: ${outputTokens})`);
+  if (modelUsed !== 'semantic_cache' && modelUsed !== 'error' && (inputTokens > 0 || outputTokens > 0)) {
+    await recordAiQuotaConsumption(clientId, { countTurn: true });
+  }
+
+  console.log(`[Router] Respuesta generada: ${responseText} (Prompt Tokens: ${inputTokens}, Candidate Tokens: ${outputTokens}, Model: ${modelUsed})`);
 
   // 5. Registrar Métricas de la Interacción en la Base de Datos
   try {
-    // Tarifas oficiales de Gemini 2.5 Flash:
-    // Input: $0.075 por 1M tokens ($0.000000075 / token)
-    // Output: $0.30 por 1M tokens ($0.000000300 / token)
-    const estimatedCost = (inputTokens * 0.000000075) + (outputTokens * 0.000000300);
+    const estimatedCost = estimateGeminiCostUsd(modelUsed, inputTokens, outputTokens);
 
     await pool.query(`
       INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
@@ -594,8 +605,13 @@ export const routeIncomingMessage = async (
     console.error('[Router] Error al registrar métricas de interacción:', dbError);
   }
 
-  // 6. Si es el primer mensaje del cliente en su bot propio (no admin), enviamos el gancho de conversión al dueño
-  if (clientId !== 'admin' && !clientConfig.firstMessageNotified) {
+  // 6. Si es el primer mensaje del cliente en su bot propio (no admin ni exento VIP), enviamos el gancho de conversión al dueño
+  if (
+    clientId !== 'admin' &&
+    clientId !== 'client_admin' &&
+    !clientConfig.isBillingExempt &&
+    !clientConfig.firstMessageNotified
+  ) {
     try {
       console.log(`[Router] 🎯 ¡Primer mensaje detectado para el cliente ${clientConfig.name}! Activando gancho de conversión...`);
       
@@ -608,7 +624,7 @@ export const routeIncomingMessage = async (
       // Mandar el mensaje al dueño del negocio (ownerPhone)
       const ownerPhone = clientConfig.ownerPhone || clientConfig.phoneNumber;
       if (ownerPhone && sendMessageFn) {
-        const conversionMsg = `🎉 ¡Felicitaciones! Acabas de recibir tu primer mensaje de un cliente en tu bot de servicio. Tu agente virtual de inteligencia artificial ya respondió su primera interacción en vivo.\n\nPara continuar utilizando nuestros servicios de automatización de manera permanente y sin interrupciones, por favor elige uno de nuestros planes de suscripción:\n\n1️⃣ *Plan Básico* (Solo Texto) - $29 USD/mes\n2️⃣ *Plan Pro* (Texto + Notas de Voz) - $49 USD/mes\n3️⃣ *Plan Enterprise* (Soporte Multi-Agente + CRM) - $99 USD/mes\n\nResponde con el número de plan que prefieres para recibir tu link de suscripción rápido. ¡Gracias por confiar en nuestra agencia de automatización! 🚀`;
+        const conversionMsg = `🎉 ¡Felicitaciones! Tu agente IA de *${clientConfig.name}* acaba de responder su primera interacción en vivo en Frant ERP.\n\nConoce nuestros planes oficiales para escalar tu operación (todos con 14 días gratis):\n\n1️⃣ *Esencial* ($129.000 COP/mes · 1 sede, POS, inventario y 500 turnos IA)\n2️⃣ *Crecimiento ⭐* ($269.000 COP/mes · 2 sedes, usuarios ilimitados, P&G y Modo Dueño)\n3️⃣ *Escala* ($549.000 COP/mes · 3 sedes, Contabilidad PUC/Exógena, Nómina e IA CFO)\n\nY si emites ante la DIAN directo con Frant, sumas paquetes anuales desde $219.000/año (FE) o $79.000/año (CUNE). Administra todo desde tu panel. 🚀`;
         
         // Esperamos un pequeño delay de 3 segundos para que no se encime con la respuesta del cliente
         setTimeout(async () => {

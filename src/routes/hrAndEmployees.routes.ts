@@ -67,6 +67,7 @@ import {
   employeePresenceMap,
   recordEmployeePresence,
 } from '../middlewares/authMiddleware';
+import { requireAnyPlanFeature } from '../middlewares/planFeatureMiddleware';
 import { logReqAudit, logAudit } from '../services/auditService';
 import { processElectronicInvoice, checkElectronicInvoicePermission } from '../services/electronicInvoiceService';
 import { FaqMiningService } from '../services/faqMiningService';
@@ -78,6 +79,8 @@ import { getClientConfigById } from '../core/config';
 import { asyncHandler } from '../middlewares/errorHandler';
 import { StructuredLogger } from '../utils/structuredLogger';
 import { verifyPassword, hashPassword, isHashedPassword } from '../utils/passwordUtils';
+import { resolveRolePermissions, isAccountantRole, isSuperAdminUser, isFinanceWriteRole } from '../config/rolePermissions';
+import { getEffectiveTenantPlan } from '../services/subscriptionService';
 import { runAutoFixAgent } from '../agents/autoFixAgent';
 import { getPublicCatalog, createCatalogOrder } from '../services/catalogService';
 import { SupportAiService } from '../services/supportAiService';
@@ -85,6 +88,14 @@ import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
+import {
+  calculateEmployeeColombiaPayroll,
+  resolvePayrollIssuerGroup,
+  preliquidateMonthlyPayrollRun,
+  closeAndPostPayrollRun,
+  transmitPendingPayrollRunItems,
+  transmitPayrollAdjustmentNote,
+} from '../services/payrollColombiaService';
 
 export function registerHrAndEmployeesRoutes(app: Express) {
 // --- SAAS ERP: CRUD DE ROLES DE EMPLEADOS ---
@@ -264,9 +275,47 @@ app.post('/api/clients/:clientId/tenant-users', authenticateToken as any, author
     }
 
     const cleanRole = String(role || 'admin_tenant').trim();
-    const cleanPermissions = Array.isArray(permissions)
-      ? permissions.map((item: any) => String(item).trim()).filter(Boolean)
-      : [];
+    const isAcct = isAccountantRole(cleanRole);
+    const cleanPermissions = resolveRolePermissions(
+      cleanRole,
+      Array.isArray(permissions) ? permissions.map((item: any) => String(item).trim()).filter(Boolean) : []
+    );
+
+    // Control de cupos reales por plan (3 usuarios operativos + 1 Contador Gratis en Esencial; ilimitados en Crecimiento+)
+    const planState = await getEffectiveTenantPlan(String(clientId), {
+      isSuperAdminViewer: isSuperAdminUser(req.user),
+    });
+    const existingTargetRes = await pool.query(
+      `SELECT u.id, r.role
+       FROM users u
+       JOIN user_client_roles r ON r.user_id = u.id
+       WHERE LOWER(u.username) = $1
+         AND r.client_id IN (SELECT id FROM clients WHERE id = $2 OR parent_client_id = $2)
+       LIMIT 1`,
+      [cleanUsername, planState.rootClientId]
+    );
+    const isNewSlotForTenant = existingTargetRes.rows.length === 0;
+
+    if (isNewSlotForTenant) {
+      if (isAcct) {
+        if (planState.limits.currentAccountants >= planState.limits.freeAccountantsIncluded) {
+          return res.status(403).json({
+            success: false,
+            planUpgradeRequired: false,
+            error: `Tu plan incluye ${planState.limits.freeAccountantsIncluded} Contador Gratis y ya está asignado.`,
+          });
+        }
+      } else if (
+        planState.limits.maxOperationalUsers !== null &&
+        planState.limits.currentOperationalUsers >= planState.limits.maxOperationalUsers
+      ) {
+        return res.status(403).json({
+          success: false,
+          planUpgradeRequired: true,
+          error: `Alcanzaste el límite de ${planState.limits.maxOperationalUsers} usuarios operativos ERP de tu ${planState.planName}. Actualiza a Crecimiento para usuarios ilimitados.`,
+        });
+      }
+    }
 
     let passwordHash = null;
     if (password && String(password).trim()) {
@@ -354,9 +403,47 @@ app.put('/api/clients/:clientId/tenant-users/:userId', authenticateToken as any,
     }
 
     const cleanRole = String(role || 'admin_tenant').trim();
-    const cleanPermissions = Array.isArray(permissions)
-      ? permissions.map((item: any) => String(item).trim()).filter(Boolean)
-      : [];
+    const isAcct = isAccountantRole(cleanRole);
+    const cleanPermissions = resolveRolePermissions(
+      cleanRole,
+      Array.isArray(permissions) ? permissions.map((item: any) => String(item).trim()).filter(Boolean) : []
+    );
+
+    // Control de cupos reales por plan (3 usuarios operativos + 1 Contador Gratis en Esencial; ilimitados en Crecimiento+)
+    const planState = await getEffectiveTenantPlan(String(clientId), {
+      isSuperAdminViewer: isSuperAdminUser(req.user),
+    });
+    const existingTargetRes = await pool.query(
+      `SELECT u.id, r.role
+       FROM users u
+       JOIN user_client_roles r ON r.user_id = u.id
+       WHERE LOWER(u.username) = $1
+         AND r.client_id IN (SELECT id FROM clients WHERE id = $2 OR parent_client_id = $2)
+       LIMIT 1`,
+      [cleanUsername, planState.rootClientId]
+    );
+    const isNewSlotForTenant = existingTargetRes.rows.length === 0;
+
+    if (isNewSlotForTenant) {
+      if (isAcct) {
+        if (planState.limits.currentAccountants >= planState.limits.freeAccountantsIncluded) {
+          return res.status(403).json({
+            success: false,
+            planUpgradeRequired: false,
+            error: `Tu plan incluye ${planState.limits.freeAccountantsIncluded} Contador Gratis y ya está asignado.`,
+          });
+        }
+      } else if (
+        planState.limits.maxOperationalUsers !== null &&
+        planState.limits.currentOperationalUsers >= planState.limits.maxOperationalUsers
+      ) {
+        return res.status(403).json({
+          success: false,
+          planUpgradeRequired: true,
+          error: `Alcanzaste el límite de ${planState.limits.maxOperationalUsers} usuarios operativos ERP de tu ${planState.planName}. Actualiza a Crecimiento para usuarios ilimitados.`,
+        });
+      }
+    }
 
     if (!cleanUsername) {
       return res.status(400).json({ success: false, error: 'El usuario del negocio es requerido.' });
@@ -529,7 +616,9 @@ app.get('/api/clients/:clientId/employees', authenticateToken as any, authorizeC
               COALESCE(e.allowed_modules, '[]'::jsonb) AS allowed_modules, COALESCE(e.allowed_branches, '[]'::jsonb) AS allowed_branches, e.is_active, e.created_at,
               e.hire_date, e.basic_salary, e.payment_type, e.pay_period, e.cutoff_day_1, e.cutoff_day_2, e.pay_day_1, e.pay_day_2,
               e.hourly_rate, e.transport_allowance, e.employment_status, e.activity_status, e.payment_method, e.bank_name, e.bank_account_number, e.contract_type,
-              e.work_schedule
+              e.work_schedule, e.document_type, e.document_number, e.email, e.address, e.municipality_code,
+              e.worker_type_code, e.worker_subtype_code, e.integral_salary, e.high_risk_pension,
+              e.eps_name, e.afp_name, e.arl_risk_level, e.bank_account_type, e.termination_date
        FROM employees e 
        LEFT JOIN business_departments d ON e.department_id = d.id 
        WHERE e.client_id = $1 
@@ -589,11 +678,29 @@ app.post('/api/clients/:clientId/employees', authenticateToken as any, authorize
       payment_type, pay_period, cutoff_days, pay_days, cutoff_day_1, cutoff_day_2,
       pay_day_1, pay_day_2, vacation_days_accumulated, hourly_rate, transport_allowance,
       employment_status, activity_status, payment_method, bank_name, bank_account_number,
-      contract_type, employee_code, professional_license, allowed_modules, allowed_branches
+      contract_type, employee_code, professional_license, allowed_modules, allowed_branches,
+      document_type, document_number, email, address, municipality_code,
+      worker_type_code, worker_subtype_code, integral_salary, high_risk_pension,
+      eps_name, afp_name, arl_risk_level, bank_account_type
     } = req.body;
 
     if (!name || !phone) {
       return res.status(400).json({ success: false, error: 'Nombre y teléfono son requeridos.' });
+    }
+
+    // Límite de colaboradores App Empleados según plan (5 en Trial/Esencial, ilimitados en Crecimiento+)
+    const planState = await getEffectiveTenantPlan(String(clientId), {
+      isSuperAdminViewer: isSuperAdminUser(req.user),
+    });
+    if (
+      planState.limits.maxAppEmployees !== null &&
+      planState.limits.currentAppEmployees >= planState.limits.maxAppEmployees
+    ) {
+      return res.status(403).json({
+        success: false,
+        planUpgradeRequired: true,
+        error: `Alcanzaste el tope de ${planState.limits.maxAppEmployees} colaboradores en App Empleados de tu ${planState.planName}. Actualiza a Crecimiento para colaboradores ilimitados.`,
+      });
     }
 
     const cleanPhone = phone.replace(/\D/g, '');
@@ -625,9 +732,12 @@ app.post('/api/clients/:clientId/employees', authenticateToken as any, authorize
          cutoff_day_1, cutoff_day_2, pay_day_1, pay_day_2,
          vacation_days_accumulated, hourly_rate, transport_allowance, employment_status,
          activity_status, payment_method, bank_name, bank_account_number, contract_type,
-         employee_code, allowed_modules, allowed_branches
+         employee_code, allowed_modules, allowed_branches,
+         document_type, document_number, email, address, municipality_code,
+         worker_type_code, worker_subtype_code, integral_salary, high_risk_pension,
+         eps_name, afp_name, arl_risk_level, bank_account_type
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26::jsonb, $27::jsonb)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40)
        RETURNING *`,
       [
         clientId, name, last_name || '', cleanPhone, role || 'agent', department_id || null, hashedPin,
@@ -635,7 +745,10 @@ app.post('/api/clients/:clientId/employees', authenticateToken as any, authorize
         c1, c2, p1, p2,
         parseFloat(vacation_days_accumulated) || 0.00, parseFloat(hourly_rate) || 0.00, parseFloat(transport_allowance) || 0.00, employment_status || 'vinculado',
         activity_status || 'activo', payment_method || 'cash', bank_name || null, bank_account_number || null, contract_type || 'indefinido',
-        finalEmpCode, finalModulesJson, finalBranchesJson
+        finalEmpCode, finalModulesJson, finalBranchesJson,
+        document_type || 'CC', document_number ? String(document_number).trim() : null, email || null, address || null, municipality_code || null,
+        worker_type_code || '01', worker_subtype_code || '00', Boolean(integral_salary), Boolean(high_risk_pension),
+        eps_name || null, afp_name || null, Number(arl_risk_level) || 1, bank_account_type || 'ahorros'
       ]
     );
 
@@ -673,7 +786,10 @@ app.put('/api/clients/:clientId/employees/:employeeId', authenticateToken as any
       cutoff_days, pay_days, cutoff_day_1, cutoff_day_2, pay_day_1, pay_day_2,
       vacation_days_accumulated, hourly_rate, transport_allowance, employment_status,
       activity_status, payment_method, bank_name, bank_account_number, contract_type,
-      allowed_modules, allowed_branches
+      allowed_modules, allowed_branches,
+      document_type, document_number, email, address, municipality_code,
+      worker_type_code, worker_subtype_code, integral_salary, high_risk_pension,
+      eps_name, afp_name, arl_risk_level, bank_account_type, termination_date
     } = req.body;
 
     const currentEmpRes = await pool.query(
@@ -738,6 +854,20 @@ app.put('/api/clients/:clientId/employees/:employeeId', authenticateToken as any
     const finalBankName = bank_name !== undefined ? bank_name : currentEmp.bank_name;
     const finalBankAccount = bank_account_number !== undefined ? bank_account_number : currentEmp.bank_account_number;
     const finalContractType = contract_type !== undefined ? contract_type : currentEmp.contract_type;
+    const finalDocType = document_type !== undefined ? document_type : (currentEmp.document_type || 'CC');
+    const finalDocNum = document_number !== undefined ? String(document_number).trim() : currentEmp.document_number;
+    const finalEmail = email !== undefined ? email : currentEmp.email;
+    const finalAddress = address !== undefined ? address : currentEmp.address;
+    const finalMunicipalityCode = municipality_code !== undefined ? municipality_code : currentEmp.municipality_code;
+    const finalWorkerTypeCode = worker_type_code !== undefined ? worker_type_code : (currentEmp.worker_type_code || '01');
+    const finalWorkerSubtypeCode = worker_subtype_code !== undefined ? worker_subtype_code : (currentEmp.worker_subtype_code || '00');
+    const finalIntegralSalary = integral_salary !== undefined ? Boolean(integral_salary) : Boolean(currentEmp.integral_salary);
+    const finalHighRiskPension = high_risk_pension !== undefined ? Boolean(high_risk_pension) : Boolean(currentEmp.high_risk_pension);
+    const finalEpsName = eps_name !== undefined ? eps_name : currentEmp.eps_name;
+    const finalAfpName = afp_name !== undefined ? afp_name : currentEmp.afp_name;
+    const finalArlRiskLevel = arl_risk_level !== undefined ? Number(arl_risk_level) || 1 : (currentEmp.arl_risk_level || 1);
+    const finalBankAccountType = bank_account_type !== undefined ? bank_account_type : (currentEmp.bank_account_type || 'ahorros');
+    const finalTerminationDate = termination_date !== undefined ? (termination_date || null) : currentEmp.termination_date;
 
     const result = await pool.query(
       `UPDATE employees
@@ -746,8 +876,11 @@ app.put('/api/clients/:clientId/employees/:employeeId', authenticateToken as any
            cutoff_day_1 = $12, cutoff_day_2 = $13, pay_day_1 = $14, pay_day_2 = $15,
            vacation_days_accumulated = $16, hourly_rate = $17, transport_allowance = $18, employment_status = $19,
            activity_status = $20, payment_method = $21, bank_name = $22, bank_account_number = $23, contract_type = $24,
-           employee_code = $25, allowed_modules = $26::jsonb, allowed_branches = $27::jsonb
-       WHERE id = $28 AND client_id = $29
+           employee_code = $25, allowed_modules = $26::jsonb, allowed_branches = $27::jsonb,
+           document_type = $28, document_number = $29, email = $30, address = $31, municipality_code = $32,
+           worker_type_code = $33, worker_subtype_code = $34, integral_salary = $35, high_risk_pension = $36,
+           eps_name = $37, afp_name = $38, arl_risk_level = $39, bank_account_type = $40, termination_date = $41
+       WHERE id = $42 AND client_id = $43
        RETURNING *`,
       [
         finalName, finalLastName || '', finalPhone, finalRole, finalDeptId, finalPin, finalIsActive,
@@ -755,7 +888,11 @@ app.put('/api/clients/:clientId/employees/:employeeId', authenticateToken as any
         c1, c2, p1, p2,
         finalVacations, finalHourlyRate, finalTransportAllowance, finalEmploymentStatus,
         finalActivityStatus, finalPaymentMethod, finalBankName, finalBankAccount, finalContractType,
-        finalEmployeeCode, finalAllowedModules, finalAllowedBranches, employeeId, clientId
+        finalEmployeeCode, finalAllowedModules, finalAllowedBranches,
+        finalDocType, finalDocNum || null, finalEmail || null, finalAddress || null, finalMunicipalityCode || null,
+        finalWorkerTypeCode, finalWorkerSubtypeCode, finalIntegralSalary, finalHighRiskPension,
+        finalEpsName || null, finalAfpName || null, finalArlRiskLevel, finalBankAccountType, finalTerminationDate,
+        employeeId, clientId
       ]
     );
 
@@ -1084,234 +1221,153 @@ app.post([
   }
 });
 
-// Obtener nómina acumulada calculada dinámicamente (Calculadora al vuelo LatAm/Colombia)
-app.get('/api/clients/:clientId/employees/:employeeId/payroll-summary', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+// Obtener nómina acumulada calculada dinámicamente (Normativa Colombia 2026: Ley 2101/2466 + Art. 114-1 ET)
+app.get('/api/clients/:clientId/employees/:employeeId/payroll-summary', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
   try {
-    const { clientId, employeeId } = req.params;
-    const month_year = (req.query.month_year as string) || new Date().toISOString().substring(0, 7);
+    const clientId = String(req.params.clientId);
+    const employeeId = String(req.params.employeeId);
+    const month_year = (req.query.month_year as string) || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()).slice(0, 7);
 
-    // 1. Obtener la información contractual del empleado
     const empRes = await pool.query(
-      `SELECT name, role, basic_salary, allowances, arl_class, payment_type, hourly_rate, pay_period,
-              cutoff_day_1, cutoff_day_2, pay_day_1, pay_day_2, vacation_days_accumulated, transport_allowance, contract_type
-       FROM employees WHERE id = $1 AND client_id = $2`,
+      `SELECT * FROM employees WHERE id = $1 AND client_id = $2`,
       [employeeId, clientId]
     );
-
     if (empRes.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Empleado no encontrado.' });
     }
 
-    const emp = empRes.rows[0];
-    const isHourly = emp.payment_type === 'hourly';
-    const basicSalary = parseFloat(emp.basic_salary || '0');
-    const allowances = parseFloat(emp.allowances || '0');
-    const transportAllowance = parseFloat(emp.transport_allowance || '0');
-    const arlClass = emp.arl_class || 'I';
-
-    // 2. Obtener todos los turnos del empleado para el mes/año indicado
-    const shiftRes = await pool.query(
-      `SELECT clock_in, clock_out, lunch_start, lunch_end 
-       FROM shift_logs 
-       WHERE employee_id = $1 AND clock_out IS NOT NULL 
-          AND TO_CHAR(clock_in, 'YYYY-MM') = $2`,
-      [employeeId, month_year]
-    );
-
-    const shifts = shiftRes.rows;
-    let totalHours = 0;
-    let sundayHours = 0;
-    let nightHours = 0;
-    let extraHours = 0;
-
-    shifts.forEach((shift: any) => {
-      const inTime = new Date(shift.clock_in);
-      const outTime = new Date(shift.clock_out);
-      
-      // Diferencia total del turno en milisegundos
-      let durationMs = outTime.getTime() - inTime.getTime();
-
-      // Descontar almuerzo
-      if (shift.lunch_start && shift.lunch_end) {
-        const lStart = new Date(shift.lunch_start);
-        const lEnd = new Date(shift.lunch_end);
-        const lunchMs = lEnd.getTime() - lStart.getTime();
-        durationMs -= lunchMs;
-      }
-
-      const hours = Math.max(0, durationMs / (1000 * 60 * 60));
-      totalHours += hours;
-
-      // Calcular si es Domingo (inTime.getDay() === 0)
-      const dayOfWeek = inTime.getDay();
-      const isSunday = (dayOfWeek === 0);
-      if (isSunday) {
-        sundayHours += hours;
-      }
-
-      // Horas extras: si el turno supera las 8 horas laborales
-      if (hours > 8) {
-        extraHours += (hours - 8);
-      }
-
-      // Horas nocturnas (9:00 PM a 6:00 AM)
-      const inHour = inTime.getHours();
-      const outHour = outTime.getHours();
-      
-      if (inHour >= 21 || inHour < 6) {
-        nightHours += Math.min(hours, 9); // Capped
-      } else if (outHour >= 21 || outHour < 6) {
-        const nightStart = new Date(inTime);
-        nightStart.setHours(21, 0, 0, 0);
-        if (outTime > nightStart) {
-          const nHours = (outTime.getTime() - nightStart.getTime()) / (1000 * 60 * 60);
-          nightHours += Math.max(0, nHours);
-        }
-      }
-    });
-
-    // 3. Tarifas y Recargos de Nómina (240 horas laborables estándar en el mes)
-    // El valor hora se calcula de forma automática derivando del salario base / 240
-    const hourlyRate = basicSalary > 0 ? (basicSalary / 240) : (parseFloat(emp.hourly_rate || '0') || 4833);
-    const basicEarned = isHourly ? (totalHours * hourlyRate) : basicSalary;
-
-    const extraEarned = extraHours * hourlyRate * 0.25; // Extra diurno +25%
-    const nightEarned = nightHours * hourlyRate * 0.35; // Recargo nocturno +35%
-    const sundayEarned = sundayHours * hourlyRate * 0.75; // Recargo dominical +75%
-    
-    const contractType = emp.contract_type || 'indefinido';
-    const actualTransportAllowance = (contractType === 'servicios' || contractType === 'aprendizaje') ? 0 : transportAllowance;
-
-    // Ingreso Bruto (incluye auxilio de transporte si aplica)
-    const grossSalary = basicEarned + extraEarned + nightEarned + sundayEarned + allowances + actualTransportAllowance;
-
-    // IBC (Ingreso Base de Cotización) excluye auxilio de transporte para el cálculo de aportes y prestaciones base
-    const ibc = basicEarned + extraEarned + nightEarned + sundayEarned + allowances;
-
-    // Deducciones de Empleado (Salud 4%, Pensión 4% sobre IBC) - EXCEPTO para Servicios y Aprendizaje
-    let employeeHealthDeduction = 0;
-    let employeePensionDeduction = 0;
-
-    if (contractType !== 'servicios' && contractType !== 'aprendizaje') {
-      employeeHealthDeduction = ibc * 0.04;
-      employeePensionDeduction = ibc * 0.04;
-    }
-    
-    // 4. Obtener anticipos confirmados de este mes
-    const advRes = await pool.query(
-      `SELECT COALESCE(SUM(amount), 0) as total_advances 
-       FROM employee_advances 
-       WHERE employee_id = $1 AND client_id = $2 
-         AND status = 'delivered' 
-         AND confirmed_by_admin = TRUE 
-         AND confirmed_by_employee = TRUE
-         AND TO_CHAR(delivered_at, 'YYYY-MM') = $3`,
-      [employeeId, clientId, month_year]
-    );
-    const totalAdvancesDeduction = parseFloat(advRes.rows[0]?.total_advances || '0');
-
-    const netSalaryToPay = grossSalary - employeeHealthDeduction - employeePensionDeduction - totalAdvancesDeduction;
-
-    // Aportes Patronales (Costos de Contabilidad de la Tienda)
-    let employerHealth = 0;
-    let employerPension = 0;
-    let employerArl = 0;
-    let employerCaja = 0;
-    let employerSena = 0;
-    let employerIcbf = 0;
-
-    // Provisiones sociales de prestaciones
-    let provisionPrima = 0;
-    let provisionCesantias = 0;
-    let provisionIntCesantias = 0;
-    let provisionVacaciones = 0;
-
-    // ARL rate based on class
-    let arlRate = 0.00522; // Clase I
-    if (arlClass === 'II') arlRate = 0.01044;
-    else if (arlClass === 'III') arlRate = 0.02436;
-    else if (arlClass === 'IV') arlRate = 0.04350;
-    else if (arlClass === 'V') arlRate = 0.06960;
-
-    const isExonerated = (contractType !== 'servicios' && contractType !== 'aprendizaje') ? (basicSalary < 14000000) : false;
-
-    if (contractType !== 'servicios') {
-      if (contractType === 'aprendizaje') {
-        // Aprendizaje: Solo Salud (12.5% completo por la empresa) y ARL
-        employerHealth = ibc * 0.125;
-        employerArl = ibc * arlRate;
-      } else {
-        // Contrato laboral estándar (Indefinido, Fijo, Obra o Labor)
-        employerHealth = isExonerated ? 0 : (ibc * 0.085);
-        employerPension = ibc * 0.12;
-        employerArl = ibc * arlRate;
-        employerCaja = ibc * 0.04;
-        employerSena = isExonerated ? 0 : (ibc * 0.02);
-        employerIcbf = isExonerated ? 0 : (ibc * 0.03);
-
-        // Provisiones prestaciones sociales
-        provisionPrima = grossSalary * 0.0833;
-        provisionCesantias = grossSalary * 0.0833;
-        provisionIntCesantias = provisionCesantias * 0.12;
-        provisionVacaciones = basicEarned * 0.0417;
-      }
-    }
-
-    const totalEmployerCost = grossSalary + employerHealth + employerPension + employerArl + employerCaja + employerSena + employerIcbf + provisionPrima + provisionCesantias + provisionIntCesantias + provisionVacaciones;
-
-    res.json({
-      success: true,
-      payroll: {
-        employeeName: emp.name,
-        role: emp.role,
-        monthYear: month_year,
-        paymentType: emp.payment_type,
-        payPeriod: emp.pay_period,
-        base_salary: basicSalary,
-        hours_worked: totalHours,
-        lunch_discount_minutes: 0,
-        net_hours_worked: totalHours,
-        base_payment: parseFloat(basicEarned.toFixed(2)),
-        night_surcharge: parseFloat(nightEarned.toFixed(2)),
-        sunday_surcharge: parseFloat(sundayEarned.toFixed(2)),
-        extra_hours_surcharge: parseFloat(extraEarned.toFixed(2)),
-        gross_earnings: parseFloat(grossSalary.toFixed(2)),
-        transport_allowance: parseFloat(transportAllowance.toFixed(2)),
-        deductions: {
-          health: parseFloat(employeeHealthDeduction.toFixed(2)),
-          pension: parseFloat(employeePensionDeduction.toFixed(2)),
-          advances: totalAdvancesDeduction
-        },
-        total_deductions: parseFloat((employeeHealthDeduction + employeePensionDeduction + totalAdvancesDeduction).toFixed(2)),
-        net_payment: parseFloat(netSalaryToPay.toFixed(2)),
-        employer_contributions: {
-          pension: parseFloat(employerPension.toFixed(2)),
-          health: parseFloat(employerHealth.toFixed(2)),
-          arl: parseFloat(employerArl.toFixed(2)),
-          arl_percentage: arlRate * 100,
-          exonerated_health_sena: isExonerated,
-          sena: parseFloat(employerSena.toFixed(2)),
-          icbf: parseFloat(employerIcbf.toFixed(2)),
-          caja_compensacion: parseFloat(employerCaja.toFixed(2))
-        },
-        provisions: {
-          prima: parseFloat(provisionPrima.toFixed(2)),
-          cesantias: parseFloat(provisionCesantias.toFixed(2)),
-          intereses_cesantias: parseFloat(provisionIntCesantias.toFixed(2)),
-          vacaciones: parseFloat(provisionVacaciones.toFixed(2))
-        },
-        totalEmployerCost: parseFloat(totalEmployerCost.toFixed(2)),
-        metrics: {
-          totalHoursWorked: parseFloat(totalHours.toFixed(2)),
-          extraHours: parseFloat(extraHours.toFixed(2)),
-          nightHours: parseFloat(nightHours.toFixed(2)),
-          sundayHours: parseFloat(sundayHours.toFixed(2))
-        }
-      }
-    });
+    const payroll = await calculateEmployeeColombiaPayroll(clientId, empRes.rows[0], month_year);
+    res.json({ success: true, payroll });
   } catch (err: any) {
     console.error("[Payroll Summary API] Error:", err);
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// --- FASE 3: NÓMINA ELECTRÓNICA PERSISTIDA (CUNE MULTI-NIT FACTUS RES. 000013) ---
+const isPayrollAdminOrAccountant = (req: Request): boolean => {
+  return isFinanceWriteRole((req as any).user);
+};
+
+app.get('/api/clients/:clientId/payroll/runs', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
+  try {
+    const clientId = String(req.params.clientId);
+    const group = await resolvePayrollIssuerGroup(clientId);
+
+    const runsRes = await pool.query(
+      `SELECT * FROM payroll_runs
+       WHERE issuer_tax_id = $1 AND status != 'annulled'
+       ORDER BY period_month_year DESC, created_at DESC`,
+      [group.issuerTaxId]
+    );
+
+    const itemsByRun = new Map<string, any[]>();
+    if (runsRes.rows.length > 0) {
+      const runIds = runsRes.rows.map((r) => r.id);
+      const itemsRes = await pool.query(
+        `SELECT * FROM payroll_run_items
+         WHERE payroll_run_id = ANY($1::uuid[])
+         ORDER BY consecutive_number ASC NULLS LAST, employee_name ASC`,
+        [runIds]
+      );
+      for (const it of itemsRes.rows) {
+        const arr = itemsByRun.get(it.payroll_run_id) || [];
+        arr.push(it);
+        itemsByRun.set(it.payroll_run_id, arr);
+      }
+    }
+
+    const runs = runsRes.rows.map((r) => ({
+      ...r,
+      items: itemsByRun.get(r.id) || [],
+    }));
+
+    res.json({
+      success: true,
+      issuerInfo: group,
+      quota: {
+        used: group.payrollDocsUsed,
+        limit: group.payrollDocsLimit,
+        remaining: Math.max(0, group.payrollDocsLimit - group.payrollDocsUsed),
+        fiscalMode: group.fiscalMode,
+        dianStatus: group.payrollDianStatus,
+        expiresAt: group.payrollBagExpiresAt,
+      },
+      runs,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/clients/:clientId/payroll/runs/preliquidate', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
+  try {
+    if (!isPayrollAdminOrAccountant(req)) {
+      return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden liquidar nómina.' });
+    }
+    const clientId = String(req.params.clientId);
+    const period = String(req.body?.period_month_year || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()).slice(0, 7));
+
+    const result = await preliquidateMonthlyPayrollRun(clientId, period);
+    await logReqAudit(req as any, clientId, 'PRELIQUIDAR_NOMINA', 'Contabilidad', `Pre-liquidación mensual ${period} (NIT ${result.group.issuerTaxId})`, { runId: result.run.id, period, employees: result.run.total_employees }, 'payroll_run', result.run.id);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/clients/:clientId/payroll/runs/:runId/close', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
+  try {
+    if (!isPayrollAdminOrAccountant(req)) {
+      return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden cerrar y contabilizar nómina.' });
+    }
+    const clientId = String(req.params.clientId);
+    const runId = String(req.params.runId);
+    const userName = String((req as any).user?.username || (req as any).user?.full_name || 'Admin');
+
+    const result = await closeAndPostPayrollRun(clientId, runId, userName);
+    await logReqAudit(req as any, clientId, 'CERRAR_NOMINA', 'Contabilidad', `Cierre y causación contable PUC 5105 Nómina ${result.run?.period_month_year}`, { runId, accountingEntryId: result.accountingEntry?.id }, 'payroll_run', runId);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/clients/:clientId/payroll/runs/:runId/transmit-pending', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
+  try {
+    if (!isPayrollAdminOrAccountant(req)) {
+      return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden transmitir CUNE ante la DIAN.' });
+    }
+    const clientId = String(req.params.clientId);
+    const runId = String(req.params.runId);
+
+    const result = await transmitPendingPayrollRunItems(clientId, runId);
+    await logReqAudit(req as any, clientId, 'TRANSMITIR_CUNE', 'Contabilidad', `Transmisión lote CUNE DIAN (${result.transmitted} aceptados, ${result.rejected} rechazados)`, result, 'payroll_run', runId);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/clients/:clientId/payroll/runs/:runId/items/:itemId/adjustment', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
+  try {
+    if (!isPayrollAdminOrAccountant(req)) {
+      return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden emitir Notas de Ajuste.' });
+    }
+    const clientId = String(req.params.clientId);
+    const runId = String(req.params.runId);
+    const itemId = String(req.params.itemId);
+    const adjustmentType = req.body?.adjustment_type === 'eliminacion' ? 'eliminacion' : 'reemplazo';
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 5) {
+      return res.status(400).json({ success: false, error: 'Indica un motivo válido de al menos 5 caracteres para la Nota de Ajuste.' });
+    }
+
+    const result = await transmitPayrollAdjustmentNote(clientId, runId, itemId, adjustmentType, reason);
+    await logReqAudit(req as any, clientId, 'NOTA_AJUSTE_NOMINA', 'Contabilidad', `Nota ajuste ${adjustmentType} sobre CUNE`, { runId, itemId, adjustmentType, reason }, 'payroll_run_item', itemId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
@@ -1525,20 +1581,7 @@ app.post('/api/auth/employee-login', async (req: Request, res: Response) => {
       }
     }
 
-    const ALL_FULL_MODULES = ['inventory', 'crm', 'billing', 'employees', 'appointments', 'formulas', 'lab', 'campaigns', 'suppliers', 'purchase_orders', 'cartera', 'domicilios', 'marketing', 'settings', 'contabilidad', 'registro_gastos'];
-
-    // Determinar módulos a los que tiene acceso el empleado directamente desde allowed_modules configurados en su ficha
-    let permissions: string[] = [];
-    const empModules = Array.isArray(emp.allowed_modules)
-      ? emp.allowed_modules
-      : (typeof emp.allowed_modules === 'string' ? JSON.parse(emp.allowed_modules || '[]') : []);
-
-    if (empModules.length > 0) {
-      permissions = empModules;
-    } else {
-      // Si no se configuraron módulos específicos, otorgar acceso completo al ERP por defecto
-      permissions = ALL_FULL_MODULES;
-    }
+    const permissions = resolveRolePermissions(emp.role, emp.allowed_modules);
 
     const allowedBranches = Array.isArray(emp.allowed_branches)
       ? emp.allowed_branches

@@ -4,6 +4,9 @@ import { EmployeeHrActionsModal } from '../../components/EmployeeHrActionsModal'
 import type { HrActionType } from '../../components/EmployeeHrActionsModal';
 import { FieldOpsShell } from '../../components/FieldOpsShell';
 import type { FieldOpsDockItem } from '../../components/FieldOpsShell';
+import type { MobileErpModuleDefinition, MobileErpModuleKey } from '../../utils/mobileErpModules';
+import { ShiftClockLabel } from '../../../components/ShiftClockLabel';
+import { FrantBotMascot } from '../../../modulos/orquestadorModoRecorrido';
 
 interface MobileEmployeePortalProps {
   clientId: string;
@@ -12,11 +15,14 @@ interface MobileEmployeePortalProps {
   activeUserRole: string;
   shiftStatus: string;
   shiftTimer: string;
+  shiftStartTs?: number | null;
   onLogout: () => void;
   onGoToWaiterView?: () => void;
   isWaiter?: boolean;
   onGoToDeliveryView?: () => void;
   isDelivery?: boolean;
+  permittedErpModules?: MobileErpModuleDefinition[];
+  onOpenErpModule?: (key: MobileErpModuleKey) => void;
 }
 
 interface TaskItem {
@@ -35,14 +41,17 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
   activeUserRole,
   shiftStatus: initialShiftStatus,
   shiftTimer: initialShiftTimer,
+  shiftStartTs: initialShiftStartTs = null,
   onLogout,
   onGoToWaiterView,
   isWaiter = false,
   onGoToDeliveryView,
   isDelivery = false,
+  permittedErpModules = [],
+  onOpenErpModule,
 }) => {
   const [shiftState, setShiftState] = useState(initialShiftStatus || 'off');
-  const [shiftTime] = useState(initialShiftTimer || '00:00:00');
+  const [shiftStartTs, setShiftStartTs] = useState<number | null>(initialShiftStartTs);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [savingShift, setSavingShift] = useState(false);
@@ -56,6 +65,16 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
     localStorage.getItem('emp_id') ||
     localStorage.getItem('user_id') ||
     '';
+
+  useEffect(() => {
+    setShiftState(initialShiftStatus || 'off');
+  }, [initialShiftStatus]);
+
+  useEffect(() => {
+    if (initialShiftStartTs !== null && initialShiftStartTs !== undefined) {
+      setShiftStartTs(initialShiftStartTs);
+    }
+  }, [initialShiftStartTs]);
 
   const fetchTasks = async () => {
     if (!employeeId) return;
@@ -86,9 +105,17 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
       });
       const data = await res.json();
       if (data.success) {
-        if (action === 'clock-in' || action === 'lunch-end') setShiftState('working');
-        else if (action === 'lunch-start') setShiftState('lunch');
-        else setShiftState('off');
+        if (action === 'clock-in' || action === 'lunch-end') {
+          setShiftState('working');
+          if (!shiftStartTs || action === 'clock-in') {
+            setShiftStartTs(Date.now());
+          }
+        } else if (action === 'lunch-start') {
+          setShiftState('lunch');
+        } else {
+          setShiftState('off');
+          setShiftStartTs(null);
+        }
       }
     } catch (e) {
       console.error('Error modifying shift:', e);
@@ -120,8 +147,11 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
   };
 
   const pendingTasksCount = tasks.filter((t) => t.status !== 'completed').length;
+  const canOpenErp = Boolean(onOpenErpModule && permittedErpModules.length > 0);
+  const billingMod = permittedErpModules.find((m) => m.key === 'facturacion');
+  const stockMod = permittedErpModules.find((m) => m.key === 'inventario');
 
-  // Dock inferior contextual por rol (TODOS tienen Turno + Trámites; Mesero suma Mesas; Domiciliario suma Entregas)
+  // Dock inferior contextual por rol (Turno + módulos ERP permitidos + Trámites)
   const dockItems: FieldOpsDockItem[] = [
     {
       id: 'turno',
@@ -130,6 +160,28 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
       active: true,
       onClick: () => {},
     },
+    ...(canOpenErp && billingMod
+      ? [
+          {
+            id: 'erp_billing',
+            icon: billingMod.icon,
+            label: billingMod.shortLabel,
+            active: false,
+            onClick: () => onOpenErpModule?.(billingMod.key),
+          },
+        ]
+      : []),
+    ...(canOpenErp && stockMod
+      ? [
+          {
+            id: 'erp_stock',
+            icon: stockMod.icon,
+            label: stockMod.shortLabel,
+            active: false,
+            onClick: () => onOpenErpModule?.(stockMod.key),
+          },
+        ]
+      : []),
     ...(isWaiter && onGoToWaiterView
       ? [
           {
@@ -215,6 +267,58 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
         </button>
       )}
 
+      {/* 1.5 Operación & Módulos ERP habilitados para este colaborador */}
+      {canOpenErp && (
+        <section>
+          <div className="flex items-center justify-between mb-2 px-0.5">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#6B7280]">
+              Módulos ERP Habilitados ({permittedErpModules.length})
+            </span>
+            <span className="text-[10px] font-bold text-[#D9381E]">Operar en móvil</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            {permittedErpModules.map((mod) => {
+              const isPrimaryBilling = mod.key === 'facturacion';
+              return (
+                <button
+                  key={mod.key}
+                  type="button"
+                  onClick={() => onOpenErpModule?.(mod.key)}
+                  className={`rounded-2xl p-3 text-left cursor-pointer transition shadow-xs flex items-center gap-2.5 border ${
+                    isPrimaryBilling
+                      ? 'col-span-2 bg-[#121417] text-white border-[#121417] hover:bg-[#1E2228]'
+                      : 'bg-white text-[#121417] border-[1.5px] border-[#E3E1DA] hover:border-[#121417]'
+                  }`}
+                >
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isPrimaryBilling ? 'bg-[#D9381E] text-white' : `${mod.accentBg} ${mod.accentColor}`
+                    }`}
+                  >
+                    {mod.key === 'modo_guia' ? (
+                      <FrantBotMascot size={26} animateFloat={false} />
+                    ) : (
+                      <span className="material-symbols-outlined text-[19px]">{mod.icon}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <strong className={`text-xs font-extrabold block truncate ${isPrimaryBilling ? 'text-white' : 'text-[#121417]'}`}>
+                      {mod.label}
+                    </strong>
+                    <span className={`text-[10px] block truncate ${isPrimaryBilling ? 'text-white/75' : 'text-[#6B7280]'}`}>
+                      {mod.description}
+                    </span>
+                  </div>
+                  <span className={`material-symbols-outlined text-[18px] shrink-0 ${isPrimaryBilling ? 'text-white/80' : 'text-[#9CA3AF]'}`}>
+                    arrow_forward
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* 2. Tarjeta Principal: Control de Turno (Reloj Smart) */}
       <section className="bg-white border-[1.5px] border-[#E3E1DA] rounded-2xl p-5 shadow-xs text-center">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mb-2 bg-[#F7F6F2] border border-[#E7E5DE]">
@@ -245,7 +349,11 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
         </div>
 
         <div className="font-mono text-4xl font-extrabold tracking-tight text-[#121417] my-1">
-          {shiftState === 'working' ? shiftTime : '--:--:--'}
+          {shiftState === 'working' && shiftStartTs ? (
+            <ShiftClockLabel shiftStatus={shiftState} shiftStartTs={shiftStartTs} idleLabel="--:--:--" />
+          ) : (
+            <span>{shiftState === 'working' ? (initialShiftTimer || 'En curso') : '--:--:--'}</span>
+          )}
         </div>
         <p className="text-[11px] text-[#6B7280] mb-4">
           {shiftState === 'working'

@@ -16,6 +16,7 @@ import {
   registerActiveSession,
 } from './shared';
 import { encryptToken, decryptToken, signOAuthState, verifyOAuthState } from '../services/cryptoService';
+import { recordLabJobAccountingEntry, reverseEntryForSource } from '../services/accountingAutomationService';
 import { GEMINI_LITE_PRIMARY, GEMINI_LITE_MODELS, buildGeminiConfig } from '../config/geminiModels';
 import { runFactusDianTestSet, emitFactusInvoice } from '../services/factusService';
 import {
@@ -85,6 +86,8 @@ import { getPrivacyPolicyHTML } from '../services/privacyPolicy';
 import { getTermsOfServiceHTML } from '../services/termsOfService';
 import { MetaWhatsAppService } from '../services/metaWhatsAppService';
 import { authRateLimiter, seedRateLimiter } from '../middlewares/rateLimiter';
+import { isWithinLey2300ContactWindow } from '../utils/dateTime';
+import { requirePlanFeature } from '../middlewares/planFeatureMiddleware';
 
 export function registerCrmMarketingAndAiRoutes(app: Express) {
 // --- SAAS ERP: ASISTENTE IA FRANT (CHAT DIRECTO CON GEMINI) ---
@@ -300,31 +303,25 @@ app.delete('/api/clients/:clientId/field-visits/:visitId', authenticateToken as 
   }
 });
 
-// --- SAAS ERP: CAMPAÑAS DE MARKETING Y DIFUSIÓN (IA COLA CON RETARDO) ---
-// Worker en segundo plano para procesar la cola de difusión con throttling y personalización de Gemini
-async function startMarketingCampaignWorker(clientId: string, campaignId: string) {
-  console.log(`[Marketing Worker] 🚀 Iniciando worker de envío para campaña ${campaignId}...`);
+// --- SAAS ERP: CAMPAÑAS DE MARKETING Y DIFUSIÓN (META CLOUD API + LEY 2300) ---
+async function startMarketingCampaignWorker(clientId: string, campaignId: string, templateName?: string) {
+  console.log(`[Marketing Worker] 🚀 Iniciando worker Cloud API para campaña ${campaignId}...`);
   try {
-    // 1. Obtener la campaña
-    const campRes = await pool.query(
-      `SELECT name, base_message FROM marketing_campaigns WHERE id = $1 AND client_id = $2`,
-      [campaignId, clientId]
-    );
+    const [campRes, clRes] = await Promise.all([
+      pool.query(`SELECT name, base_message FROM marketing_campaigns WHERE id = $1 AND client_id = $2`, [campaignId, clientId]),
+      pool.query(`SELECT timezone FROM clients WHERE id = $1 LIMIT 1`, [clientId]),
+    ]);
 
     if (campRes.rows.length === 0) {
       console.error(`[Marketing Worker] ❌ Campaña ${campaignId} no encontrada.`);
       return;
     }
 
-    const { name: campaignName, base_message: baseMessage } = campRes.rows[0];
+    const clientTimezone = String(clRes.rows[0]?.timezone || 'America/Bogota');
+    const { base_message: baseMessage } = campRes.rows[0];
 
-    // Actualizar estado de campaña a 'sending'
-    await pool.query(
-      `UPDATE marketing_campaigns SET status = 'sending' WHERE id = $1`,
-      [campaignId]
-    );
+    await pool.query(`UPDATE marketing_campaigns SET status = 'sending' WHERE id = $1`, [campaignId]);
 
-    // 2. Obtener todos los destinatarios pendientes de esta campaña
     const logsRes = await pool.query(
       `SELECT l.id, l.customer_phone, c.name as customer_name, c.marketing_unsubscribed
        FROM marketing_logs l
@@ -335,90 +332,55 @@ async function startMarketingCampaignWorker(clientId: string, campaignId: string
     );
 
     const pendingLogs = logsRes.rows;
-    console.log(`[Marketing Worker] Encontrados ${pendingLogs.length} envíos pendientes en cola.`);
-
-    // Instanciar Gemini
-    const apiKey = process.env.GEMINI_API_KEY || "API_KEY_MISSING";
-    const ai = new GoogleGenAI({ apiKey });
+    const apiKey = process.env.GEMINI_API_KEY || '';
+    const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
     for (const log of pendingLogs) {
-      // Validar si el WhatsApp está listo antes de cada envío
-      if (!client || whatsappState.status !== 'CONNECTED') {
-        console.warn(`[Marketing Worker] ⚠️ WhatsApp desconectado. Pausando campaña.`);
-        await pool.query(
-          `UPDATE marketing_campaigns SET status = 'paused' WHERE id = $1`,
-          [campaignId]
-        );
+      // Cumplimiento obligatorio Ley 2300 ("Dejen de Fregar") antes de cada despacho
+      if (!isWithinLey2300ContactWindow(clientTimezone)) {
+        console.warn(`[Marketing Worker] ⏰ Fuera de horario Ley 2300 (${clientTimezone}). Pausando campaña ${campaignId}.`);
+        await pool.query(`UPDATE marketing_campaigns SET status = 'paused_ley2300' WHERE id = $1`, [campaignId]);
         return;
       }
 
-      // Validar si el cliente se desuscribió recientemente
       if (log.marketing_unsubscribed) {
-        console.log(`[Marketing Worker] 🔕 Cliente +${log.customer_phone} desuscrito. Omitiendo.`);
-        await pool.query(
-          `UPDATE marketing_logs SET status = 'opt-out', sent_at = NOW() WHERE id = $1`,
-          [log.id]
-        );
+        await pool.query(`UPDATE marketing_logs SET status = 'opt-out', sent_at = NOW() WHERE id = $1`, [log.id]);
         continue;
       }
 
       try {
-        // 3. Reescribir el mensaje comercial usando Gemini para simular escritura humana única
         const customerName = log.customer_name || 'Estimado cliente';
-        
-        console.log(`[Marketing Worker] 🤖 Reescribiendo mensaje para ${customerName} (+${log.customer_phone})...`);
-        const prompt = `Reescribe este mensaje comercial para que parezca escrito por un humano real en una conversación individual por WhatsApp. No uses un lenguaje genérico o corporativo repetido. Personalízalo de forma sutil usando el nombre del destinatario: ${customerName}. 
-        
-        Mensaje base a reescribir: "${baseMessage}".
-        
-        Devuelve exclusivamente el mensaje reescrito final, listo para enviar. Sin introducciones, explicaciones, ni comillas.`;
+        let finalMessage = baseMessage;
+        if (ai) {
+          const prompt = `Reescribe brevemente este mensaje comercial personalizado con el nombre "${customerName}". Mantén tono cercano y profesional. Base: "${baseMessage}". Devuelve solo el texto final sin comillas.`;
+          const aiResult: any = await ai.models.generateContent({ model: GEMINI_LITE_PRIMARY, contents: prompt }).catch(() => null);
+          const text = String(aiResult?.text || '').trim();
+          if (text) finalMessage = text;
+        }
 
-        const aiResult: any = await ai.models.generateContent({
-          model: GEMINI_LITE_PRIMARY,
-          contents: prompt
+        const cleanPhone = String(log.customer_phone || '').replace(/\D/g, '');
+        const sendRes = await MetaWhatsAppService.dispatchTenantMessage(clientId, cleanPhone, {
+          text: finalMessage,
+          ...(templateName ? { templateName, templateParams: [customerName] } : {}),
         });
-        const rewrittenMessage = (aiResult.text || "").trim();
 
-        // 4. Enviar el mensaje por WhatsApp
-        const cleanPhone = log.customer_phone.replace(/\D/g, '');
-        const formattedPhone = `${cleanPhone}@c.us`;
-
-        console.log(`[Marketing Worker] 📤 Enviando mensaje a +${cleanPhone}: "${rewrittenMessage.substring(0, 40)}..."`);
-        await client.sendMessage(formattedPhone, rewrittenMessage);
-
-        // 5. Actualizar log de envío
         await pool.query(
-          `UPDATE marketing_logs SET status = 'sent', sent_at = NOW() WHERE id = $1`,
-          [log.id]
+          `UPDATE marketing_logs SET status = $2, sent_at = NOW() WHERE id = $1`,
+          [log.id, sendRes.success ? 'sent' : 'failed']
         );
-
       } catch (err: any) {
-        console.error(`[Marketing Worker] ❌ Error enviando a +${log.customer_phone}:`, err);
-        await pool.query(
-          `UPDATE marketing_logs SET status = 'failed', sent_at = NOW() WHERE id = $1`,
-          [log.id]
-        );
+        console.error(`[Marketing Worker] ❌ Error enviando a +${log.customer_phone}:`, err?.message || err);
+        await pool.query(`UPDATE marketing_logs SET status = 'failed', sent_at = NOW() WHERE id = $1`, [log.id]);
       }
 
-      // 6. Throttling aleatorio de 20-45 segundos para evitar baneo
-      const delayMs = Math.floor(Math.random() * (45000 - 20000 + 1) + 20000);
-      console.log(`[Marketing Worker] ⏳ Esperando ${Math.round(delayMs / 1000)} segundos antes del siguiente envío...`);
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      // Throttling ligero compatible con Meta Cloud API rate limits
+      await new Promise((resolve) => setTimeout(resolve, 1200));
     }
 
-    // 7. Marcar campaña como completada
-    await pool.query(
-      `UPDATE marketing_campaigns SET status = 'completed' WHERE id = $1`,
-      [campaignId]
-    );
-    console.log(`[Marketing Worker] 🎉 Campaña ${campaignId} procesada por completo.`);
-
+    await pool.query(`UPDATE marketing_campaigns SET status = 'completed' WHERE id = $1`, [campaignId]);
   } catch (error: any) {
     console.error(`[Marketing Worker] 🚨 Error fatal en el worker de marketing:`, error);
-    await pool.query(
-      `UPDATE marketing_campaigns SET status = 'failed' WHERE id = $1`,
-      [campaignId]
-    );
+    await pool.query(`UPDATE marketing_campaigns SET status = 'failed' WHERE id = $1`, [campaignId]);
   }
 }
 
@@ -445,18 +407,37 @@ app.get('/api/clients/:clientId/marketing/campaigns', authenticateToken as any, 
   }
 });
 
-// Crear campaña y lanzar envío en segundo plano
-app.post('/api/clients/:clientId/marketing/campaigns', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+// Crear campaña y lanzar envío en segundo plano vía Meta Cloud API + Ley 2300
+app.post('/api/clients/:clientId/marketing/campaigns', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('campaigns_capi', 'Campañas WhatsApp & Meta CAPI'), async (req: Request, res: Response) => {
   try {
     const { clientId } = req.params;
-    const { name, base_message, target_segment } = req.body;
+    const { name, base_message, target_segment, template_name } = req.body;
 
     if (!name || !base_message || !target_segment) {
       return res.status(400).json({ success: false, error: 'Faltan campos obligatorios (nombre, mensaje base o segmento).' });
     }
 
-    if (!client || whatsappState.status !== 'CONNECTED') {
-      return res.status(400).json({ success: false, error: 'WhatsApp no está conectado. Debe estar en línea para iniciar una campaña.' });
+    const metaRes = await pool.query(
+      `SELECT c.timezone, c.meta_phone_number_id, c.meta_wa_token,
+              p.meta_phone_number_id AS parent_phone_id, p.meta_wa_token AS parent_wa_token
+       FROM clients c
+       LEFT JOIN clients p ON c.parent_client_id = p.id
+       WHERE c.id = $1 LIMIT 1`,
+      [clientId]
+    );
+    const cfg = metaRes.rows[0] || {};
+    const hasMetaConfig = Boolean(
+      (cfg.meta_phone_number_id || cfg.parent_phone_id || process.env.META_PHONE_NUMBER_ID) &&
+      (cfg.meta_wa_token || cfg.parent_wa_token || process.env.META_WA_TOKEN)
+    );
+    if (!hasMetaConfig) {
+      return res.status(400).json({ success: false, error: 'Conecta primero tu línea oficial de Meta Cloud API en Configuración -> Agente IA.' });
+    }
+    if (!isWithinLey2300ContactWindow(String(cfg.timezone || 'America/Bogota'))) {
+      return res.status(400).json({
+        success: false,
+        error: 'Bloqueo Ley 2300: fuera del horario legal comercial en Colombia (L-V 7:00-19:00, Sáb 8:00-15:00).',
+      });
     }
 
     // 1. Insertar campaña
@@ -516,7 +497,7 @@ app.post('/api/clients/:clientId/marketing/campaigns', authenticateToken as any,
 
     // 4. Iniciar worker asíncrono en segundo plano
     setImmediate(() => {
-      startMarketingCampaignWorker(clientId as string, campaign.id);
+      startMarketingCampaignWorker(clientId as string, campaign.id, template_name ? String(template_name) : undefined);
     });
 
     res.json({ 
@@ -717,22 +698,30 @@ app.post('/api/auth/send-otp', async (req: Request, res: Response) => {
       [cleanPhone, code, expiresAt]
     );
 
-    // Enviar código usando el cliente de WhatsApp activo
-    const { client: waClient, whatsappState } = await import('../services/whatsapp');
-    if (waClient && whatsappState.status === 'CONNECTED') {
-      const target = `${cleanPhone}@c.us`;
-      const message = `💬 *[DiazLab Verificación]*\n\nTu código de seguridad para verificar este número de teléfono en la web es:\n\n👉 *${code}*\n\nEste código expira en 5 minutos. No lo compartas con nadie.`;
-      await waClient.sendMessage(target, message);
-      res.json({ success: true, message: 'Código enviado por WhatsApp con éxito.' });
-    } else {
-      // Si el bot está desconectado, devolvemos el código directamente (solo para depuración) para no bloquear al usuario
-      console.warn(`[OTP WhatsApp Fallback] WhatsApp desconectado. Código OTP generado: ${code}`);
-      res.json({ 
-        success: true, 
-        message: 'WhatsApp del sistema desconectado. Código generado en consola.',
-        debugCode: code 
-      });
+    const otpMessage = `💬 *[DiazLab Verificación]*\n\nTu código de seguridad para verificar este número de teléfono en la web es:\n\n👉 *${code}*\n\nEste código expira en 5 minutos. No lo compartas con nadie.`;
+    const masterDispatch = await MetaWhatsAppService.dispatchPlatformMasterMessage(cleanPhone, {
+      text: otpMessage,
+      templateName: 'frant_auth_otp',
+      templateParams: [code],
+    });
+    if (masterDispatch.success) {
+      return res.json({ success: true, message: 'Código enviado por WhatsApp Cloud API con éxito.' });
     }
+
+    if (process.env.ENABLE_PUPPETEER_QR === 'true') {
+      const { client: waClient, whatsappState } = await import('../services/whatsapp');
+      if (waClient && whatsappState.status === 'CONNECTED') {
+        await waClient.sendMessage(`${cleanPhone}@c.us`, otpMessage);
+        return res.json({ success: true, message: 'Código enviado por WhatsApp con éxito.' });
+      }
+    }
+
+    console.warn(`[OTP WhatsApp Fallback] Meta WABA maestro sin respuesta (${masterDispatch.error || 'no config'}). Código OTP generado: ${code}`);
+    res.json({
+      success: true,
+      message: 'Código OTP generado en servidor (configura PLATFORM_WABA para despacho automático).',
+      debugCode: code,
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1001,50 +990,43 @@ app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) 
       return res.status(400).json({ success: false, error: 'Faltan campos requeridos (usuario, contraseña, teléfono).' });
     }
 
-    const clientRes = await pool.query(
-      `SELECT id, password FROM clients WHERE username = $1 LIMIT 1`,
-      [username]
-    );
+    const { verifyWhatsAppOwnerCredentials } = await import('../services/whatsappOwnerFlowService');
+    const verified = await verifyWhatsAppOwnerCredentials({
+      username: String(username),
+      password: String(password),
+    });
 
-    if (clientRes.rows.length === 0 || clientRes.rows[0].password !== password) {
-      return res.status(401).json({ success: false, error: 'Usuario o contraseña incorrectos.' });
+    if (!verified) {
+      return res.status(401).json({ success: false, error: 'Usuario, contraseña incorrectos o rol sin permisos de Modo Dueño.' });
     }
 
-    const clientId = clientRes.rows[0].id;
-    const cleanPhone = phone.replace(/\D/g, '');
+    const clientId = verified.clientId;
+    const cleanPhone = String(phone).replace(/\D/g, '');
+    const { findMatchingAgentByPhone } = await import('../services/humanTakeoverContextService');
 
-    const agentRes = await pool.query(
-      `SELECT id FROM agent_contacts WHERE client_id = $1 AND phone = $2 LIMIT 1`,
-      [clientId, cleanPhone]
-    );
+    const matchedAgent = await findMatchingAgentByPhone(clientId, cleanPhone);
 
-    if (agentRes.rows.length === 0) {
-      const ownerRes = await pool.query(
-        `SELECT id FROM clients WHERE id = $1 AND (owner_phone = $2 OR phone_number = $2) LIMIT 1`,
-        [clientId, cleanPhone]
-      );
-
-      if (ownerRes.rows.length === 0) {
-        return res.status(403).json({ 
-          success: false, 
-          error: 'Este número no está pre-registrado como asesor o dueño de la empresa en el panel web.' 
-        });
-      }
-
+    if (!matchedAgent) {
       await pool.query(`
         INSERT INTO agent_contacts (client_id, name, phone, priority, status, department, is_verified, role)
-        VALUES ($1, 'Administrador Propietario', $2, 0, 'online', 'administrador', TRUE, 'admin')
+        VALUES ($1, $2, $3, 0, 'online', 'administrador', TRUE, 'admin')
         ON CONFLICT (client_id, phone) DO UPDATE 
-        SET is_verified = TRUE, role = 'admin'
-      `, [clientId, cleanPhone]);
+        SET name = EXCLUDED.name, is_verified = TRUE, role = 'admin'
+      `, [clientId, verified.authorizedName, cleanPhone]);
     } else {
       await pool.query(
         `UPDATE agent_contacts 
          SET is_verified = TRUE, role = 'admin' 
-         WHERE client_id = $1 AND phone = $2`,
-        [clientId, cleanPhone]
+         WHERE id = $1 AND client_id = $2`,
+        [matchedAgent.id, clientId]
       );
     }
+
+    const waDeviceToken = await createTrustedDevice(
+      clientId,
+      `wa:${cleanPhone}`,
+      String(req.headers['user-agent'] || '')
+    ).catch(() => null);
 
     activeWaSessions.set(cleanPhone, {
       clientId,
@@ -1052,7 +1034,11 @@ app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) 
     });
 
     console.log(`[WhatsApp Admin Verification] 🔒 Celular +${cleanPhone} verificado como Admin (Cliente: ${clientId})`);
-    res.json({ success: true, message: 'Número de WhatsApp vinculado y verificado como Administrador con éxito.' });
+    res.json({
+      success: true,
+      message: 'Número de WhatsApp vinculado y verificado como Administrador con éxito.',
+      trustedDeviceToken: waDeviceToken,
+    });
 
   } catch (err: any) {
     console.error("[WhatsApp Admin Verification API] Error:", err);
@@ -1071,26 +1057,49 @@ app.post('/api/auth/verify-fast', async (req: Request, res: Response) => {
 
     const cleanPhone = phone.replace(/\D/g, '');
 
-    // Buscar en agent_contacts el pin
+    // Buscar en agent_contacts y verificar PIN con soporte bcrypt + migración automática
     const result = await pool.query(
-      `SELECT client_id, name FROM agent_contacts WHERE phone = $1 AND pin = $2 AND is_verified = TRUE LIMIT 1`,
-      [cleanPhone, pin]
+      `SELECT id, client_id, name, pin FROM agent_contacts WHERE phone = $1 AND is_verified = TRUE`,
+      [cleanPhone]
     );
 
-    if (result.rows.length === 0) {
+    let matchedAgent: any = null;
+    for (const row of result.rows) {
+      const validPin = await verifyPassword(String(pin), String(row.pin || ''));
+      if (validPin) {
+        matchedAgent = row;
+        if (!isHashedPassword(String(row.pin || ''))) {
+          try {
+            const hashedPin = await hashPassword(String(pin));
+            await pool.query(`UPDATE agent_contacts SET pin = $1 WHERE id = $2`, [hashedPin, row.id]);
+          } catch {}
+        }
+        break;
+      }
+    }
+
+    if (!matchedAgent) {
       return res.status(401).json({ success: false, error: 'El PIN ingresado es incorrecto o el número no está verificado.' });
     }
 
-    const agent = result.rows[0];
+    const trustedDeviceToken = await createTrustedDevice(
+      matchedAgent.client_id,
+      `wa:${cleanPhone}`,
+      String(req.headers['user-agent'] || '')
+    ).catch(() => null);
 
     // Registrar/renovar la sesión de WhatsApp por 20 minutos
     activeWaSessions.set(cleanPhone, {
-      clientId: agent.client_id,
+      clientId: matchedAgent.client_id,
       expiresAt: Date.now() + 20 * 60 * 1000 // 20 minutos
     });
 
-    console.log(`[WhatsApp Auth Fast] 🔑 Sesión reanudada con PIN para +${cleanPhone} (Agente: ${agent.name})`);
-    res.json({ success: true, message: `Sesión administrativa reanudada. ¡Hola ${agent.name}!` });
+    console.log(`[WhatsApp Auth Fast] 🔑 Sesión reanudada con PIN para +${cleanPhone} (Agente: ${matchedAgent.name})`);
+    res.json({
+      success: true,
+      message: `Sesión administrativa reanudada. ¡Hola ${matchedAgent.name}!`,
+      trustedDeviceToken,
+    });
 
   } catch (err: any) {
     console.error("[WhatsApp Auth Fast API] Error:", err);
@@ -1098,28 +1107,50 @@ app.post('/api/auth/verify-fast', async (req: Request, res: Response) => {
   }
 });
 
-// --- SAAS ERP: RAPIDA AUTENTICACION CON BIOMETRIA (WEBAUTHN / BIOPASS) ---
+// --- SAAS ERP: RAPIDA AUTENTICACION CON BIOMETRIA (DISPOSITIVO CONFIABLE ENROLADO POR PIN) ---
 app.post('/api/auth/verify-biometric', async (req: Request, res: Response) => {
   try {
-    const { phone } = req.body;
+    const { phone, deviceToken: bodyDeviceToken } = req.body;
+    const deviceToken = String(bodyDeviceToken || req.headers['x-wa-device-token'] || '').trim();
 
     if (!phone) {
       return res.status(400).json({ success: false, error: 'Número de teléfono es requerido.' });
     }
 
+    if (!deviceToken) {
+      return res.status(401).json({
+        success: false,
+        requirePin: true,
+        error: 'Este navegador aún no ha sido enrolado con PIN. Ingresa tu PIN de 4 dígitos para autorizarlo.',
+      });
+    }
+
     const cleanPhone = phone.replace(/\D/g, '');
 
-    // Verificar que el número esté registrado y verificado en la BD
+    // Verificar que el número esté verificado Y el dispositivo tenga un trustedDeviceToken válido emitido por el servidor
     const result = await pool.query(
-      `SELECT client_id, name FROM agent_contacts WHERE phone = $1 AND is_verified = TRUE LIMIT 1`,
+      `SELECT client_id, name FROM agent_contacts WHERE phone = $1 AND is_verified = TRUE`,
       [cleanPhone]
     );
 
-    if (result.rows.length === 0) {
-      return res.status(401).json({ success: false, error: 'Este número no está verificado para acceso rápido.' });
+    let agent: any = null;
+    for (const row of result.rows) {
+      const ok =
+        (await isTrustedDevice(row.client_id, `wa:${cleanPhone}`, deviceToken)) ||
+        (await isTrustedDevice(row.client_id, row.client_id, deviceToken));
+      if (ok) {
+        agent = row;
+        break;
+      }
     }
 
-    const agent = result.rows[0];
+    if (!agent) {
+      return res.status(401).json({
+        success: false,
+        requirePin: true,
+        error: 'Dispositivo no reconocido o expirado. Valida tu PIN de 4 dígitos.',
+      });
+    }
 
     // Renovar sesión de WhatsApp por 20 minutos
     activeWaSessions.set(cleanPhone, {
@@ -1127,7 +1158,7 @@ app.post('/api/auth/verify-biometric', async (req: Request, res: Response) => {
       expiresAt: Date.now() + 20 * 60 * 1000
     });
 
-    console.log(`[WhatsApp Auth Biometric] ☝️ Sesión reanudada con Huella/Biometría para +${cleanPhone} (Agente: ${agent.name})`);
+    console.log(`[WhatsApp Auth Biometric] ☝️ Sesión reanudada con dispositivo confiable para +${cleanPhone} (Agente: ${agent.name})`);
     res.json({ success: true, message: `Sesión administrativa reanudada con biometría. ¡Hola ${agent.name}!` });
 
   } catch (err: any) {
@@ -1220,22 +1251,26 @@ app.get('/api/clients/:clientId/lab-jobs', authenticateToken as any, authorizeCl
 app.post('/api/clients/:clientId/lab-jobs', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId } = req.params;
-    const { customerId, formulaId, supplierId, invoiceId, productName, lensDesign, lensMaterial, lensTreatment, jobValue, status, notes } = req.body;
+    const { customerId, formulaId, supplierId, invoiceId, productName, lensDesign, lensMaterial, lensTreatment, jobValue, labCost, labInvoiceNumber, status, notes } = req.body;
     
     const result = await pool.query(`
       INSERT INTO lab_jobs (
         client_id, customer_id, formula_id, supplier_id, invoice_id, 
         product_name, lens_design, lens_material, lens_treatment, 
-        job_value, status, notes, sent_at
+        job_value, lab_cost, lab_invoice_number, status, notes, sent_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
       RETURNING *
     `, [
       clientId, customerId, formulaId || null, supplierId || null, invoiceId || null,
       productName || 'Lente Formulada', lensDesign || null, lensMaterial || null, lensTreatment || null,
-      parseFloat(jobValue) || 0, status || 'sent', notes || ''
+      parseFloat(jobValue) || 0, parseFloat(labCost || '0') || 0, labInvoiceNumber || null, status || 'sent', notes || ''
     ]);
-    res.json({ success: true, labJob: result.rows[0] });
+    const labJob = result.rows[0];
+    if (Number(labJob.lab_cost || 0) > 0) {
+      recordLabJobAccountingEntry(labJob.id, String(clientId), (req as any).user?.name || null).catch((e: any) => console.warn('[Accounting Hook Lab]:', e?.message));
+    }
+    res.json({ success: true, labJob });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1244,15 +1279,18 @@ app.post('/api/clients/:clientId/lab-jobs', authenticateToken as any, authorizeC
 app.put('/api/clients/:clientId/lab-jobs/:jobId', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId, jobId } = req.params;
-    const { supplierId, jobValue, status, notes } = req.body;
+    const { supplierId, jobValue, labCost, labInvoiceNumber, status, notes } = req.body;
     
     const cleanValue = parseFloat(jobValue) || 0;
+    const cleanLabCost = labCost !== undefined && labCost !== null && labCost !== '' ? (parseFloat(labCost) || 0) : null;
     
     let updateQuery = `
       UPDATE lab_jobs 
-      SET supplier_id = $1, job_value = $2, status = $3, notes = $4
+      SET supplier_id = $1, job_value = $2, status = $3, notes = $4,
+          lab_cost = COALESCE($5, lab_cost),
+          lab_invoice_number = COALESCE($6, lab_invoice_number)
     `;
-    const params = [supplierId || null, cleanValue, status, notes || null];
+    const params: any[] = [supplierId || null, cleanValue, status, notes || null, cleanLabCost, labInvoiceNumber || null];
     
     if (status === 'sent') {
       updateQuery += `, sent_at = COALESCE(sent_at, NOW())`;
@@ -1262,14 +1300,18 @@ app.put('/api/clients/:clientId/lab-jobs/:jobId', authenticateToken as any, auth
       updateQuery += `, delivered_at = COALESCE(delivered_at, NOW())`;
     }
     
-    updateQuery += ` WHERE id = $5 AND client_id = $6 RETURNING *`;
+    updateQuery += ` WHERE id = $7 AND client_id = $8 RETURNING *`;
     params.push(jobId, clientId);
     
     const result = await pool.query(updateQuery, params);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Trabajo de laboratorio no encontrado.' });
     }
-    res.json({ success: true, labJob: result.rows[0] });
+    const labJob = result.rows[0];
+    if (Number(labJob.lab_cost || 0) > 0) {
+      recordLabJobAccountingEntry(labJob.id, String(clientId), (req as any).user?.name || null).catch((e: any) => console.warn('[Accounting Hook Lab]:', e?.message));
+    }
+    res.json({ success: true, labJob });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1277,8 +1319,16 @@ app.put('/api/clients/:clientId/lab-jobs/:jobId', authenticateToken as any, auth
 
 app.delete('/api/clients/:clientId/lab-jobs/:jobId', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
-    const { clientId, jobId } = req.params;
+    const clientId = String(req.params.clientId);
+    const jobId = String(req.params.jobId);
     await pool.query(`DELETE FROM lab_jobs WHERE id = $1 AND client_id = $2`, [jobId, clientId]);
+    await reverseEntryForSource({
+      clientId,
+      sourceType: 'lab_job',
+      sourceId: jobId,
+      reason: 'Eliminación de trabajo de laboratorio',
+      createdBy: (req as any).user?.name || (req as any).user?.username || 'Laboratorio ERP',
+    }).catch((err: any) => console.warn('[Accounting Hook Delete Lab]:', err?.message || err));
     res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -1552,6 +1602,45 @@ app.post('/api/admin/alerts/:alertId/reopen', authenticateToken as any, requireR
   });
 
   res.json({ success: true, message: 'Alerta reabierta', alert: result.rows[0] });
+}));
+
+// --- MÉTODOS DE COBRO LIBRES PARA WHATSAPP (LLAVE BRE-B / BANREP, QR, LINK EXTERNO) ---
+app.get('/api/clients/:clientId/wa-payment-config', authenticateToken as any, authorizeClientAccess as any, asyncHandler(async (req: Request, res: Response) => {
+  const clientId = String(req.params.clientId || '');
+  const { getTenantWaPaymentConfig } = await import('../services/tenantPaymentMethodsService');
+  const config = await getTenantWaPaymentConfig(clientId);
+  res.json({ success: true, config });
+}));
+
+app.put('/api/clients/:clientId/wa-payment-config', authenticateToken as any, authorizeClientAccess as any, asyncHandler(async (req: Request, res: Response) => {
+  const clientId = String(req.params.clientId || '');
+  const { saveTenantWaPaymentConfig } = await import('../services/tenantPaymentMethodsService');
+  const config = await saveTenantWaPaymentConfig(clientId, {
+    waPaymentKey: req.body?.waPaymentKey,
+    waPaymentLink: req.body?.waPaymentLink,
+    waPaymentQrUrl: req.body?.waPaymentQrUrl,
+    waPaymentNotes: req.body?.waPaymentNotes,
+  });
+  res.json({ success: true, config });
+}));
+
+app.post('/api/clients/:clientId/wa-payment-qr', authenticateToken as any, authorizeClientAccess as any, upload.single('qr'), asyncHandler(async (req: Request, res: Response) => {
+  const clientId = String(req.params.clientId || '');
+  const file = req.file;
+  if (!file) {
+    return res.status(400).json({ success: false, error: 'Imagen QR faltante.' });
+  }
+  const qrDir = path.join(mediaDir, 'clients', clientId, 'payment_qr');
+  if (!fs.existsSync(qrDir)) {
+    fs.mkdirSync(qrDir, { recursive: true });
+  }
+  const ext = path.extname(file.originalname) || '.png';
+  const fileName = `qr_${Date.now()}${ext}`;
+  fs.writeFileSync(path.join(qrDir, fileName), file.buffer);
+  const qrUrl = `/media/clients/${clientId}/payment_qr/${fileName}`;
+  const { saveTenantWaPaymentConfig } = await import('../services/tenantPaymentMethodsService');
+  const config = await saveTenantWaPaymentConfig(clientId, { waPaymentQrUrl: qrUrl });
+  res.json({ success: true, qrUrl, config });
 }));
 
 

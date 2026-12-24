@@ -4,6 +4,8 @@ import { authFetch } from '../utils/api';
 import { SystemAlertsPanel } from './SystemAlertsPanel';
 import { FrantLogo } from './FrantLogo';
 import { MobileSuperAdminView } from '../mobile/views/superadmin/MobileSuperAdminView';
+import { invalidateSubscriptionCache } from '../utils/subscriptionAccess';
+import { SuperAdminTicketsPanel } from '../modulos/orquestadorSoporteIA';
 
 interface Client {
   id: string;
@@ -13,6 +15,10 @@ interface Client {
   activeTools: string[];
   status: string;
   agentPhone?: string;
+  planTier?: string;
+  isBillingExempt?: boolean;
+  billingExemptReason?: string | null;
+  parentClientId?: string | null;
 }
 
 interface Metrics {
@@ -40,7 +46,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
   const [searchQuery, setSearchQuery] = useState('');
   const [showModal, setShowModal] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'alerts'>(() => {
+  const [activeTab, setActiveTab] = useState<'overview' | 'alerts' | 'tickets'>(() => {
     const saved = localStorage.getItem('admin_active_tab');
     return (saved as any) || 'overview';
   });
@@ -56,7 +62,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
     ownerPhone: '',
     email: '',
     contactName: '',
+    planTier: 'esencial' as 'esencial' | 'crecimiento' | 'escala',
+    isBillingExempt: false,
+    billingExemptReason: '',
   });
+  const [updatingBillingId, setUpdatingBillingId] = useState<string | null>(null);
   const [categoryInput, setCategoryInput] = useState<'optica' | 'clinica' | 'restaurante' | 'general' | 'automatizacion'>('optica');
 
   const [loading, setLoading] = useState(true);
@@ -133,6 +143,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
     }
   };
 
+  const handleUpdateBillingAccess = async (
+    clientId: string,
+    payload: { isBillingExempt?: boolean; planTier?: string; billingExemptReason?: string | null }
+  ) => {
+    try {
+      setUpdatingBillingId(clientId);
+      const res = await authFetch(`/api/clients/${clientId}/billing-access`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.success) {
+        invalidateSubscriptionCache(clientId);
+        await fetchData();
+      } else {
+        alert(`Error actualizando acceso: ${data.error || 'Error desconocido'}`);
+      }
+    } catch (error: any) {
+      console.error('[AdminDashboard] Error actualizando plan/VIP:', error);
+      alert(`Error de conexión: ${error.message}`);
+    } finally {
+      setUpdatingBillingId(null);
+    }
+  };
+
   // Crear nuevo cliente
   const handleCreateClient = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,7 +188,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
           password: formData.password,
           owner_phone: formData.ownerPhone,
           email: formData.email,
-          contact_name: formData.contactName
+          contact_name: formData.contactName,
+          plan_tier: formData.isBillingExempt ? 'escala' : formData.planTier,
+          is_billing_exempt: formData.isBillingExempt,
+          billing_exempt_reason: formData.isBillingExempt
+            ? (formData.billingExemptReason || 'Cortesía Full Indefinida (Sin Cobro)')
+            : null,
         }),
       });
 
@@ -166,6 +207,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
           ownerPhone: '',
           email: '',
           contactName: '',
+          planTier: 'esencial',
+          isBillingExempt: false,
+          billingExemptReason: '',
         });
         setCategoryInput('optica');
         fetchData(); // Recargar lista
@@ -222,6 +266,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
           }}
           onViewClient={onViewClient}
           onToggleStatus={handleToggleStatus}
+          onUpdateBillingAccess={handleUpdateBillingAccess}
+          updatingBillingId={updatingBillingId}
           onDeleteClient={handleDeleteClient}
           onOpenCreateModal={() => setShowModal(true)}
           onLogout={() => onLogout?.()}
@@ -297,6 +343,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
             <span className="material-symbols-outlined text-[18px]">settings_suggest</span>
             <span>Estado de Red</span>
           </button>
+
+          <button 
+            className={`w-full text-left flex items-center gap-3 px-4 py-3 transition-all duration-200 rounded-[4px] cursor-pointer text-xs font-bold border-0 ${
+              activeTab === 'tickets' 
+                ? 'bg-[#D9381E] text-white shadow-sm' 
+                : 'text-[#6B6862] hover:text-[#161616] hover:bg-white bg-transparent'
+            }`}
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('tickets');
+            }}
+          >
+            <span className="material-symbols-outlined text-[18px]">confirmation_number</span>
+            <span>Tickets Técnicos</span>
+          </button>
         </nav>
 
         <div className="mt-auto space-y-2 pt-4 border-t border-[#E2DFD7]">
@@ -321,12 +382,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
           <div>
             <span className="text-[10px] font-mono uppercase tracking-widest text-[#D9381E] font-bold">Panel Super Admin</span>
             <h2 className="text-3xl font-serif font-normal text-[#161616] mt-1">
-              {activeTab === 'overview' ? 'Visión General de Tiendas' : 'Estado de Red & Incidencias'}
+              {activeTab === 'overview'
+                ? 'Visión General de Tiendas'
+                : activeTab === 'tickets'
+                  ? 'Tickets Técnicos Escalados'
+                  : 'Estado de Red & Incidencias'}
             </h2>
             <p className="text-xs text-[#6B6862] mt-1">
-              {activeTab === 'overview' 
-                ? 'Monitoreo en tiempo real y orquestación multi-inquilino de FRANT ERP.' 
-                : 'Historial y diagnóstico de salud del servidor.'}
+              {activeTab === 'overview'
+                ? 'Monitoreo en tiempo real y orquestación multi-inquilino de FRANT ERP.'
+                : activeTab === 'tickets'
+                  ? 'Diagnósticos automáticos y reportes escalados por la IA de cada tienda.'
+                  : 'Historial y diagnóstico de salud del servidor.'}
             </p>
           </div>
 
@@ -433,7 +500,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
                     <tr className="border-b border-[#E2DFD7] text-[#6B6862] font-mono text-[11px] uppercase tracking-wider bg-[#FAF8F3]">
                       <th className="py-3 px-3">Cliente / Negocio</th>
                       <th className="py-3 px-3">Línea del Bot</th>
-                      <th className="py-3 px-3">Asesor Humano</th>
+                      <th className="py-3 px-3">Plan / Acceso</th>
                       <th className="py-3 px-3">Estado</th>
                       <th className="py-3 px-3">Acceso al Panel</th>
                       <th className="py-3 px-3 text-right">Acciones</th>
@@ -460,14 +527,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
                               {client.name.substring(0, 2).toUpperCase()}
                             </div>
                             <div>
-                              <p className="font-bold text-[#161616]">{client.name}</p>
-                              <p className="text-[10px] text-[#6B6862] font-mono">{client.id}</p>
+                              <p className="font-bold text-[#161616] flex items-center gap-1.5">
+                                <span>{client.name}</span>
+                                {client.isBillingExempt && (
+                                  <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-extrabold uppercase tracking-wider rounded-[3px]">
+                                    VIP Full ∞
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[10px] text-[#6B6862] font-mono">
+                                {client.id}{client.parentClientId ? ` · Sede de ${client.parentClientId}` : ''}
+                              </p>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-[#161616]">+{client.phoneNumber}</td>
-                        <td className="py-3.5 px-3 font-mono text-[#6B6862]">
-                          {client.agentPhone ? `+${client.agentPhone}` : <span className="opacity-50 italic font-sans">Ninguno</span>}
+                        <td className="py-3.5 px-3 font-mono text-[#161616]">+{client.phoneNumber || 'Sin línea'}</td>
+                        <td className="py-3.5 px-3">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {client.isBillingExempt ? (
+                              <span
+                                className="px-2 py-0.5 bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold rounded-[3px]"
+                                title={client.billingExemptReason || 'Sin restricción ni cobro'}
+                              >
+                                Cortesía Sin Cobro
+                              </span>
+                            ) : (
+                              <select
+                                value={client.planTier || 'esencial'}
+                                disabled={updatingBillingId === client.id}
+                                onChange={(e) => handleUpdateBillingAccess(client.id, { planTier: e.target.value })}
+                                className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-[3px] px-2 py-1 text-[10px] font-bold text-[#161616] cursor-pointer"
+                              >
+                                <option value="esencial">Esencial</option>
+                                <option value="crecimiento">Crecimiento</option>
+                                <option value="escala">Escala</option>
+                                <option value="trial">Trial</option>
+                              </select>
+                            )}
+                            <button
+                              type="button"
+                              disabled={updatingBillingId === client.id}
+                              onClick={() =>
+                                handleUpdateBillingAccess(client.id, {
+                                  isBillingExempt: !client.isBillingExempt,
+                                  billingExemptReason: !client.isBillingExempt
+                                    ? 'Cortesía Full Indefinida (Sin Cobro)'
+                                    : null,
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold cursor-pointer border transition ${
+                                client.isBillingExempt
+                                  ? 'bg-white border-[#E2DFD7] text-[#6B6862] hover:text-[#D9381E]'
+                                  : 'bg-[#161616] border-[#161616] text-white hover:bg-[#D9381E] hover:border-[#D9381E]'
+                              }`}
+                              title={client.isBillingExempt ? 'Volver a plan comercial' : 'Activar acceso Full indefinido sin cobro'}
+                            >
+                              {client.isBillingExempt ? 'Quitar VIP' : 'Dar Full Gratis'}
+                            </button>
+                          </div>
                         </td>
                         <td className="py-3.5 px-3">
                           <button
@@ -511,6 +628,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
         {activeTab === 'alerts' && (
           <div className="bg-white border border-[#E2DFD7] p-6 sm:p-8 rounded-[4px] shadow-sm">
             <SystemAlertsPanel />
+          </div>
+        )}
+
+        {activeTab === 'tickets' && (
+          <div className="bg-white border border-[#E2DFD7] p-6 sm:p-8 rounded-[4px] shadow-sm">
+            <SuperAdminTicketsPanel />
           </div>
         )}
       </main>
@@ -669,6 +792,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout, onView
                   <option value="general">💼 Comercio General / ERP Genérico</option>
                   <option value="automatizacion">🤖 Agencia de Automatizaciones / Servicios</option>
                 </select>
+              </div>
+
+              <div className="p-3 bg-[#FAF8F3] border border-[#E2DFD7] rounded-[4px] space-y-2.5">
+                <label className="flex items-center gap-2 font-bold text-[#161616] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.isBillingExempt}
+                    onChange={(e) => setFormData({ ...formData, isBillingExempt: e.target.checked })}
+                  />
+                  <span>Cortesía Full Indefinida (Sin restricciones ni cobros SaaS)</span>
+                </label>
+                {formData.isBillingExempt ? (
+                  <input
+                    type="text"
+                    placeholder="Motivo (ej. Óptica Familiar / Socio)"
+                    value={formData.billingExemptReason}
+                    onChange={(e) => setFormData({ ...formData, billingExemptReason: e.target.value })}
+                    className="w-full bg-white border border-[#E2DFD7] rounded-[4px] px-3 py-2 text-[#161616] outline-none"
+                  />
+                ) : (
+                  <select
+                    value={formData.planTier}
+                    onChange={(e) => setFormData({ ...formData, planTier: e.target.value as any })}
+                    className="w-full bg-white border border-[#E2DFD7] rounded-[4px] px-3 py-2 text-[#161616] font-bold outline-none cursor-pointer"
+                  >
+                    <option value="esencial">Plan Inicial: Esencial ($129k/mes)</option>
+                    <option value="crecimiento">Plan Inicial: Crecimiento ($269k/mes)</option>
+                    <option value="escala">Plan Inicial: Escala ($549k/mes)</option>
+                  </select>
+                )}
               </div>
 
               <div className="pt-4 border-t border-[#E2DFD7] flex gap-3">

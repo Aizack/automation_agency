@@ -2,7 +2,10 @@ import { GoogleGenAI } from '@google/genai';
 import { pool } from '../database/postgres';
 import { GuardrailsService } from './guardrailsService';
 import { logAudit } from './auditService';
+import { reverseEntryForSource } from './accountingService';
 import { GEMINI_TOOLS_MODELS, buildGeminiConfig } from '../config/geminiModels';
+import { ERP_NAVIGATION_MANUAL } from '../config/erpManualCatalog';
+import { getStoreOperationalContext } from './supportStoreContextService';
 
 export interface SupportUserContext {
   clientId: string;
@@ -908,14 +911,30 @@ export class SupportAiService {
 Estás atendiendo a ${ctx.userName} (rol: ${ctx.userRole}). Fecha actual del sistema: ${todayYmd}.
 ${contextInvoiceNumber ? `El usuario abrió el soporte desde la factura #${contextInvoiceNumber}. Consúltala primero con get_invoice_by_number.` : ''}
 
-REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
+REGLAS INQUEBRANTABLES DE SEGURIDAD, CERO ALUCINACIONES Y PLANES CONCRETOS:
 1. NUNCA inventes números de factura, montos, fechas, bases de caja ni IDs. SIEMPRE consulta primero con get_invoice_by_number, search_invoices_by_customer, find_duplicate_invoices o get_cash_shift_by_date.
-2. Si el usuario da información incompleta (por ejemplo: pide dividir una factura sin dar el día exacto de la segunda fecha, o pide cambiar monto/base sin especificar cuál), PREGUNTA con claridad y brevedad el dato exacto que falta ANTES de crear la solicitud.
-3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Esto incluye correcciones de facturas, métodos de pago, **conversión de facturas pagadas/contado a crédito con abono inicial y cuotas en Cartera** (usando propose_convert_invoice_to_credit — NUNCA uses propose_update_payment_method para pasar una factura a crédito con saldo pendiente), y **base inicial de cierres/arqueos de caja** (usando get_cash_shift_by_date + propose_update_cash_opening_base). Deja claro que queda pendiente de aprobación gerencial.
-4. Si una factura tiene CUFE DIAN (has_dian_cufe = true), explica que por norma legal DIAN no se puede editar ni anular directo y debe emitirse Nota Crédito/Débito.
-5. Responde en español, conciso, práctico y con los datos exactos (Factura # o Fecha de Caja, Antes -> Después).`;
+2. Si el usuario pregunta por SU configuración actual ("¿qué plan tengo?", "¿tengo envío automático DIAN?", "¿por qué no veo X módulo?", "¿qué cuentas bancarias tengo creadas?"), consulta PRIMERO con get_store_operational_context. NUNCA adivines permisos, bancos ni estado fiscal.
+3. Tus herramientas de cambio NO aplican modificaciones directas; crean una Solicitud de Cambio que queda en Bandeja de Aprobación para que un Admin/Gerente la apruebe en 1 clic. Esto incluye correcciones de facturas, métodos de pago, **conversión de facturas pagadas/contado a crédito con abono inicial y cuotas en Cartera** (usando propose_convert_invoice_to_credit — NUNCA uses propose_update_payment_method para pasar una factura a crédito con saldo pendiente) y **base inicial de cierres/arqueos de caja** (usando get_cash_shift_by_date + propose_update_cash_opening_base). Deja claro que queda pendiente de aprobación gerencial.
+4. Si el usuario da información incompleta para una corrección (sin número de factura o fecha/monto exacto), PREGUNTA brevemente el dato que falta ANTES de crear la solicitud.
+5. Si una factura tiene CUFE DIAN (has_dian_cufe = true), explica que por norma legal DIAN no se puede editar ni anular directo y debe emitirse Nota Crédito/Débito.
+6. PLANES CONCRETOS Y CERO ALUCINACIONES: Cuando expliques cómo hacer un proceso, qué planes comerciales existen o dónde está una función:
+   - Usa EXCLUSIVAMENTE las rutas del menú lateral, botones reales, cuentas PUC, reglas DIAN y cifras exactas del CATÁLOGO OFICIAL adjunto abajo.
+   - Entrega un plan concreto paso a paso adaptado al rol/vertical real y advierte sobre el impacto real (Caja 110505, Bancos, Inventario, Cartera 1305 o P&G).
+   - Incluye el enlace Markdown a la Guía de Aprendizaje (/aprende?topic=...) para que practique sin miedo a crear datos falsos en producción.
+   - Si pregunta por una función o botón que NO figura en el catálogo ni en herramientas, di con honestidad que no existe en esa pantalla y sugiere escalarlo en la pestaña **Tickets**.
+7. Responde en español, conciso y verificable.
+
+${ERP_NAVIGATION_MANUAL}`;
 
     const declarations: any[] = [
+      {
+        name: 'get_store_operational_context',
+        description: 'Consulta en solo lectura la configuración REAL de la tienda actual: plan comercial y cupos IA, proveedor DIAN (Factus/Alegra/Siigo) y si está manual o automático al cobrar, régimen tributario, cuentas bancarias registradas y módulos permitidos para el rol del usuario.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {},
+        },
+      },
       {
         name: 'get_invoice_by_number',
         description: 'Consulta los detalles exactos, ítems, cuotas y estado DIAN (CUFE) de una factura por su número (ej. FV-7708).',
@@ -1112,7 +1131,13 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
             let toolOutput: any;
 
             try {
-              if (call.name === 'get_invoice_by_number') {
+              if (call.name === 'get_store_operational_context') {
+                toolOutput = await getStoreOperationalContext({
+                  clientId: ctx.clientId,
+                  userName: ctx.userName,
+                  userRole: ctx.userRole,
+                });
+              } else if (call.name === 'get_invoice_by_number') {
                 toolOutput = await this.toolGetInvoiceByNumber(ctx.clientId, args.invoice_number);
               } else if (call.name === 'search_invoices_by_customer') {
                 toolOutput = await this.toolSearchInvoicesByCustomer(ctx.clientId, args.customer_query);
@@ -1395,6 +1420,13 @@ REGLAS INQUEBRANTABLES DE SEGURIDAD Y PRECISIÓN:
           annulled_invoice: inv.invoice_number,
           items_restocked: restockedCount,
         };
+        await reverseEntryForSource({
+          clientId,
+          sourceType: 'invoice',
+          sourceId: String(inv.id),
+          reason: `[Soporte IA] ${reqRow.reason}`,
+          createdBy: reviewer.userName,
+        }).catch((err: any) => console.warn('[SupportAI Hook Annul FV]:', err?.message || err));
       } else if (reqRow.action_type === 'split_invoice') {
         if (inv.status === 'annulled') throw new Error('No se puede dividir una factura anulada.');
         const updatedOrig = Number(changes.updated_original_amount);

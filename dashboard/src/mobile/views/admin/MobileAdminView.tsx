@@ -13,6 +13,8 @@ import { ChangeRequestCard } from '../../../modulos/SoporteIA/components/ChangeR
 import { LinkSoporteIA } from '../../../modulos/SoporteIA/linkSoporteIA';
 import type { AiChangeRequest } from '../../../modulos/SoporteIA/types/soporteIA.types';
 import { getPaymentMethodMeta } from '../../../utils/paymentMethodBadge';
+import type { MobileErpModuleDefinition, MobileErpModuleKey } from '../../utils/mobileErpModules';
+import { FrantBotMascot } from '../../../modulos/orquestadorModoRecorrido';
 
 interface MobileAdminViewProps {
   clientId: string;
@@ -21,6 +23,8 @@ interface MobileAdminViewProps {
   onLogout: () => void;
   onSwitchRoleView: (role: string) => void;
   onBackToPc?: () => void;
+  permittedErpModules?: MobileErpModuleDefinition[];
+  onOpenErpModule?: (key: MobileErpModuleKey) => void;
 }
 
 interface QuickInvoice {
@@ -42,6 +46,8 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
   onLogout,
   onSwitchRoleView,
   onBackToPc,
+  permittedErpModules = [],
+  onOpenErpModule,
 }) => {
   const [activeTab, setActiveTab] = useState<'inicio' | 'aprobar' | 'finanzas' | 'operacion' | 'mas'>('inicio');
   const [approveSubTab, setApproveSubTab] = useState<'pending' | 'approved' | 'rejected' | 'chat'>('pending');
@@ -218,7 +224,19 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
     },
   ];
 
+  const erpQuickKeys: MobileErpModuleKey[] = ['facturacion', 'registro_gastos', 'arqueo_caja', 'clientes'];
+  const quickStartModules = erpQuickKeys
+    .map((key) => permittedErpModules.find((m) => m.key === key))
+    .filter((m): m is MobileErpModuleDefinition => Boolean(m));
+
   const hubLinks = [
+    ...permittedErpModules.map((mod) => ({
+      id: `erp_${mod.key}`,
+      icon: mod.icon,
+      title: mod.label,
+      sub: mod.description,
+      onClick: () => onOpenErpModule?.(mod.key),
+    })),
     {
       id: 'sim_emp',
       icon: 'person',
@@ -384,6 +402,35 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
               <span className="text-[10px] font-bold text-[#15803D]">Ver entregas →</span>
             </button>
           </div>
+
+          {/* Acciones Rápidas ERP desde Celular */}
+          {onOpenErpModule && quickStartModules.length > 0 && (
+            <div>
+              <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#5F5C55] block mb-1.5 px-0.5">
+                Acciones Rápidas POS & ERP
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                {quickStartModules.map((mod) => (
+                  <button
+                    key={mod.key}
+                    type="button"
+                    onClick={() => onOpenErpModule(mod.key)}
+                    className="bg-white border-[1.5px] border-[#E2DFD7] hover:border-[#121417] rounded-2xl p-3 flex items-center gap-2.5 text-left cursor-pointer"
+                  >
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${mod.accentBg} ${mod.accentColor}`}>
+                      <span className="material-symbols-outlined text-[19px]">{mod.icon}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <strong className="text-xs font-extrabold text-[#121417] block truncate">
+                        {mod.key === 'facturacion' ? '+ Nueva Venta' : mod.shortLabel}
+                      </strong>
+                      <span className="text-[10px] text-[#5F5C55] block truncate">{mod.description}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Acciones Rápidas 2x2 */}
           <div className="grid grid-cols-2 gap-2.5">
@@ -580,6 +627,15 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
             >
               Facturas Hoy ({todayInvoices.length})
             </button>
+            {onOpenErpModule && permittedErpModules.some((m) => m.key === 'facturacion') && (
+              <button
+                type="button"
+                onClick={() => onOpenErpModule('facturacion')}
+                className="ml-auto px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#D9381E] text-white border-0 cursor-pointer shrink-0"
+              >
+                + Facturar POS
+              </button>
+            )}
           </div>
 
           {financeSubTab === 'cartera' ? (
@@ -694,6 +750,15 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
             >
               Envíos ({pendingDeliveriesCount})
             </button>
+            {onOpenErpModule && permittedErpModules.some((m) => m.key === (opsSubTab === 'stock' ? 'inventario' : 'domicilios')) && (
+              <button
+                type="button"
+                onClick={() => onOpenErpModule(opsSubTab === 'stock' ? 'inventario' : 'domicilios')}
+                className="ml-auto px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#121417] text-white border-0 cursor-pointer shrink-0"
+              >
+                Abrir Completo →
+              </button>
+            )}
           </div>
 
           <div className="rounded-2xl overflow-hidden">
@@ -730,7 +795,11 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-[#F2F1ED] text-[#121417] flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                    {item.id === 'erp_modo_guia' ? (
+                      <FrantBotMascot size={26} animateFloat={false} />
+                    ) : (
+                      <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                    )}
                   </div>
                   <div className="min-w-0">
                     <strong className="text-xs font-extrabold text-[#121417] block truncate">

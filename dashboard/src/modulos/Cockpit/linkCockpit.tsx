@@ -41,17 +41,6 @@ export const LinkCockpit: React.FC<CockpitModuleProps> = ({
   const [cart, setCart] = useState<CockpitCartItem[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Aislamiento por vertical: Óptica usa su Cockpit dedicado
-  if (!isRestaurantOrRetail(clientProfile?.category)) {
-    return (
-      <OpticaCockpit
-        clientId={clientId}
-        clientProfile={clientProfile}
-        onNavigateTab={onNavigateTab}
-      />
-    );
-  }
-
   const handleAddProductToCart = useCallback((product: Product) => {
     const unitPrice = parseFloat(String(product.price || '0')) || 0;
     setCart((prev) => {
@@ -85,6 +74,17 @@ export const LinkCockpit: React.FC<CockpitModuleProps> = ({
     setRefreshTick((t) => t + 1);
   }, []);
 
+  // Aislamiento por vertical: Óptica usa su Cockpit dedicado
+  if (!isRestaurantOrRetail(clientProfile?.category)) {
+    return (
+      <OpticaCockpit
+        clientId={clientId}
+        clientProfile={clientProfile}
+        onNavigateTab={onNavigateTab}
+      />
+    );
+  }
+
   return (
     <div className="space-y-5 text-[#161616] font-sans antialiased">
       {/* Cabecera Cockpit 360° */}
@@ -103,6 +103,7 @@ export const LinkCockpit: React.FC<CockpitModuleProps> = ({
 
         <button
           type="button"
+          data-tour="cockpit-refresh-btn"
           onClick={triggerGlobalRefresh}
           className="bg-white hover:bg-[#FAF8F5] text-[#161616] border border-[#E2DFD7] text-[11px] font-mono font-bold py-2 px-3.5 flex items-center gap-1.5 transition cursor-pointer uppercase tracking-wider rounded-none shrink-0 shadow-xs h-9"
         >

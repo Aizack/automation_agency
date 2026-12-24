@@ -778,6 +778,7 @@ export const RestaurantWaiterPortal: React.FC<RestaurantWaiterPortalProps> = ({ 
                                 />
                                 <input
                                     type="number"
+                                    step="any"
                                     placeholder="Precio ($)"
                                     value={additionPriceInput}
                                     onChange={(e) => setAdditionPriceInput(e.target.value)}

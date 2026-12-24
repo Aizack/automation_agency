@@ -11,26 +11,28 @@
 
 ---
 
-## 2. Arquitectura Comercial Híbrida (3 Niveles × Vertical de Negocio)
-* **Regla de oro:** Todo lo que la IA necesita para operar (inventario básico, POS, clientes, catálogo) **va en el Plan Básico**, o la IA no tiene qué consultar. Cada vertical recibe en su base el módulo sin el cual su negocio no funciona:
-  * **Comercio:** Base (IA + WhatsApp + POS + turnos caja + inventario + CRM básico + catálogo + tickets WhatsApp) → Crecimiento (+ cotizaciones, cartera y cobro automático por IA, campañas, kardex) → Escala (+ compras, proveedores, empleados, múltiples sedes).
-  * **Óptica:** Base + **fórmulas y citas** → Crecimiento (+ historia clínica, laboratorio, cartera/abonos, campañas) → Escala (+ compras, empleados, múltiples sedes).
-  * **Restaurante:** Base + **domicilios y menú QR** → Crecimiento (+ meseros, cocina KDS, insumos, campañas) → Escala (+ compras, proveedores, empleados, múltiples sedes).
-* **Oferta Fundadores (20 cupos por ciudad):** ~$299.000–$369.000 COP/mes (vs. ~$2.765.500 COP costo laboral mensual de 1 empleado en Colombia 2026), exonerando setup inicial ($750.000) + Garantía 30 días de operatividad (mínimo 100 conversaciones atendidas).
+## 2. Arquitectura Comercial Híbrida (3 Niveles × Vertical + Multi-Sede)
+* **Regla de oro:** Todo lo que la IA necesita para operar (inventario básico, POS, clientes, catálogo) **va en el Plan Esencial**, incluyendo **Modo Dueño básico por WhatsApp** (*"¿cuántas ventas hice hoy?"*, estado de caja, stock, citas). Cada vertical recibe en su base el módulo sin el cual su negocio no funciona:
+  * **Esencial (\$149.000 COP/mes | ~USD 42; Anual \$119.000/mes):** 1 sede · **3 usuarios ERP + 1 Contador gratis + hasta 5 colaboradores en App Empleados** (turnos, tareas, solicitudes permisos/vacaciones/adelantos) · Reparto Base · 400 conv IA/mes · 30 folios DIAN cortesía Factus · POS + turnos caja + inventario básico + links Bold + IA clientes 24/7 + Modo Dueño básico por WhatsApp (*"¿cuántas ventas hice hoy?"*, caja, stock, citas).
+  * **Crecimiento ⭐ (\$299.000 COP/mes | ~USD 85; Anual \$239.000/mes):** **Multi-Sede hasta 2 sedes** (stock inter-sedes, traspasos de inventario, rotación de personal) · **Usuarios ERP y App Empleados ILIMITADOS** · **Reparto Pro completo** (rutas por cercanía en lotes de 10, Google Maps, avisos IA) · 1.200 conv IA/mes · 100 folios DIAN cortesía · Cartera IA + links Bold por cuota + Cotizaciones + Campañas/Meta CAPI + **1 Vertical Pro completa** + Modo Dueño Pro WA.
+  * **Escala (\$599.000 COP/mes | ~USD 171; Anual \$479.000/mes):** **Multi-Sede hasta 3 sedes** (con NIT independiente y resoluciones DIAN por sede, Add-on \$99k/sede extra) · **Usuarios ERP y App Empleados ILIMITADOS** · 3.500 conv IA/mes · 300 folios DIAN cortesía · Todas las verticales + Compras/Proveedores + **Liquidación Nómina Colombia (`payroll-summary`) + Comisiones** + Planeación Élite + IA AutoFix + Auditoría + Conector Siigo/Alegra incluido.
+* **Oferta Fundadores (15–20 cupos por ciudad):** **\$239.000 COP/mes** (Plan Crecimiento congelado 12 meses pagando trimestre/semestre anticipado, **más barato que Alegra Contabilidad Pro sola de \$250.900/mes**), exonerando setup inicial (\$550.000 → \$0) + Garantía 30 días de operatividad (mínimo 100 conversaciones atendidas).
 
 ---
 
 ## 3. Documentos y Activos Ya Producidos
 
-1. **Playbook Comercial y Objeciones (60s):**
-   * Pitch de elevador 30s + 4 respuestas en 60s contra objeciones reales (*"Ya uso Siigo/Alegra"*, *"Miedo a que la IA invente precios"*, *"WhatsApp Meta es caro"*, *"No tengo tiempo de capacitar"*).
-   * Ubicación: `informes/playbook_ventas_y_objeciones.md` (y `IA_Marketing_Digital/docs/playbook_ventas_y_objeciones.md`).
-2. **Flujo Digital por Vertical + Calificación de Prospectos (Lead Scoring) + Meta CAPI:**
+1. **Arquitectura de Planes, Feature Gating, Multi-Sede y Handoff VPS:**
+   * Tabla completa de módulos restringidos por plan, Multi-Sede, IA Modo Dueño y bugs/preguntas para el VPS.
+   * Ubicación: `docs/PLAN_DELEGACION_IA_WHATSAPP_Y_PREGUNTAS_VPS.md`.
+2. **Playbook Comercial y Objeciones (60s):**
+   * Pitch de elevador 30s + 5 respuestas en 60s contra objeciones reales (*"Ya uso Siigo/Alegra"*, *"Miedo a que la IA invente precios"*, *"Alegra cuesta \$79.9k/\$139.9k"*, *"WhatsApp Meta es caro"*, *"No tengo tiempo de capacitar"*).
+   * Ubicación: `informes/playbook_ventas_y_objeciones.md`.
+3. **Flujo Digital por Vertical + Calificación de Prospectos (Lead Scoring) + Meta CAPI:**
    * Embudo por tipo de negocio (Óptica, Restaurante, Comercio físico, Venta online contraentrega).
    * Scoring determinista (`70–100 Caliente`, `40–69 Tibio`, `0–39 Frío`, `Riesgo` historial de rechazos): **"La IA extrae los datos y las reglas deciden"**.
-   * Propuesta técnica clave pendiente de construir: capturar `referral.ctwa_clid` del webhook de Meta Click-to-WhatsApp para enviar `LeadSubmitted` / `Purchase` vía **Conversions API (CAPI)**.
    * Ubicación: `informes/flujo_digital_y_calificacion_prospectos.md`.
-3. **Informes Directivos (HTML Interactivo + Word APA 7 / NTC 1486):**
+4. **Informes Directivos (HTML Interactivo + Word APA 7 / NTC 1486):**
    * `informes/INFORME_ESTRATEGICO_FRANT_ERP_COLOMBIA.html`
    * `informes/INFORME_ESTRATEGICO_FRANT_ERP_COLOMBIA_APA7.docx`
 

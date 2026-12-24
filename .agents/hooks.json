@@ -1,0 +1,11 @@
+{
+  "modular-guard": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ../scripts/modular-stop-hook.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}
