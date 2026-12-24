@@ -3,6 +3,50 @@ import { routeIncomingMessage } from '../core/router';
 import { consumeWaCustomerImages } from './tenantPaymentMethodsService';
 import { handleOwnerLoginFlowSubmission } from './whatsappOwnerFlowService';
 import { getClientById, updateClient } from '../database/clientsCrud';
+import { fetchWithTimeout, withTimeout } from '../utils/withTimeout';
+
+const META_API_TIMEOUT_MS = Number(process.env.META_API_TIMEOUT_MS || 12000);
+const WEBHOOK_PIPELINE_TIMEOUT_MS = Number(process.env.WA_PIPELINE_TIMEOUT_MS || 40000);
+
+// Deduplicación de reintentos del webhook de Meta (TTL 10 min)
+const processedWebhookMsgIds = new Map<string, number>();
+// Cola serializada por remitente (mismo usuario ordenado; distintos usuarios en paralelo sin bloquearse)
+const senderProcessingQueues = new Map<string, Promise<void>>();
+
+function isDuplicateWebhookMessage(msgId?: string): boolean {
+  if (!msgId) return false;
+  const now = Date.now();
+  if (processedWebhookMsgIds.size > 2000) {
+    for (const [id, exp] of processedWebhookMsgIds.entries()) {
+      if (exp <= now) processedWebhookMsgIds.delete(id);
+    }
+  }
+  const existing = processedWebhookMsgIds.get(msgId);
+  if (existing && existing > now) return true;
+  processedWebhookMsgIds.set(msgId, now + 10 * 60 * 1000);
+  return false;
+}
+
+function enqueueSenderWebhookTask(queueKey: string, task: () => Promise<void>): Promise<void> {
+  const prev = senderProcessingQueues.get(queueKey) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(task)
+    .finally(() => {
+      if (senderProcessingQueues.get(queueKey) === next) {
+        senderProcessingQueues.delete(queueKey);
+      }
+    });
+  senderProcessingQueues.set(queueKey, next);
+  return next;
+}
+
+function resolveMetaDestination(toPhone: string): string {
+  const raw = String(toPhone || '').trim();
+  if (!raw) return '';
+  const isBsuid = /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(raw);
+  return isBsuid ? raw : raw.replace(/[^0-9]/g, '');
+}
 
 export class MetaWhatsAppService {
 
@@ -17,12 +61,11 @@ export class MetaWhatsAppService {
     replyToMessageId?: string
   ): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
-      if (!toPhone) {
+      const destination = resolveMetaDestination(toPhone);
+      if (!destination) {
         console.error('[Meta API Sender] ❌ Error: toPhone es undefined o está vacío.');
         return { success: false, error: 'toPhone es invalido' };
       }
-      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
-      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
 
       const requestBody: any = {
@@ -40,14 +83,14 @@ export class MetaWhatsAppService {
         };
       }
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(requestBody)
-      });
+      }, META_API_TIMEOUT_MS);
 
       const resData: any = await response.json();
 
@@ -75,18 +118,17 @@ export class MetaWhatsAppService {
     accessToken: string
   ): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
-      if (!toPhone || !mediaIdOrUrl) {
+      const destination = resolveMetaDestination(toPhone);
+      if (!destination || !mediaIdOrUrl) {
         return { success: false, error: 'toPhone o mediaIdOrUrl inválido' };
       }
-      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
-      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
 
       const isUrl = /^https?:\/\//i.test(mediaIdOrUrl);
       const imagePayload: any = isUrl ? { link: mediaIdOrUrl } : { id: mediaIdOrUrl };
       if (caption) imagePayload.caption = caption.slice(0, 1024);
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${accessToken}`,
@@ -99,7 +141,7 @@ export class MetaWhatsAppService {
           type: 'image',
           image: imagePayload
         })
-      });
+      }, META_API_TIMEOUT_MS);
 
       const resData: any = await response.json();
       if (!response.ok) {
@@ -126,14 +168,13 @@ export class MetaWhatsAppService {
     accessToken: string
   ): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
-      if (!toPhone) {
+      const destination = resolveMetaDestination(toPhone);
+      if (!destination) {
         return { success: false, error: 'toPhone es invalido' };
       }
-      const isBsuid = typeof toPhone === 'string' && /^[A-Za-z]{2}\.[A-Za-z0-9_-]+$/.test(toPhone.trim());
-      const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${accessToken}`,
@@ -215,7 +256,7 @@ export class MetaWhatsAppService {
         templateObj.components = components;
       }
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -228,7 +269,7 @@ export class MetaWhatsAppService {
           type: 'template',
           template: templateObj,
         }),
-      });
+      }, META_API_TIMEOUT_MS);
 
       const resData: any = await response.json();
       if (!response.ok) {
@@ -272,7 +313,7 @@ export class MetaWhatsAppService {
       };
       if (headerText) interactive.header = { type: 'text', text: String(headerText).slice(0, 60) };
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -285,7 +326,7 @@ export class MetaWhatsAppService {
           type: 'interactive',
           interactive,
         }),
-      });
+      }, META_API_TIMEOUT_MS);
       const resData: any = await response.json();
       if (!response.ok) {
         return { success: false, error: resData.error?.message || 'Error enviando botones Meta' };
@@ -313,7 +354,7 @@ export class MetaWhatsAppService {
       const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -340,7 +381,7 @@ export class MetaWhatsAppService {
             },
           },
         }),
-      });
+      }, META_API_TIMEOUT_MS);
       const resData: any = await response.json();
       if (!response.ok) {
         return { success: false, error: resData.error?.message || 'Error enviando lista Meta' };
@@ -368,7 +409,7 @@ export class MetaWhatsAppService {
       const destination = isBsuid ? toPhone.trim() : String(toPhone).replace(/[^0-9]/g, '');
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/messages`;
 
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -385,7 +426,7 @@ export class MetaWhatsAppService {
             caption: caption ? String(caption).slice(0, 1024) : undefined,
           },
         }),
-      });
+      }, META_API_TIMEOUT_MS);
       const resData: any = await response.json();
       if (!response.ok) {
         return { success: false, error: resData.error?.message || 'Error enviando documento Meta' };
@@ -554,10 +595,16 @@ export class MetaWhatsAppService {
           }
 
           const messages = value.messages || [];
+          const messageTasks: Promise<void>[] = [];
+
           for (const msg of messages) {
             // Ignorar eventos sin contenido conversacional (reacciones, avisos del sistema, mensajes eliminados)
             if (!msg.type || ['reaction', 'system', 'ephemeral', 'revoked'].includes(msg.type)) continue;
             if (msg.type === 'text' && !msg.text?.body) continue;
+            if (isDuplicateWebhookMessage(msg.id)) {
+              console.log(`[Meta Webhook] ℹ️ Mensaje duplicado ignorado (${msg.id}).`);
+              continue;
+            }
 
             // Extraer el remitente real (número telefónico o BSUID de privacidad de Meta como CO.2171768810392841)
             const contact = value.contacts && value.contacts[0] ? value.contacts[0] : null;
@@ -588,187 +635,238 @@ export class MetaWhatsAppService {
 
             console.log(`[Meta Webhook] 📩 Mensaje (${msg.type}) recibido de ${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber})${msg.type === 'text' ? `: "${msg.text.body}"` : ''}`);
 
-            // Interceptar respuestas de WhatsApp Flows (Login Modo Dueño) antes de cualquier registro de chat o Gemini
-            if (msg.type === 'interactive' && msg.interactive?.nfm_reply?.response_json) {
-              // 1. Resolver tenantId antes de autenticar el Flow
-              let flowTenantId = 'admin';
-              let flowMetaToken = process.env.META_WA_TOKEN || '';
-              try {
-                const flowTenantRes = await pool.query(
-                  `SELECT id, meta_wa_token FROM clients
-                   WHERE meta_phone_number_id = $1
-                      OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', 'g'), 10) )
-                      OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', 'g'), 10) )
-                   LIMIT 1`,
-                  [phoneNumberId, displayPhoneNumber || '']
-                );
-                if (flowTenantRes.rows.length > 0) {
-                  flowTenantId = flowTenantRes.rows[0].id;
-                  flowMetaToken = flowTenantRes.rows[0].meta_wa_token || flowMetaToken;
-                }
-              } catch {}
-
-              const ownerFlowResult = await handleOwnerLoginFlowSubmission({
-                clientId: flowTenantId,
-                senderPhone,
-                rawResponseJson: String(msg.interactive.nfm_reply.response_json),
-              });
-              if (ownerFlowResult.handled && ownerFlowResult.directReply && flowMetaToken) {
-                await this.sendMetaTextMessage(phoneNumberId, senderPhone, ownerFlowResult.directReply, flowMetaToken, msg.id);
-                await pool.query(
-                  `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
-                   VALUES ($1, $2, $3, $4, 0, 0, 0)`,
-                  [flowTenantId, senderPhone, ownerFlowResult.redactedLogText || '[WhatsApp Flow]', ownerFlowResult.directReply]
-                ).catch(() => {});
-                continue;
-              }
-            }
-
-            // 1. Buscar qué tenant / cliente posee este phoneNumberId o displayPhoneNumber
-            let tenantId = 'admin';
-            let metaToken = process.env.META_WA_TOKEN || '';
-
-            try {
-              const tenantRes = await pool.query(
-                `SELECT id, meta_wa_token 
-                 FROM clients 
-                 WHERE meta_phone_number_id = $1 
-                    OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', 'g'), 10) )
-                    OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', 'g'), 10) )
-                 LIMIT 1`,
-                [phoneNumberId, displayPhoneNumber || '']
-              );
-
-              if (tenantRes.rows.length > 0) {
-                tenantId = tenantRes.rows[0].id;
-                metaToken = tenantRes.rows[0].meta_wa_token || metaToken;
-              }
-            } catch (dbErr: any) {
-              console.warn('[Meta Webhook] Error buscando tenant por ID:', dbErr.message);
-            }
-
-            if (!metaToken) {
-              console.warn(`[Meta Webhook] ⚠️ Token de Meta no configurado para el tenant ${tenantId}. Saltando respuesta.`);
-              continue;
-            }
-
-            // 1.a Captura no bloqueante de atribución Click-to-WhatsApp (referral.ctwa_clid)
-            if (msg.referral?.ctwa_clid) {
-              try {
-                const contactName = contact?.profile?.name ? String(contact.profile.name).slice(0, 140) : null;
-                const cleanNoCountry = senderPhone.replace(/^57/, '');
-                await pool.query(
-                  `UPDATE crm_customers
-                   SET last_ctwa_clid = $3,
-                       last_ad_source_id = $4,
-                       last_ad_headline = $5
-                   WHERE client_id = $1
-                     AND (phone = $2 OR phone = $6 OR phone = $7)`,
-                  [
-                    tenantId,
-                    senderPhone,
-                    String(msg.referral.ctwa_clid),
-                    msg.referral.source_id ? String(msg.referral.source_id) : null,
-                    msg.referral.headline ? String(msg.referral.headline) : null,
-                    cleanNoCountry,
-                    `+${senderPhone}`,
-                  ]
-                );
-
-                await pool.query(
-                  `INSERT INTO marketing_leads
-                   (client_id, customer_name, customer_phone, source_channel, ctwa_clid, ad_source_id, ad_headline, score, stage)
-                   VALUES ($1, $2, $3, 'whatsapp_ctwa', $4, $5, $6, 55, 'tibio')`,
-                  [
-                    tenantId,
-                    contactName,
-                    senderPhone,
-                    String(msg.referral.ctwa_clid),
-                    msg.referral.source_id ? String(msg.referral.source_id) : null,
-                    msg.referral.headline ? String(msg.referral.headline) : null,
-                  ]
-                );
-              } catch (ctwaErr: any) {
-                console.warn('[Meta Webhook CTWA] Error guardando ctwa_clid:', ctwaErr?.message);
-              }
-            }
-
-            // 1.b Resolver el texto a procesar según el tipo de mensaje (texto, nota de voz, imagen, botones, otros)
-            const resolved = await this.resolveIncomingContent(msg, tenantId, senderPhone, metaToken, phoneNumberId);
-            if (resolved.directReply) {
-              await this.sendMetaTextMessage(phoneNumberId, senderPhone, resolved.directReply, metaToken, msg.id);
-              const queuedMediaDirect = consumeWaCustomerImages(tenantId, senderPhone);
-              for (const media of queuedMediaDirect) {
-                await this.sendMetaImageMessage(phoneNumberId, senderPhone, media.url, media.caption, metaToken);
-              }
-              if (resolved.logMessageText) {
-                try {
-                  await pool.query(
-                    `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
-                     VALUES ($1, $2, $3, $4, 0, 0, 0)`,
-                    [tenantId, senderPhone, resolved.logMessageText, resolved.directReply]
-                  );
-                } catch (logErr: any) {
-                  console.warn('[Meta Webhook] No se pudo registrar interacción de medio:', logErr?.message);
-                }
-              }
-            }
-            if (!resolved.text) continue;
-            const messageBody = resolved.text;
-
-            // 1.c Manejo automático de bajas promocionales (Habeas Data: SALIR / STOP)
-            if (/^\s*(salir|stop|dar de baja|cancelar suscripcion|no mas)\s*[.!]?\s*$/i.test(messageBody)) {
-              try {
-                const cleanNoCountry = senderPhone.replace(/^57/, '');
-                await pool.query(
-                  `UPDATE crm_customers
-                   SET marketing_unsubscribed = TRUE
-                   WHERE client_id = $1 AND (phone = $2 OR phone = $3 OR phone = $4)`,
-                  [tenantId, senderPhone, cleanNoCountry, `+${senderPhone}`]
-                );
-              } catch (optErr: any) {
-                console.warn('[Meta Webhook Opt-Out] Error actualizando baja:', optErr?.message);
-              }
-              await this.sendMetaTextMessage(
-                phoneNumberId,
-                senderPhone,
-                'Listo, hemos dado de baja tu número de nuestras comunicaciones promocionales.',
-                metaToken,
-                msg.id
-              );
-              continue;
-            }
-
-            // 2. Procesar el mensaje a través del motor de Agentes IA (Gemini 3.8 Flash)
-            const botPhone = displayPhoneNumber || phoneNumberId;
-            const incomingMessageId = msg.id;
-
-            const responseText = await routeIncomingMessage(
-              botPhone,
-              senderPhone,
-              messageBody,
-              async (to, text) => {
-                await this.sendMetaTextMessage(phoneNumberId, to || senderPhone, text, metaToken, incomingMessageId);
-              },
-              async (to, filePath) => {
-                await this.sendMetaTextMessage(phoneNumberId, to || senderPhone, `[Nota de voz adjunta]`, metaToken, incomingMessageId);
-              },
-              tenantId
+            const queueKey = `${phoneNumberId || displayPhoneNumber || 'default'}:${senderPhone}`;
+            messageTasks.push(
+              enqueueSenderWebhookTask(queueKey, () =>
+                this.handleIncomingSingleMetaMessage({
+                  msg,
+                  contact,
+                  phoneNumberId,
+                  displayPhoneNumber,
+                  senderPhone,
+                })
+              )
             );
+          }
 
-            // 3. Responder al usuario en WhatsApp vía Meta Graph API
-            if (responseText && senderPhone) {
-              await this.sendMetaTextMessage(phoneNumberId, senderPhone, responseText, metaToken, incomingMessageId);
-              const queuedMedia = consumeWaCustomerImages(tenantId, senderPhone);
-              for (const media of queuedMedia) {
-                await this.sendMetaImageMessage(phoneNumberId, senderPhone, media.url, media.caption, metaToken);
-              }
-            }
+          if (messageTasks.length > 0) {
+            await Promise.allSettled(messageTasks);
           }
         }
       }
     } catch (err: any) {
       console.error('[Meta Webhook Processor] Error procesando webhook:', err);
+    }
+  }
+
+  /**
+   * Procesa un único mensaje entrante con timeout estricto y respaldo garantizado para que la IA nunca se cuelgue.
+   */
+  private static async handleIncomingSingleMetaMessage(params: {
+    msg: any;
+    contact: any;
+    phoneNumberId: string;
+    displayPhoneNumber?: string;
+    senderPhone: string;
+  }): Promise<void> {
+    const { msg, contact, phoneNumberId, displayPhoneNumber, senderPhone } = params;
+    let tenantId = 'admin';
+    let metaToken = process.env.META_WA_TOKEN || '';
+
+    try {
+      // Interceptar respuestas de WhatsApp Flows (Login Modo Dueño) antes de cualquier registro de chat o Gemini
+      if (msg.type === 'interactive' && msg.interactive?.nfm_reply?.response_json) {
+        let flowTenantId = 'admin';
+        let flowMetaToken = process.env.META_WA_TOKEN || '';
+        try {
+          const flowTenantRes = await pool.query(
+            `SELECT id, meta_wa_token FROM clients
+             WHERE meta_phone_number_id = $1
+                OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', '', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', '', 'g'), 10) )
+                OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', '', 'g'), 10) )
+             LIMIT 1`,
+            [phoneNumberId, displayPhoneNumber || '']
+          );
+          if (flowTenantRes.rows.length > 0) {
+            flowTenantId = flowTenantRes.rows[0].id;
+            flowMetaToken = flowTenantRes.rows[0].meta_wa_token || flowMetaToken;
+          }
+        } catch {}
+
+        const ownerFlowResult = await handleOwnerLoginFlowSubmission({
+          clientId: flowTenantId,
+          senderPhone,
+          rawResponseJson: String(msg.interactive.nfm_reply.response_json),
+        });
+        if (ownerFlowResult.handled && ownerFlowResult.directReply && flowMetaToken) {
+          await this.sendMetaTextMessage(phoneNumberId, senderPhone, ownerFlowResult.directReply, flowMetaToken, msg.id);
+          await pool.query(
+            `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+             VALUES ($1, $2, $3, $4, 0, 0, 0)`,
+            [flowTenantId, senderPhone, ownerFlowResult.redactedLogText || '[WhatsApp Flow]', ownerFlowResult.directReply]
+          ).catch(() => {});
+          return;
+        }
+      }
+
+      // 1. Buscar qué tenant / cliente posee este phoneNumberId o displayPhoneNumber
+      try {
+        const tenantRes = await pool.query(
+          `SELECT id, meta_wa_token 
+           FROM clients 
+           WHERE meta_phone_number_id = $1 
+              OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', '', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', '', 'g'), 10) )
+              OR ( $2 != '' AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g'), 10) = RIGHT(REGEXP_REPLACE($2, '\\D', '', 'g'), 10) )
+           LIMIT 1`,
+          [phoneNumberId, displayPhoneNumber || '']
+        );
+
+        if (tenantRes.rows.length > 0) {
+          tenantId = tenantRes.rows[0].id;
+          metaToken = tenantRes.rows[0].meta_wa_token || metaToken;
+        }
+      } catch (dbErr: any) {
+        console.warn('[Meta Webhook] Error buscando tenant por ID:', dbErr.message);
+      }
+
+      if (!metaToken) {
+        console.warn(`[Meta Webhook] ⚠️ Token de Meta no configurado para el tenant ${tenantId}. Saltando respuesta.`);
+        return;
+      }
+
+      // 1.a Captura no bloqueante de atribución Click-to-WhatsApp (referral.ctwa_clid)
+      if (msg.referral?.ctwa_clid) {
+        try {
+          const contactName = contact?.profile?.name ? String(contact.profile.name).slice(0, 140) : null;
+          const cleanNoCountry = senderPhone.replace(/^57/, '');
+          await pool.query(
+            `UPDATE crm_customers
+             SET last_ctwa_clid = $3,
+                 last_ad_source_id = $4,
+                 last_ad_headline = $5
+             WHERE client_id = $1
+               AND (phone = $2 OR phone = $6 OR phone = $7)`,
+            [
+              tenantId,
+              senderPhone,
+              String(msg.referral.ctwa_clid),
+              msg.referral.source_id ? String(msg.referral.source_id) : null,
+              msg.referral.headline ? String(msg.referral.headline) : null,
+              cleanNoCountry,
+              `+${senderPhone}`,
+            ]
+          );
+
+          await pool.query(
+            `INSERT INTO marketing_leads
+             (client_id, customer_name, customer_phone, source_channel, ctwa_clid, ad_source_id, ad_headline, score, stage)
+             VALUES ($1, $2, $3, 'whatsapp_ctwa', $4, $5, $6, 55, 'tibio')`,
+            [
+              tenantId,
+              contactName,
+              senderPhone,
+              String(msg.referral.ctwa_clid),
+              msg.referral.source_id ? String(msg.referral.source_id) : null,
+              msg.referral.headline ? String(msg.referral.headline) : null,
+            ]
+          );
+        } catch (ctwaErr: any) {
+          console.warn('[Meta Webhook CTWA] Error guardando ctwa_clid:', ctwaErr?.message);
+        }
+      }
+
+      const incomingMessageId = msg.id;
+
+      await withTimeout(
+        (async () => {
+          // 1.b Resolver el texto a procesar según el tipo de mensaje (texto, nota de voz, imagen, botones, otros)
+          const resolved = await this.resolveIncomingContent(msg, tenantId, senderPhone, metaToken, phoneNumberId);
+          if (resolved.directReply) {
+            await this.sendMetaTextMessage(phoneNumberId, senderPhone, resolved.directReply, metaToken, incomingMessageId);
+            const queuedMediaDirect = consumeWaCustomerImages(tenantId, senderPhone);
+            for (const media of queuedMediaDirect) {
+              await this.sendMetaImageMessage(phoneNumberId, senderPhone, media.url, media.caption, metaToken);
+            }
+            if (resolved.logMessageText) {
+              try {
+                await pool.query(
+                  `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+                   VALUES ($1, $2, $3, $4, 0, 0, 0)`,
+                  [tenantId, senderPhone, resolved.logMessageText, resolved.directReply]
+                );
+              } catch (logErr: any) {
+                console.warn('[Meta Webhook] No se pudo registrar interacción de medio:', logErr?.message);
+              }
+            }
+          }
+          if (!resolved.text) return;
+          const messageBody = resolved.text;
+
+          // 1.c Manejo automático de bajas promocionales (Habeas Data: SALIR / STOP)
+          if (/^\s*(salir|stop|dar de baja|cancelar suscripcion|no mas)\s*[.!]?\s*$/i.test(messageBody)) {
+            try {
+              const cleanNoCountry = senderPhone.replace(/^57/, '');
+              await pool.query(
+                `UPDATE crm_customers
+                 SET marketing_unsubscribed = TRUE
+                 WHERE client_id = $1 AND (phone = $2 OR phone = $3 OR phone = $4)`,
+                [tenantId, senderPhone, cleanNoCountry, `+${senderPhone}`]
+              );
+            } catch (optErr: any) {
+              console.warn('[Meta Webhook Opt-Out] Error actualizando baja:', optErr?.message);
+            }
+            await this.sendMetaTextMessage(
+              phoneNumberId,
+              senderPhone,
+              'Listo, hemos dado de baja tu número de nuestras comunicaciones promocionales.',
+              metaToken,
+              incomingMessageId
+            );
+            return;
+          }
+
+          // 2. Procesar el mensaje a través del motor de Agentes IA
+          const botPhone = displayPhoneNumber || phoneNumberId;
+          const responseText = await routeIncomingMessage(
+            botPhone,
+            senderPhone,
+            messageBody,
+            async (to, text) => {
+              const target = to || senderPhone;
+              const replyContextId = target === senderPhone ? incomingMessageId : undefined;
+              await this.sendMetaTextMessage(phoneNumberId, target, text, metaToken, replyContextId);
+            },
+            async (to, _filePath) => {
+              const target = to || senderPhone;
+              const replyContextId = target === senderPhone ? incomingMessageId : undefined;
+              await this.sendMetaTextMessage(phoneNumberId, target, `[Nota de voz adjunta]`, metaToken, replyContextId);
+            },
+            tenantId
+          );
+
+          // 3. Responder al usuario en WhatsApp vía Meta Graph API
+          if (responseText && senderPhone) {
+            await this.sendMetaTextMessage(phoneNumberId, senderPhone, responseText, metaToken, incomingMessageId);
+            const queuedMedia = consumeWaCustomerImages(tenantId, senderPhone);
+            for (const media of queuedMedia) {
+              await this.sendMetaImageMessage(phoneNumberId, senderPhone, media.url, media.caption, metaToken);
+            }
+          }
+        })(),
+        WEBHOOK_PIPELINE_TIMEOUT_MS,
+        `WhatsApp Pipeline (${tenantId}:${senderPhone})`
+      );
+    } catch (msgErr: any) {
+      console.error(`[Meta Webhook Single] ❌ Error/Timeout procesando mensaje de ${senderPhone}:`, msgErr?.message || msgErr);
+      if (phoneNumberId && metaToken && senderPhone) {
+        await this.sendMetaTextMessage(
+          phoneNumberId,
+          senderPhone,
+          '⏳ Tu mensaje tardó más de lo normal en procesarse por una intermitencia temporal. Por favor envíalo nuevamente en un momento.',
+          metaToken,
+          msg?.id
+        ).catch(() => {});
+      }
     }
   }
 
@@ -936,9 +1034,9 @@ export class MetaWhatsAppService {
     maxBytes: number
   ): Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; reason: 'too_long' | 'error' }> {
     try {
-      const metaRes = await fetch(`https://graph.facebook.com/v20.0/${mediaId}`, {
+      const metaRes = await fetchWithTimeout(`https://graph.facebook.com/v20.0/${mediaId}`, {
         headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
+      }, META_API_TIMEOUT_MS);
       const metaData: any = await metaRes.json();
       if (!metaRes.ok || !metaData?.url) {
         console.warn('[Meta Media] No se pudo obtener la URL del archivo:', metaData?.error?.message || metaData);
@@ -950,9 +1048,9 @@ export class MetaWhatsAppService {
         return { ok: false, reason: 'too_long' };
       }
 
-      const fileRes = await fetch(metaData.url, {
+      const fileRes = await fetchWithTimeout(metaData.url, {
         headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
+      }, META_API_TIMEOUT_MS);
       if (!fileRes.ok) {
         console.warn(`[Meta Media] Error descargando archivo ${mediaId}: HTTP ${fileRes.status}`);
         return { ok: false, reason: 'error' };
@@ -986,7 +1084,7 @@ export class MetaWhatsAppService {
       }
 
       const url = `https://graph.facebook.com/v20.0/oauth/access_token?client_id=${appId}&client_secret=${appSecret}&code=${code}`;
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url, {}, META_API_TIMEOUT_MS);
       const resData: any = await response.json();
 
       if (!response.ok || !resData.access_token) {
@@ -1019,13 +1117,13 @@ export class MetaWhatsAppService {
       // Auto-suscribir app a webhooks de WABA y aprovisionar plantillas UTILITY esenciales si fue provisto
       if (wabaId) {
         try {
-          await fetch(`https://graph.facebook.com/v20.0/${wabaId}/subscribed_apps`, {
+          await fetchWithTimeout(`https://graph.facebook.com/v20.0/${wabaId}/subscribed_apps`, {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${accessToken}`,
               'Content-Type': 'application/json'
             }
-          });
+          }, META_API_TIMEOUT_MS);
           console.log(`[Meta Embedded Signup] Webhook suscrito a WABA ${wabaId}.`);
         } catch (subErr) {
           console.warn('[Meta Embedded Signup] Advertencia suscribiendo WABA a webhooks:', subErr);
@@ -1058,7 +1156,7 @@ export class MetaWhatsAppService {
   ): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
       const url = `https://graph.facebook.com/v20.0/${phoneNumberId}/register`;
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${accessToken}`,
@@ -1068,7 +1166,7 @@ export class MetaWhatsAppService {
           messaging_product: 'whatsapp',
           pin: pin
         })
-      });
+      }, META_API_TIMEOUT_MS);
 
       const resData: any = await response.json();
       if (!response.ok) {

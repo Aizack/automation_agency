@@ -984,7 +984,7 @@ app.get('/api/clients/:clientId/dashboard-metrics', authenticateToken as any, au
 // --- SAAS ERP: AUTENTICACIÓN / VERIFICACIÓN DE ADMINISTRADORES DE WHATSAPP ---
 app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) => {
   try {
-    const { username, password, phone } = req.body;
+    const { username, password, phone, clientId: requestedClientId } = req.body;
 
     if (!username || !password || !phone) {
       return res.status(400).json({ success: false, error: 'Faltan campos requeridos (usuario, contraseña, teléfono).' });
@@ -992,6 +992,7 @@ app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) 
 
     const { verifyWhatsAppOwnerCredentials } = await import('../services/whatsappOwnerFlowService');
     const verified = await verifyWhatsAppOwnerCredentials({
+      clientId: requestedClientId ? String(requestedClientId).trim() : undefined,
       username: String(username),
       password: String(password),
     });
@@ -1028,9 +1029,10 @@ app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) 
       String(req.headers['user-agent'] || '')
     ).catch(() => null);
 
-    activeWaSessions.set(cleanPhone, {
-      clientId,
-      expiresAt: Date.now() + 20 * 60 * 1000 // 20 minutos
+    const { grantWaOwnerSession } = await import('../services/whatsappOwnerSessionService');
+    await grantWaOwnerSession(clientId, cleanPhone, {
+      userName: verified.authorizedName,
+      isGlobalAdmin: Boolean(verified.isGlobalAdmin),
     });
 
     console.log(`[WhatsApp Admin Verification] 🔒 Celular +${cleanPhone} verificado como Admin (Cliente: ${clientId})`);
@@ -1088,10 +1090,10 @@ app.post('/api/auth/verify-fast', async (req: Request, res: Response) => {
       String(req.headers['user-agent'] || '')
     ).catch(() => null);
 
-    // Registrar/renovar la sesión de WhatsApp por 20 minutos
-    activeWaSessions.set(cleanPhone, {
-      clientId: matchedAgent.client_id,
-      expiresAt: Date.now() + 20 * 60 * 1000 // 20 minutos
+    const { grantWaOwnerSession } = await import('../services/whatsappOwnerSessionService');
+    await grantWaOwnerSession(matchedAgent.client_id, cleanPhone, {
+      userName: matchedAgent.name,
+      ttlMinutes: 120,
     });
 
     console.log(`[WhatsApp Auth Fast] 🔑 Sesión reanudada con PIN para +${cleanPhone} (Agente: ${matchedAgent.name})`);
@@ -1152,10 +1154,10 @@ app.post('/api/auth/verify-biometric', async (req: Request, res: Response) => {
       });
     }
 
-    // Renovar sesión de WhatsApp por 20 minutos
-    activeWaSessions.set(cleanPhone, {
-      clientId: agent.client_id,
-      expiresAt: Date.now() + 20 * 60 * 1000
+    const { grantWaOwnerSession } = await import('../services/whatsappOwnerSessionService');
+    await grantWaOwnerSession(agent.client_id, cleanPhone, {
+      userName: agent.name,
+      ttlMinutes: 120,
     });
 
     console.log(`[WhatsApp Auth Biometric] ☝️ Sesión reanudada con dispositivo confiable para +${cleanPhone} (Agente: ${agent.name})`);

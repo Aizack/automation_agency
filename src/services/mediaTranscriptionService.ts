@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { pool } from '../database/postgres';
 import { GEMINI_TRANSCRIPTION_MODELS, buildGeminiConfig } from '../config/geminiModels';
+import { withTimeout } from '../utils/withTimeout';
 
 /**
  * Servicio de Medios Entrantes (Notas de voz / Imágenes / Otros)
@@ -142,7 +143,11 @@ export async function transcribeVoiceNote(
           ]
         };
         if (Object.keys(cfg).length > 0) req.config = cfg;
-        response = await ai.models.generateContent(req);
+        response = await withTimeout(
+          ai.models.generateContent(req),
+          15000,
+          `Gemini audio transcription (${modelName})`
+        );
         break;
       } catch (modelErr: any) {
         lastErr = modelErr;
@@ -210,13 +215,17 @@ export async function notifyOwnerAboutImage(
 
     const header = options?.invoiceNumber
       ? `📸 *Comprobante asociado a Factura #${options.invoiceNumber}*${options.invoiceAmount ? ` ($${parseFloat(String(options.invoiceAmount)).toLocaleString('es-CO')})` : ''}`
-      : `📸 *Imagen recibida de un cliente*`;
+      : clientId === 'admin'
+        ? `📸 *Imagen recibida de prospecto/visitante en WhatsApp*`
+        : `📸 *Imagen recibida de un cliente*`;
 
     const text =
       `${header}\n\n` +
-      `Cliente: +${customerPhone}\n` +
+      `Remitente: +${customerPhone}\n` +
       (caption ? `Mensaje: "${caption.slice(0, 300)}"\n` : '') +
-      `\nRevísala antes de confirmar cualquier pago.`;
+      (clientId === 'admin' && !options?.invoiceNumber
+        ? `\nℹ️ No tiene factura pendiente; revísala antes de responder.`
+        : `\nRevísala antes de confirmar cualquier pago.`);
 
     // Si viene por Meta Cloud API, reenviar la foto directamente al WhatsApp del dueño con el caption
     if (options?.phoneNumberId && options?.accessToken && options?.mediaId) {

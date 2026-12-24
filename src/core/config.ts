@@ -76,7 +76,7 @@ export const getClientConfigByPhone = async (phone: string): Promise<ClientConfi
         COALESCE(is_billing_exempt, FALSE) AS "isBillingExempt",
         billing_exempt_reason AS "billingExemptReason"
        FROM clients 
-       WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', 'g'), 10) = RIGHT(REGEXP_REPLACE(COALESCE($1, ''), '\\D', 'g'), 10)
+       WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '\\D', '', 'g'), 10) = RIGHT(REGEXP_REPLACE(COALESCE($1, ''), '\\D', '', 'g'), 10)
           OR meta_phone_number_id = $1
        LIMIT 1`,
       [phone]

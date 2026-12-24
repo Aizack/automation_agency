@@ -1,5 +1,9 @@
 import { pool } from './postgres';
 import { GoogleGenAI } from '@google/genai';
+import { withTimeout } from '../utils/withTimeout';
+
+const EMBEDDING_MODEL = 'gemini-embedding-001';
+const EMBEDDING_TIMEOUT_MS = 4000;
 
 export class VectorDatabase {
 
@@ -12,32 +16,34 @@ export class VectorDatabase {
     }
 
     /**
-     * Genera el vector numérico (embedding) para un bloque de texto dado.
-     * Utiliza el modelo 'text-embedding-004' que produce vectores de 768 dimensiones.
+     * Genera el vector numérico (embedding) con gemini-embedding-001 respetando la dimensión de la columna destino:
+     * - `3072` para `vector_store.embedding`
+     * - `768` para `semantic_cache.query_embedding`
      */
-    static async getEmbedding(text: string): Promise<number[]> {
+    static async getEmbedding(text: string, targetDimensions: 768 | 3072 = 3072): Promise<number[]> {
         try {
             const ai = this.getAIClient();
-            let result: any;
-            try {
-                result = await ai.models.embedContent({
-                    model: "text-embedding-004",
-                    contents: text
-                });
-            } catch {
-                result = await ai.models.embedContent({
-                    model: "text-embedding-004",
-                    contents: text
-                });
+            const request: any = {
+                model: EMBEDDING_MODEL,
+                contents: text,
+            };
+            if (targetDimensions !== 3072) {
+                request.config = { outputDimensionality: targetDimensions };
             }
 
+            const result: any = await withTimeout(
+                ai.models.embedContent(request),
+                EMBEDDING_TIMEOUT_MS,
+                'Gemini embedContent'
+            );
+
             const values = result.embedding?.values || result.embeddings?.[0]?.values;
-            if (!values) {
+            if (!values || !Array.isArray(values) || values.length === 0) {
                 throw new Error("No se obtuvieron valores de embedding.");
             }
             return values;
         } catch (error: any) {
-            console.warn("[Vector DB] Notificación RAG: Búsqueda vectorial no disponible en esta llamada.");
+            console.warn(`[Vector DB] Notificación RAG (${targetDimensions}d):`, error?.message || 'Búsqueda vectorial no disponible en esta llamada.');
             return [];
         }
     }
@@ -119,8 +125,17 @@ export class VectorDatabase {
                 return "";
             }
 
-            // 1. Vectorizar la consulta del usuario
-            const queryEmbedding = await this.getEmbedding(userQuery);
+            // 0. Cortocircuito SQL (<2ms) si este tenant no tiene documentos vectorizados
+            const hasVectors = await pool.query(
+                `SELECT EXISTS(SELECT 1 FROM vector_store WHERE client_id = $1) AS ok`,
+                [clientId]
+            );
+            if (!hasVectors.rows[0]?.ok) {
+                return "";
+            }
+
+            // 1. Vectorizar la consulta del usuario (3072 dims para vector_store)
+            const queryEmbedding = await this.getEmbedding(userQuery, 3072);
             if (!queryEmbedding || queryEmbedding.length === 0) {
                 console.log("[Vector DB] No se pudo generar embedding para la consulta.");
                 return "";
@@ -162,7 +177,16 @@ export class VectorDatabase {
                 return null;
             }
 
-            const queryEmbedding = await this.getEmbedding(userQuery);
+            // Cortocircuito SQL (<2ms) si no hay caché previa para evitar llamadas innecesarias de embedding
+            const hasCache = await pool.query(
+                `SELECT EXISTS(SELECT 1 FROM semantic_cache WHERE client_id = $1) AS ok`,
+                [clientId]
+            );
+            if (!hasCache.rows[0]?.ok) {
+                return null;
+            }
+
+            const queryEmbedding = await this.getEmbedding(userQuery, 768);
             if (!queryEmbedding || queryEmbedding.length === 0) {
                 return null;
             }
@@ -214,7 +238,7 @@ export class VectorDatabase {
                 return;
             }
 
-            const queryEmbedding = await this.getEmbedding(userQuery);
+            const queryEmbedding = await this.getEmbedding(userQuery, 768);
             if (!queryEmbedding || queryEmbedding.length === 0) return;
 
             const vectorStr = `[${queryEmbedding.join(',')}]`;

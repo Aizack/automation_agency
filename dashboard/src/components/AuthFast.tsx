@@ -6,6 +6,7 @@ interface AuthFastProps {
 
 export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
   const [phone, setPhone] = useState('');
+  const [clientId, setClientId] = useState('');
   const [authMode, setAuthMode] = useState<'credentials' | 'biometric' | 'pin'>('credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -18,7 +19,9 @@ export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const phoneParam = params.get('phone') || '';
+    const clientParam = params.get('clientId') || '';
     setPhone(phoneParam.replace(/\D/g, ''));
+    setClientId(clientParam.trim());
   }, []);
 
   const finishSuccess = (msgText: string, token?: string | null) => {
@@ -57,13 +60,14 @@ export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
           username: username.trim(),
           password,
           phone,
+          ...(clientId ? { clientId } : {}),
         }),
       });
       const data = await res.json();
       if (data.success) {
         setPassword('');
         finishSuccess(
-          data.message || 'Modo Dueño activado por 20 minutos. Ya puedes regresar a WhatsApp.',
+          data.message || 'Modo Dueño activado. Ya puedes regresar a WhatsApp.',
           data.trustedDeviceToken
         );
       } else {

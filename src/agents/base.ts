@@ -4,6 +4,10 @@ import fs from 'fs';
 import path from 'path';
 import { buildGeminiConfig, GEMINI_DEFAULT_CHAT_MODEL, GEMINI_LITE_MODELS } from '../config/geminiModels';
 import { buildAdminSalesSystemPrompt } from '../config/frantSalesPromptCatalog';
+import { withTimeout } from '../utils/withTimeout';
+
+const GEMINI_TURN_TIMEOUT_MS = Number(process.env.GEMINI_TURN_TIMEOUT_MS || 15000);
+const GEMINI_TOTAL_BUDGET_MS = Number(process.env.GEMINI_TOTAL_BUDGET_MS || 28000);
 
 import { VectorDatabase } from '../database/vectorDb';
 import { GuardrailsService } from '../services/guardrailsService';
@@ -101,7 +105,7 @@ export class AIAgent {
 
     // 2. Preparar el Prompt del Sistema
     let basePrompt = this.config.systemPrompt;
-    if (this.config.id === 'admin') {
+    if (this.config.id === 'admin' && !isVerifiedAdmin) {
       basePrompt = buildAdminSalesSystemPrompt(senderPhone);
     }
 
@@ -393,8 +397,11 @@ export class AIAgent {
           
           const rows = historyRes.rows.reverse();
           for (const row of rows) {
-            pastTurns.push({ role: 'user', parts: [{ text: row.message_text }] });
-            pastTurns.push({ role: 'model', parts: [{ text: row.response_text }] });
+            const uTxt = String(row.message_text || '').trim();
+            const mTxt = String(row.response_text || '').trim();
+            if (!uTxt || !mTxt) continue;
+            pastTurns.push({ role: 'user', parts: [{ text: uTxt }] });
+            pastTurns.push({ role: 'model', parts: [{ text: mTxt }] });
           }
         } catch (histError) {
           console.error("[Agente AI] Error al recuperar historial de conversación:", histError);
@@ -407,8 +414,14 @@ export class AIAgent {
         let accumulatedInputTokens = 0;
         let accumulatedOutputTokens = 0;
         let executedToolCount = 0;
+        const loopStartedAt = Date.now();
 
         for (let turn = 0; turn < 5; turn++) {
+          if (Date.now() - loopStartedAt >= GEMINI_TOTAL_BUDGET_MS) {
+            console.warn(`[Agente AI] ⏱️ Presupuesto total de respuesta (${GEMINI_TOTAL_BUDGET_MS}ms) agotado en turno ${turn}.`);
+            break;
+          }
+
           const configObj: any = {
             systemInstruction: fullSystemPrompt
           };
@@ -421,12 +434,19 @@ export class AIAgent {
           let lastModelErr: any = null;
           const orderedModels = Array.from(new Set([selectedModel, ...candidateModels]));
           for (const modelName of orderedModels) {
+            const remainingMs = GEMINI_TOTAL_BUDGET_MS - (Date.now() - loopStartedAt);
+            if (remainingMs <= 1500) break;
+            const callTimeout = Math.min(GEMINI_TURN_TIMEOUT_MS, remainingMs);
             try {
-              result = await ai.models.generateContent({
-                model: modelName,
-                contents: contents,
-                config: buildGeminiConfig(modelName, configObj)
-              });
+              result = await withTimeout(
+                ai.models.generateContent({
+                  model: modelName,
+                  contents: contents,
+                  config: buildGeminiConfig(modelName, configObj)
+                }),
+                callTimeout,
+                `Gemini generateContent (${modelName})`
+              );
               selectedModel = modelName;
               break;
             } catch (mErr: any) {

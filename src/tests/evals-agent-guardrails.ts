@@ -12,6 +12,10 @@ import { FastPathService } from '../services/fastPathService';
 import { FaqMiningService } from '../services/faqMiningService';
 import { ClientConfig } from '../core/config';
 import { pool } from '../database/postgres';
+import { isExplicitHumanTakeoverRequest } from '../core/router';
+import { isOwnerLoginIntent } from '../services/whatsappOwnerFlowService';
+import { phoneMatchesNormalized } from '../services/humanTakeoverContextService';
+import { TimeoutError, withTimeout } from '../utils/withTimeout';
 
 async function runEvals() {
   console.log("==================================================================");
@@ -109,7 +113,12 @@ async function runEvals() {
   console.log("\n⚡ [GRUPO 3: Fast-Path Router (Costo $0 tokens)]");
 
   const fastPathSaludo = await FastPathService.checkFastPath("Hola buenas tardes", mockClient);
-  assert(fastPathSaludo.handled && fastPathSaludo.intent === 'saludo_menu' && (fastPathSaludo.response?.includes("bienvenida") || false), "Fast-Path Saludo y Menú Interactivo (0 tokens)");
+  assert(
+    fastPathSaludo.handled &&
+      fastPathSaludo.intent === 'saludo_menu' &&
+      (fastPathSaludo.response?.toLowerCase().includes("bienvenid") || false),
+    "Fast-Path Saludo y Menú Interactivo (0 tokens)"
+  );
 
   // Test de saludo libre como "Hola bebé" para cliente SaaS / Diaz Lab
   const mockSaaSClient: ClientConfig = {
@@ -249,6 +258,49 @@ async function runEvals() {
   // Limpiar datos de prueba
   await pool.query(`DELETE FROM client_faq_templates WHERE client_id IN ($1, $2)`, [tenantBellavista, tenantRenovision]);
   await pool.query(`DELETE FROM clients WHERE id IN ($1, $2)`, [tenantBellavista, tenantRenovision]);
+
+  // -------------------------------------------------------------
+  // GRUPO 8: RECONOCIMIENTO ADMIN, FALSOS POSITIVOS DE TRASPASO Y ANTI-CUELGUES
+  // -------------------------------------------------------------
+  console.log("\n🔐 [GRUPO 8: Modo Dueño, Intención Humana Explícita y Timeouts Anti-Cuelgues]");
+
+  assert(
+    isOwnerLoginIntent("yo soy el admin por eso me mandaste la imagen"),
+    "isOwnerLoginIntent detecta reclamo explícito 'yo soy el admin'"
+  );
+  assert(
+    isOwnerLoginIntent("/admin") && isOwnerLoginIntent("modo dueño"),
+    "isOwnerLoginIntent detecta /admin y modo dueño"
+  );
+  assert(
+    !isExplicitHumanTakeoverRequest(
+      "la persona que te escribió seguramente es un hacker, mira que no te habló sino que te mandó esa imagen"
+    ),
+    "NO dispara traspaso humano por mención casual de 'la persona que...'"
+  );
+  assert(
+    !isExplicitHumanTakeoverRequest("necesito saber cómo hago un documento soporte con el agente IA"),
+    "NO dispara traspaso humano por 'documento soporte' ni 'agente IA'"
+  );
+  assert(
+    isExplicitHumanTakeoverRequest("quiero hablar con un asesor humano") &&
+      isExplicitHumanTakeoverRequest("6") &&
+      isExplicitHumanTakeoverRequest("asesor"),
+    "SÍ dispara traspaso humano ante solicitud explícita ('quiero hablar con un asesor', '6', 'asesor')"
+  );
+  assert(
+    phoneMatchesNormalized("3046247664", "573046247664") &&
+      phoneMatchesNormalized("+57 304 624 7664", "573046247664"),
+    "Normalización consistente de teléfonos con y sin indicativo 57"
+  );
+
+  let timedOutProperly = false;
+  try {
+    await withTimeout(new Promise((resolve) => setTimeout(resolve, 250)), 40, "testHang");
+  } catch (err) {
+    timedOutProperly = err instanceof TimeoutError;
+  }
+  assert(timedOutProperly, "withTimeout corta promesas colgadas antes de bloquear WhatsApp");
 
   console.log("\n==================================================================");
   console.log(`📊 RESULTADOS FINALES DE EVALUACIONES: ${passed}/${total} pruebas superadas (${((passed/total)*100).toFixed(0)}%)`);

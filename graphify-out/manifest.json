@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/AuthFast.tsx": {
-    "mtime": 1798087619.2553911,
-    "seen": 1798087762.4432197,
-    "ast_hash": "262c1f014c837e939fb8d79e6801cf44",
+    "mtime": 1798130845.7031467,
+    "seen": 1798131076.8350103,
+    "ast_hash": "79a7bae6e9aee9b0ec15873a759bf798",
     "semantic_hash": ""
   },
   "dashboard/src/components/ClientDashboard.tsx": {
@@ -258,21 +258,21 @@
     "semantic_hash": ""
   },
   "src/agents/base.ts": {
-    "mtime": 1798087649.4370148,
-    "seen": 1798087762.5044327,
-    "ast_hash": "bac9d4a2ad8b999620c477d0e7030acd",
+    "mtime": 1798130811.0676868,
+    "seen": 1798131076.8900974,
+    "ast_hash": "ed97b4bf24421f21992d3c036e7ae426",
     "semantic_hash": ""
   },
   "src/core/config.ts": {
-    "mtime": 1797454159.01882,
-    "seen": 1797454390.2157505,
-    "ast_hash": "24558eb187257bcd97c787d4cd9e2ab8",
+    "mtime": 1798130811.3332045,
+    "seen": 1798131076.8908844,
+    "ast_hash": "8319a6d92ce9a4e2418c966f8b1b2252",
     "semantic_hash": ""
   },
   "src/core/router.ts": {
-    "mtime": 1798084959.2872782,
-    "seen": 1798085469.618649,
-    "ast_hash": "d02817d60bd52e0528724b9e18a20e27",
+    "mtime": 1798130911.7346318,
+    "seen": 1798131076.8908865,
+    "ast_hash": "ac2d8a4373e75f8412f9c77bbc89b89b",
     "semantic_hash": ""
   },
   "src/database/clientsCrud.ts": {
@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "src/database/vectorDb.ts": {
-    "mtime": 1794619619.0259178,
-    "seen": 1795741304.912669,
-    "ast_hash": "f813eecf69e0f49e2fa003cfa0a81b22",
+    "mtime": 1798130792.3070037,
+    "seen": 1798131076.891462,
+    "ast_hash": "9035873451791adcf5d7265b532c4d55",
     "semantic_hash": ""
   },
   "src/index.ts": {
@@ -450,9 +450,9 @@
     "semantic_hash": ""
   },
   "src/tools/registrarCliente.ts": {
-    "mtime": 1798087596.35752,
-    "seen": 1798087762.523257,
-    "ast_hash": "8f4fc45747df10b93a94e38411d9b76e",
+    "mtime": 1798130792.8334136,
+    "seen": 1798131076.908008,
+    "ast_hash": "ed57f4bf22522062b2c0a1a9aa035117",
     "semantic_hash": ""
   },
   "src/tools/reportarPago.ts": {
@@ -1938,15 +1938,15 @@
     "semantic_hash": ""
   },
   "src/services/erpBridgeService.ts": {
-    "mtime": 1798053789.491858,
-    "seen": 1798054096.524026,
-    "ast_hash": "36568b0eaac6c54fdd670bbbc07b5686",
+    "mtime": 1798130845.3085237,
+    "seen": 1798131076.9012575,
+    "ast_hash": "1ae1add53a24b9324a9d76d496d138b2",
     "semantic_hash": ""
   },
   "src/services/metaWhatsAppService.ts": {
-    "mtime": 1798087648.969551,
-    "seen": 1798087762.518452,
-    "ast_hash": "059f33dab04df04fbf1e7255f291d738",
+    "mtime": 1798130911.8936102,
+    "seen": 1798131076.9036388,
+    "ast_hash": "bb83e82135e7b8ae8f175d4ca6db1b6b",
     "semantic_hash": ""
   },
   "src/services/mfaService.ts": {
@@ -3684,9 +3684,9 @@
     "semantic_hash": ""
   },
   "src/tests/evals-agent-guardrails.ts": {
-    "mtime": 1794621696.184333,
-    "seen": 1795741304.920577,
-    "ast_hash": "15ebf766d5a0e629d76a521f2e2539e1",
+    "mtime": 1798130993.1197226,
+    "seen": 1798131076.9068377,
+    "ast_hash": "47f0a064ea92fb3169ae940125666b1b",
     "semantic_hash": ""
   },
   "dashboard/public/proposals/propuesta_mobile_astryx_v2.html": {
@@ -3792,9 +3792,9 @@
     "semantic_hash": ""
   },
   "src/services/mediaTranscriptionService.ts": {
-    "mtime": 1797362653.3492897,
-    "seen": 1797392045.3388817,
-    "ast_hash": "bda87c78963f59f6633b0e92ec8b8316",
+    "mtime": 1798130811.1979682,
+    "seen": 1798131076.903501,
+    "ast_hash": "ee73a360e647b8d254489a533343da1a",
     "semantic_hash": ""
   },
   "dashboard/src/components/LegalConsentGate.tsx": {
@@ -3858,9 +3858,9 @@
     "semantic_hash": ""
   },
   "src/routes/clientsAndAuth.routes.ts": {
-    "mtime": 1798087648.801422,
-    "seen": 1798087762.50882,
-    "ast_hash": "accff483232dafa2513ca5561ffc684b",
+    "mtime": 1798130792.6973312,
+    "seen": 1798131076.8933132,
+    "ast_hash": "15ce6a338e04e5e8ff66c5fb0ab047b3",
     "semantic_hash": ""
   },
   "src/routes/clinicalAndAppointments.routes.ts": {
@@ -3876,9 +3876,9 @@
     "semantic_hash": ""
   },
   "src/routes/crmMarketingAndAi.routes.ts": {
-    "mtime": 1798087619.41452,
-    "seen": 1798087762.5091321,
-    "ast_hash": "cd26e304b6e873558af45481234d45a1",
+    "mtime": 1798130792.5709639,
+    "seen": 1798131076.8935857,
+    "ast_hash": "2da3a165da40bcafb6be024c215deb0a",
     "semantic_hash": ""
   },
   "src/routes/hrAndEmployees.routes.ts": {
@@ -4566,9 +4566,9 @@
     "semantic_hash": ""
   },
   "src/tools/ownerModeTools.ts": {
-    "mtime": 1798087649.2809968,
-    "seen": 1798087762.5232534,
-    "ast_hash": "3a5deafae5d6aa15d65a3dedca3be44e",
+    "mtime": 1798130845.4306052,
+    "seen": 1798131076.9080055,
+    "ast_hash": "74e600573b2fe6b1458166b830cb9002",
     "semantic_hash": ""
   },
   "src/utils/dateTime.ts": {
@@ -5250,9 +5250,9 @@
     "semantic_hash": ""
   },
   "src/config/frantSalesPromptCatalog.ts": {
-    "mtime": 1798084984.9829268,
-    "seen": 1798085469.618021,
-    "ast_hash": "b4ce03354ae97d4bb960c2c0c1cdd257",
+    "mtime": 1798130845.1800587,
+    "seen": 1798131076.8903701,
+    "ast_hash": "5e4b0c6d9a2afd91d99ce052d4537f15",
     "semantic_hash": ""
   },
   "src/services/humanTakeoverContextService.ts": {
@@ -5274,9 +5274,9 @@
     "semantic_hash": ""
   },
   "src/services/whatsappOwnerFlowService.ts": {
-    "mtime": 1798053824.912538,
-    "seen": 1798054096.528706,
-    "ast_hash": "87ae3ae69748272e7cba5dced81ef5ac",
+    "mtime": 1798130792.4432533,
+    "seen": 1798131076.906831,
+    "ast_hash": "49e2fd249fca1df693eef211cb7e4234",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Configuracion/components/SubscriptionCheckoutModal.tsx": {
@@ -5325,6 +5325,18 @@
     "mtime": 1798087593.3305404,
     "seen": 1798087762.5184467,
     "ast_hash": "f2345e7a3d6ad19a9640d313a91dc3be",
+    "semantic_hash": ""
+  },
+  "src/services/whatsappOwnerSessionService.ts": {
+    "mtime": 1798130770.952077,
+    "seen": 1798131076.9068346,
+    "ast_hash": "e3983196d8e4655123e340358c0c09d7",
+    "semantic_hash": ""
+  },
+  "src/utils/withTimeout.ts": {
+    "mtime": 1798130770.803375,
+    "seen": 1798131076.9087844,
+    "ast_hash": "d432d750638ce8fae0a4e765f158ceb7",
     "semantic_hash": ""
   }
 }

@@ -2989,11 +2989,8 @@ app.post('/api/wa-auth/login', async (req: Request, res: Response) => {
       } catch {}
     }
 
-    // Registrar la sesión de WhatsApp por 10 minutos (600,000 ms)
-    activeWaSessions.set(phone, {
-      clientId: client.id,
-      expiresAt: Date.now() + 10 * 60 * 1000
-    });
+    const { grantWaOwnerSession } = await import('../services/whatsappOwnerSessionService');
+    await grantWaOwnerSession(client.id, String(phone), { ttlMinutes: 120 });
 
     console.log(`[WhatsApp Auth] 🔒 Sesión temporal autorizada para teléfono +${phone} (Cliente: ${client.id})`);
 

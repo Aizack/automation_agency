@@ -1,19 +1,20 @@
 import { pool } from '../database/postgres';
-import { activeWaSessions } from './whatsapp';
 import { hashPassword, isHashedPassword, verifyPassword } from '../utils/passwordUtils';
 import { normalizeRoleKey, isAccountantRole } from '../config/rolePermissions';
+import { fetchWithTimeout } from '../utils/withTimeout';
 import {
   findMatchingAgentByPhone,
   normalizePhoneDigits,
 } from './humanTakeoverContextService';
+import { grantWaOwnerSession } from './whatsappOwnerSessionService';
 
 const OWNER_ALLOWED_ROLES = new Set(['admin', 'admin_tenant', 'tenant_admin', 'gerente']);
 
 export const OWNER_LOGIN_INTENT_REGEX =
-  /^(?:modo\s+due[nñ]o|login\s+due[nñ]o|acceso\s+(?:admin|due[nñ]o)|entrar\s+modo\s+due[nñ]o)$/i;
+  /^(?:\/(?:admin|dueno|due[nñ]o)|modo\s+(?:due[nñ]o|admin(?:istrador)?|jefe)|login\s+(?:due[nñ]o|admin)|acceso\s+(?:admin|due[nñ]o)|entrar\s+(?:a\s+)?modo\s+(?:due[nñ]o|admin)|iniciar\s+sesi[oó]n\s+(?:como\s+)?admin)\b|(?:^|\b)(?:yo\s+)?soy\s+(?:el\s+|la\s+|tu\s+)?(?:admin(?:istrador)?|due[nñ]o|creador|jefe)\b/i;
 
 export const OWNER_PRIVATE_METRIC_REGEX =
-  /(?:^|\b)(?:cu[aá]nto\s+vend[ií](?:\s+hoy)?|mis\s+ventas\s+de\s+hoy|resumen\s+(?:gerencial|del\s+negocio|de\s+hoy)|arqueo\s+de\s+caja|c[oó]mo\s+(?:va|est[aá])\s+(?:la\s+caja|mi\s+negocio|el\s+d[ií]a)|facturas\s+dian\s+(?:de\s+hoy|transmitidas)|solicitudes\s+ia)\b/i;
+  /(?:^|\b)(?:cu[aá]nto\s+vend[ií](?:\s+hoy)?|mis\s+ventas\s+(?:de\s+hoy|hoy)?|resumen\s+(?:gerencial|del\s+negocio|de\s+hoy|global|saas)|arqueo\s+de\s+caja|c[oó]mo\s+(?:va|est[aá])\s+(?:la\s+caja|mi\s+negocio|el\s+d[ií]a|la\s+plataforma)|facturas\s+dian\s+(?:de\s+hoy|transmitidas)|solicitudes\s+ia|reporte\s+(?:del\s+d[ií]a|gerencial)|estado\s+de\s+(?:tiendas|tenants))\b/i;
 
 export function isOwnerLoginIntent(text: string): boolean {
   const clean = String(text || '').trim();
@@ -96,7 +97,7 @@ async function ensurePublishedOwnerFlowId(
   if (!wabaId || !accessToken) return null;
 
   try {
-    const createRes = await fetch(`https://graph.facebook.com/v20.0/${wabaId}/flows`, {
+    const createRes = await fetchWithTimeout(`https://graph.facebook.com/v20.0/${wabaId}/flows`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -122,21 +123,21 @@ async function ensurePublishedOwnerFlowId(
     formData.append('asset_type', 'FLOW_JSON');
     formData.append('file', flowJsonBlob, 'flow.json');
 
-    const assetRes = await fetch(`https://graph.facebook.com/v20.0/${flowId}/assets`, {
+    const assetRes = await fetchWithTimeout(`https://graph.facebook.com/v20.0/${flowId}/assets`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
       body: formData,
-    });
+    }, 8000);
     if (!assetRes.ok) {
       const assetErr: any = await assetRes.json().catch(() => ({}));
       console.warn('[WA Owner Flow] Error subiendo flow.json:', assetErr?.error?.message || assetErr);
       return null;
     }
 
-    const pubRes = await fetch(`https://graph.facebook.com/v20.0/${flowId}/publish`, {
+    const pubRes = await fetchWithTimeout(`https://graph.facebook.com/v20.0/${flowId}/publish`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    }, 8000);
     if (!pubRes.ok) {
       const pubErr: any = await pubRes.json().catch(() => ({}));
       console.warn('[WA Owner Flow] Flow quedó en draft (no publicado):', pubErr?.error?.message || pubErr);
@@ -163,7 +164,7 @@ export async function dispatchOwnerLoginPrompt(
 ): Promise<{ sentNativeFlow: boolean; fallbackText: string }> {
   const senderDigits = normalizePhoneDigits(senderPhone) || senderPhone;
   const baseUrl = (process.env.APP_URL || 'https://frant.app').replace(/\/$/, '');
-  const fastAuthLink = `${baseUrl}/auth-fast?phone=${senderDigits}`;
+  const fastAuthLink = `${baseUrl}/auth-fast?phone=${encodeURIComponent(senderDigits)}&clientId=${encodeURIComponent(clientId)}`;
   const fallbackText = `${introText}\n\n🔗 Toca este enlace rápido para autenticarte con tu usuario y clave de administrador:\n${fastAuthLink}`;
 
   try {
@@ -195,7 +196,7 @@ export async function dispatchOwnerLoginPrompt(
     }
 
     const flowToken = `owner_${clientId}_${senderDigits}_${Date.now()}`;
-    const sendRes = await fetch(`https://graph.facebook.com/v20.0/${phoneNumberId}/messages`, {
+    const sendRes = await fetchWithTimeout(`https://graph.facebook.com/v20.0/${phoneNumberId}/messages`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -246,6 +247,7 @@ export interface VerifiedWhatsAppOwnerResult {
   clientId: string;
   storeName: string;
   authorizedName: string;
+  isGlobalAdmin?: boolean;
 }
 
 /**
@@ -332,6 +334,7 @@ export async function verifyWhatsAppOwnerCredentials(params: {
         clientId: String(u.client_id),
         storeName: String(u.client_name || 'tu negocio'),
         authorizedName: String(u.full_name || u.username),
+        isGlobalAdmin: Boolean(u.is_global_admin),
       };
     }
   }
@@ -407,16 +410,16 @@ export async function handleOwnerLoginFlowSubmission(params: {
     );
   }
 
-  activeWaSessions.set(senderDigits, {
-    clientId: params.clientId,
-    expiresAt: Date.now() + 20 * 60 * 1000,
+  await grantWaOwnerSession(params.clientId, senderDigits, {
+    userName: authorizedName,
+    isGlobalAdmin: Boolean(verified.isGlobalAdmin),
   });
 
   return {
     handled: true,
     directReply: [
       `🔓 *¡Modo Dueño Activado!* Bienvenido, *${authorizedName}*.`,
-      `Tienes sesión segura activa por *20 minutos* en *${storeName}*.`,
+      `Tienes sesión segura activa en *${storeName}* (para probar el bot como cliente en cualquier momento, escribe */cliente*).`,
       '',
       'Pregúntame en lenguaje natural por ejemplo:',
       '• _¿Cuánto vendí hoy?_',

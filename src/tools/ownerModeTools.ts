@@ -291,6 +291,14 @@ export const consultarResumenNegocioTool = {
       );
     }
 
+    if (res.plataformaSaaS) {
+      lines.push(
+        `🛡️ *Plataforma Frant ERP (Super-Admin):*\n` +
+          `  • Tiendas activas: ${res.plataformaSaaS.tiendasActivas} / ${res.plataformaSaaS.tiendasTotales}\n` +
+          `  • Alertas activas: ${res.plataformaSaaS.alertasSistemaAbiertas} | Tickets abiertos: ${res.plataformaSaaS.ticketsSoporteAbiertos}`
+      );
+    }
+
     return lines.join('\n\n');
   },
 };

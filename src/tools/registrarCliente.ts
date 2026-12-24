@@ -1,6 +1,6 @@
 import { createClientFolder } from '../services/drive';
 import { createClient } from '../database/clientsCrud';
-import { activeWaSessions } from '../services/whatsapp';
+import { grantWaOwnerSession } from '../services/whatsappOwnerSessionService';
 import {
     initializeNewTenantTrial,
     normalizePhoneForWhatsApp,
@@ -120,10 +120,10 @@ export const registrarClienteTool = {
             console.warn(`[Tool Registrar Cliente] No se pudo inicializar Trial automático para ${clientId}:`, trialErr?.message);
         }
 
-        // 5. Abrir sesión de carga de WhatsApp por 10 minutos (600,000 ms)
-        activeWaSessions.set(cleanPhone, {
-            clientId: clientId,
-            expiresAt: Date.now() + 10 * 60 * 1000
+        // 5. Abrir sesión persistente de Modo Dueño de WhatsApp
+        await grantWaOwnerSession(clientId, cleanPhone, {
+            userName: args.nombreContacto,
+            ttlMinutes: 120,
         });
 
         const baseUrl = (process.env.APP_URL || 'https://frant.app').replace(/\/$/, '');

@@ -442,6 +442,28 @@ export class ERPBridgeService {
         }
       }
 
+      if (clientId === 'admin') {
+        const [tenantsRes, alertsRes, ticketsRes] = await Promise.all([
+          pool.query(
+            `SELECT COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE status = 'active' AND id <> 'admin')::int AS activas
+             FROM clients WHERE id <> 'admin'`
+          ).catch(() => ({ rows: [{ total: 0, activas: 0 }] })),
+          pool.query(
+            `SELECT COUNT(*)::int AS open_alerts FROM system_alerts WHERE is_resolved = FALSE`
+          ).catch(() => ({ rows: [{ open_alerts: 0 }] })),
+          pool.query(
+            `SELECT COUNT(*)::int AS open_tickets FROM support_tickets WHERE status IN ('open', 'in_progress', 'escalated_human')`
+          ).catch(() => ({ rows: [{ open_tickets: 0 }] })),
+        ]);
+        result.plataformaSaaS = {
+          tiendasTotales: Number(tenantsRes.rows[0]?.total || 0),
+          tiendasActivas: Number(tenantsRes.rows[0]?.activas || 0),
+          alertasSistemaAbiertas: Number(alertsRes.rows[0]?.open_alerts || 0),
+          ticketsSoporteAbiertos: Number(ticketsRes.rows[0]?.open_tickets || 0),
+        };
+      }
+
       return result;
     } catch (error: any) {
       console.error('[ERPBridge] Error en resumen dueño:', error);

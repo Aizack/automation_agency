@@ -1,7 +1,6 @@
 import { getClientConfigByPhone } from './config';
 import { AIAgent } from '../agents/base';
 import { pool } from '../database/postgres';
-import { activeWaSessions } from '../services/whatsapp';
 import { GuardrailsService } from '../services/guardrailsService';
 import { FastPathService } from '../services/fastPathService';
 import { estimateGeminiCostUsd, GEMINI_TOOLS_MODELS } from '../config/geminiModels';
@@ -19,6 +18,30 @@ import {
   dispatchOwnerLoginPrompt,
   isOwnerLoginIntent,
 } from '../services/whatsappOwnerFlowService';
+import {
+  grantWaOwnerSession,
+  hasActiveWaOwnerSession,
+  resolveAuthorizedWhatsAppOwner,
+  revokeWaOwnerSession,
+} from '../services/whatsappOwnerSessionService';
+
+/**
+ * Detecta solicitudes EXPLÍCITAS de atención humana. Evita falsos positivos cuando una frase
+ * menciona palabras comunes como "la persona que...", "documento soporte" o "agente IA".
+ */
+export function isExplicitHumanTakeoverRequest(messageText: string): boolean {
+  const cleanTrimmed = String(messageText || '').trim();
+  if (!cleanTrimmed) return false;
+  const isExplicitHumanCommand =
+    /^(?:6|6️⃣|asesor|humano|operador|soporte(?:\s+humano)?|hablar\s+con\s+(?:un\s+|una\s+)?(?:humano|asesor|persona|alguien)|atenci[oó]n\s+humana|btn_asesor)$/i.test(
+      cleanTrimmed
+    );
+  const isExplicitHumanRequest =
+    /\b(?:quiero|necesito|deseo|puedo|prefiero|comun[ií]ca(?:me)?|p[aá]sa(?:me)?|transfi[eé]re(?:me)?|con[eé]cta(?:me)?|hablar\s+con)\b[^.!?\n]{0,45}\b(?:un\s+|una\s+)?(?:humano|asesor(?:\s+humano)?|persona\s+real|alguien\s+real|agente\s+humano|operador|soporte\s+humano|representante)\b/i.test(
+      cleanTrimmed
+    );
+  return isExplicitHumanCommand || isExplicitHumanRequest;
+}
 
 // Mapas en memoria para gestionar confirmaciones pendientes
 // 1. Confirmación del Asesor (¿Desea mandar notificación al cliente de que ya está disponible? si/no)
@@ -78,52 +101,55 @@ export const routeIncomingMessage = async (
 
   // --- MODELO DE TRASPASO HUMANO (HUMAN TAKEOVER) ---
 
-  // Buscar si el sender es un asesor registrado de este cliente (tolerando '+', '57' o últimos 10 dígitos)
-  const agentData = await findMatchingAgentByPhone(clientId, senderPhone);
+  // Resolver identidad completa de dueño/admin (agent_contacts, clients.owner_phone, users globales/admin_tenant)
+  const ownerIdentity = await resolveAuthorizedWhatsAppOwner(clientId, senderPhone);
+  const agentData = ownerIdentity.matchedAgent ?? (await findMatchingAgentByPhone(clientId, senderPhone));
   const isAgent = agentData !== null;
-  const canonicalAgentPhone = agentData?.phone || senderDigits;
+  const canonicalAgentPhone = ownerIdentity.canonicalPhone || agentData?.phone || senderDigits;
+  const isSessionActive = ownerIdentity.isKnownOwnerOrAdmin
+    ? await hasActiveWaOwnerSession(clientId, senderDigits || senderPhone)
+    : false;
+  const isAdminSessionReady = ownerIdentity.isKnownOwnerOrAdmin && isSessionActive;
 
   // ==========================================
-  // CASO A: QUIEN ESCRIBE ES UN ASESOR HUMANO
+  // CASO A: QUIEN ESCRIBE ES ADMIN VERIFICADO O ASESOR HUMANO
   // ==========================================
-  if (isAgent && agentData) {
-    const agentName = agentData.name;
-    const isVerifiedAdmin = agentData.role === 'admin' && agentData.is_verified === true;
+  if (ownerIdentity.isKnownOwnerOrAdmin || (isAgent && agentData)) {
+    const agentName = ownerIdentity.isKnownOwnerOrAdmin
+      ? ownerIdentity.name
+      : agentData?.name || 'Asesor';
 
-    // Buscar si este asesor tiene una sesión de traspaso activa con algún cliente
-    const adminActiveSessionRes = await pool.query(
-      `SELECT id, customer_phone, customer_name, interacted_with_agent
-       FROM takeover_sessions 
-       WHERE client_id = $1 AND current_agent_phone IN ($2, $3, $4) AND status = 'active'
-       LIMIT 1`,
-      [clientId, canonicalAgentPhone, senderDigits, senderPhone]
-    );
+    // Buscar si este contacto está respondiendo activamente como asesor asignado a un cliente
+    const adminActiveSessionRes = isAgent
+      ? await pool.query(
+          `SELECT id, customer_phone, customer_name, interacted_with_agent
+           FROM takeover_sessions 
+           WHERE client_id = $1 AND current_agent_phone IN ($2, $3, $4) AND status = 'active'
+           LIMIT 1`,
+          [clientId, canonicalAgentPhone, senderDigits, senderPhone]
+        )
+      : { rows: [] as any[] };
     const hasActiveTakeover = adminActiveSessionRes.rows.length > 0;
 
-    // Si es un Administrador Verificado y NO está en un traspaso activo, está hablando con el bot administrativo
-    if (isVerifiedAdmin && !hasActiveTakeover) {
-      // 1. Validar si la sesión rápida está activa (20 minutos)
-      const session = activeWaSessions.get(senderDigits) || activeWaSessions.get(senderPhone);
-      const isSessionActive = session && session.expiresAt > Date.now();
+    // A.0 Comandos rápidos para alternar entre Modo Dueño y vista cliente de prueba
+    if (
+      ownerIdentity.isKnownOwnerOrAdmin &&
+      (cleanMessage === '/cliente' || cleanMessage === '/test' || cleanMessage === '/salir')
+    ) {
+      await revokeWaOwnerSession(clientId, senderDigits || senderPhone);
+      return '👤 *Modo Cliente de Prueba activado.* Ya puedes probar el bot como un visitante normal. Cuando quieras volver al panel gerencial, escribe */admin* o *modo dueño*.';
+    }
 
-      if (!isSessionActive) {
-        // Sesión administrativa expirada (20m): enviar formulario nativo WhatsApp Flow o enlace seguro /auth-fast
-        const loginPrompt = await dispatchOwnerLoginPrompt(
-          clientId,
-          senderDigits,
-          '🔒 Tu sesión de Modo Dueño expiró por inactividad (20 min). Inicia sesión para continuar consultando tu negocio:'
-        );
-        return loginPrompt.sentNativeFlow ? undefined : loginPrompt.fallbackText;
-      }
-
-      // 2. Renovar la sesión por 20 minutos
-      activeWaSessions.set(senderDigits, {
-        clientId,
-        expiresAt: Date.now() + 20 * 60 * 1000
+    // A.0.1 Si un Administrador / Dueño conocido tiene sesión activa (y no está respondiendo un traspaso asignado) -> Modo Dueño directo
+    if (isAdminSessionReady && !hasActiveTakeover) {
+      // Renovar la sesión deslizante en RAM + PostgreSQL
+      await grantWaOwnerSession(clientId, senderDigits || senderPhone, {
+        userName: agentName,
+        isGlobalAdmin: ownerIdentity.isGlobalAdmin,
       });
 
-      // 3. Procesar comandos de estado rápidos
-      if (cleanMessage === '/out' || cleanMessage === '/busy') {
+      // Comandos rápidos de disponibilidad si también figura en agent_contacts
+      if (agentData && (cleanMessage === '/out' || cleanMessage === '/busy')) {
         await pool.query(
           `UPDATE agent_contacts SET status = 'offline' WHERE id = $1 AND client_id = $2`,
           [agentData.id, clientId]
@@ -132,7 +158,7 @@ export const routeIncomingMessage = async (
         return `Te has puesto en modo ausente. Ya no recibirás alertas de nuevos clientes. Para ponerte disponible responde /in`;
       }
 
-      if (cleanMessage === '/in' || cleanMessage === '/online') {
+      if (agentData && (cleanMessage === '/in' || cleanMessage === '/online')) {
         await pool.query(
           `UPDATE agent_contacts SET status = 'online' WHERE id = $1 AND client_id = $2`,
           [agentData.id, clientId]
@@ -141,7 +167,7 @@ export const routeIncomingMessage = async (
         return `Te has puesto en línea. Volverás a recibir alertas de clientes en espera.`;
       }
 
-      // 3.5 Confirmación SÍ/NO determinista (Costo $0 tokens) para acciones gerenciales / Bold / Soporte IA
+      // Confirmación SÍ/NO determinista (Costo $0 tokens)
       const pendingActionRes = await handleOwnerPendingConfirmation(clientId, senderPhone, messageText, agentName);
       if (pendingActionRes.handled && pendingActionRes.response) {
         pool.query(
@@ -152,32 +178,39 @@ export const routeIncomingMessage = async (
         return pendingActionRes.response;
       }
 
-      // 3.6 Validar cuota IA / estado de suscripción antes de llamar Gemini
-      const adminQuota = await getAiQuotaStatus(clientId);
-      if (!adminQuota.allowed) {
-        const quotaMsg =
-          adminQuota.reason === 'subscription_suspended'
-            ? `🔒 *Cuenta en Modo Solo Lectura:* la suscripción de *${clientConfig.name}* está vencida. Reactívala desde el panel administrativo para reanudar el asistente IA.`
-            : `🛑 *Tope Mensual IA Alcanzado (${adminQuota.usedTurns}/${adminQuota.limitTurns}):* Puedes activar una recarga (+1.000 turnos / +200 audios por $29.900 COP) en tu panel para continuar usando el Modo Dueño.`;
-        return quotaMsg;
+      // Validar cuota IA / suscripción (el Super-Admin en 'admin' no se bloquea por cuota comercial)
+      let allowOwnerAdvanced = ownerIdentity.isGlobalAdmin || clientId === 'admin';
+      if (clientId !== 'admin') {
+        const adminQuota = await getAiQuotaStatus(clientId);
+        if (!adminQuota.allowed) {
+          const quotaMsg =
+            adminQuota.reason === 'subscription_suspended'
+              ? `🔒 *Cuenta en Modo Solo Lectura:* la suscripción de *${clientConfig.name}* está vencida. Reactívala desde el panel administrativo para reanudar el asistente IA.`
+              : `🛑 *Tope Mensual IA Alcanzado (${adminQuota.usedTurns}/${adminQuota.limitTurns}):* Puedes activar una recarga (+1.000 turnos / +200 audios por $29.900 COP) en tu panel para continuar usando el Modo Dueño.`;
+          return quotaMsg;
+        }
+        const ownerPlan = getPlanDefinition(adminQuota.planTier);
+        allowOwnerAdvanced = allowOwnerAdvanced || Boolean(ownerPlan.features.owner_wa_advanced);
       }
 
-      const ownerPlan = getPlanDefinition(adminQuota.planTier);
       const boldCreds = await getBoldCredentials(clientId).catch(() => null);
 
-      // 4. Instanciar el agente de IA con el prompt y las herramientas de administración
-      console.log(`[Router] 🛡️ Ejecutando comando administrativo de +${senderPhone} para ${clientConfig.name}`);
+      console.log(`[Router] 🛡️ Ejecutando Modo Dueño para +${senderPhone} (${agentName}) en ${clientConfig.name}`);
       const adminClientConfig = {
         ...clientConfig,
-        systemPrompt: `Eres el asistente administrativo interno (Modo Dueño) de ${clientConfig.name}. Tu objetivo es ayudar al equipo autorizado a consultar ventas del día, caja, citas, inventario, estados de cuenta de clientes, cartera, asignaciones de tareas y operaciones gerenciales permitidas en su plan. Escribe siempre de forma corta, ejecutiva, exacta y profesional en español.`,
+        systemPrompt:
+          clientId === 'admin'
+            ? `Eres el asistente ejecutivo interno (Modo Dueño / Super-Admin) de ${clientConfig.name} (Frant ERP). Hablas con el administrador autorizado ${agentName}. Responde de forma directa, técnica y exacta usando tus herramientas (resumen del negocio y plataforma, stock, cartera, solicitudes IA, cobros, tareas). Nunca lo trates como un prospecto comercial nuevo.`
+            : `Eres el asistente administrativo interno (Modo Dueño) de ${clientConfig.name}. Tu objetivo es ayudar al equipo autorizado a consultar ventas del día, caja, citas, inventario, estados de cuenta de clientes, cartera, asignaciones de tareas y operaciones gerenciales permitidas en su plan. Escribe siempre de forma corta, ejecutiva, exacta y profesional en español.`,
         activeTools: [...clientConfig.activeTools, 'consultarInventario', 'consultarEstadoCuenta', 'reportarPago', 'asignarTarea']
       };
 
       const agent = new AIAgent(adminClientConfig);
       const agentResponse = await agent.processMessage(messageText, senderPhone, sendVoiceFn, {
         isVerifiedAdmin: true,
-        allowOwnerAdvancedTools: ownerPlan.features.owner_wa_advanced,
+        allowOwnerAdvancedTools: allowOwnerAdvanced,
         boldEnabled: Boolean(boldCreds?.enabled),
+        sendMessageFn,
         modelOverride: GEMINI_TOOLS_MODELS[0],
       });
       const { text: responseText, inputTokens, outputTokens, modelUsed } = agentResponse;
@@ -186,7 +219,6 @@ export const routeIncomingMessage = async (
         await recordAiQuotaConsumption(clientId, { countTurn: true });
       }
 
-      // Registrar métricas de interacción
       try {
         const estimatedCost = estimateGeminiCostUsd(modelUsed, inputTokens, outputTokens);
         await pool.query(`
@@ -199,6 +231,32 @@ export const routeIncomingMessage = async (
 
       return responseText;
     }
+
+    // A.0.2 Dueño/Admin conocido SIN sesión activa todavía:
+    // - Si pide explícitamente Modo Dueño, dice ser el admin o consulta métricas privadas -> enviar Flow / /auth-fast SIEMPRE (incluso en 'admin').
+    // - En tenants comerciales (no 'admin') cuyo dueño ya verificó previamente en BD, pedir login ante cualquier mensaje no de prueba.
+    const ownerExplicitAuthRequest = isOwnerLoginIntent(messageText);
+    if (
+      ownerIdentity.isKnownOwnerOrAdmin &&
+      !isSessionActive &&
+      (ownerExplicitAuthRequest || (clientId !== 'admin' && ownerIdentity.isVerifiedAgentInDb))
+    ) {
+      const promptIntro =
+        `🔐 *Acceso Modo Dueño — ${clientConfig.name}*\nHola *${agentName}*, tu número está reconocido como administrador. Confirma tu usuario y contraseña para activar la sesión gerencial:\n\n_(Si solo estás probando el bot como cliente, ignora este paso o escribe */cliente*.)_`;
+      const loginPrompt = await dispatchOwnerLoginPrompt(clientId, senderDigits || senderPhone, promptIntro);
+      return loginPrompt.sentNativeFlow ? undefined : loginPrompt.fallbackText;
+    }
+
+    // Si es un dueño conocido en 'admin' enviando un mensaje de prueba comercial normal (sin intención admin ni takeover activo), continuar al flujo normal (CASO B) sin atraparlo en A.4 ni en waiting_fallback.
+    if (ownerIdentity.isKnownOwnerOrAdmin && !hasActiveTakeover && (!isAgent || ownerIdentity.isGlobalAdmin || agentData?.role === 'admin' || agentData?.role === 'gerente')) {
+      // Limpiar cualquier sesión residual de takeover cliente que pudiera haberse creado antes para el dueño
+      await pool.query(
+        `UPDATE takeover_sessions SET status = 'closed', updated_at = NOW()
+         WHERE client_id = $1 AND customer_phone IN ($2, $3) AND status IN ('active', 'waiting_fallback')`,
+        [clientId, senderPhone, senderDigits]
+      ).catch(() => {});
+    } else if (isAgent && agentData) {
+      // FLUJO DE ASESOR OPERATIVO (no admin o atendiendo traspasos)
 
     // A.1 Manejar Comandos de Estado del Asesor (/out y /in)
     if (cleanMessage === '/out' || cleanMessage === '/busy') {
@@ -356,10 +414,11 @@ export const routeIncomingMessage = async (
     }
 
     return "No tienes ningún cliente asignado activamente en este momento.";
+    }
   }
 
   // ==========================================
-  // CASO B: QUIEN ESCRIBE ES EL CLIENTE FINAL
+  // CASO B: QUIEN ESCRIBE ES EL CLIENTE FINAL (O DUEÑO PROBANDO COMO CLIENTE)
   // ==========================================
 
   // B.1 Buscar si el cliente tiene una confirmación pendiente sobre conectar con un asesor rezagado
@@ -402,14 +461,25 @@ export const routeIncomingMessage = async (
     return "Por favor responde 'si' para hablar con el asesor, o 'no' para seguir conmigo.";
   }
 
-  // B.2 Buscar si el cliente tiene una sesión de traspaso activa
-  const takeoverRes = await pool.query(
-    `SELECT id, status, current_agent_phone, customer_name, interacted_with_agent
-     FROM takeover_sessions 
-     WHERE client_id = $1 AND customer_phone = $2 AND status IN ('active', 'waiting_fallback') 
-     LIMIT 1`,
+  // Cerrar sesiones fallback antiguas (>30 min) para que ningún contacto quede atrapado indefinidamente
+  await pool.query(
+    `UPDATE takeover_sessions
+     SET status = 'closed', updated_at = NOW()
+     WHERE client_id = $1 AND customer_phone = $2 AND status = 'waiting_fallback'
+       AND COALESCE(assigned_at, updated_at, created_at) < NOW() - INTERVAL '30 minutes'`,
     [clientId, senderPhone]
-  );
+  ).catch(() => {});
+
+  // B.2 Buscar si el cliente tiene una sesión de traspaso activa (los dueños conocidos nunca quedan atrapados como cliente)
+  const takeoverRes = ownerIdentity.isKnownOwnerOrAdmin
+    ? { rows: [] as any[] }
+    : await pool.query(
+        `SELECT id, status, current_agent_phone, customer_name, interacted_with_agent
+         FROM takeover_sessions 
+         WHERE client_id = $1 AND customer_phone = $2 AND status IN ('active', 'waiting_fallback') 
+         LIMIT 1`,
+        [clientId, senderPhone]
+      );
 
   if (takeoverRes.rows.length > 0) {
     const session = takeoverRes.rows[0];
@@ -502,8 +572,8 @@ export const routeIncomingMessage = async (
     return "🤖 El asistente virtual está pausado y tu conversación fue transferida a un asesor humano. Si deseas hablar con el bot de nuevo en cualquier momento, escribe 'IA'.";
   }
 
-  // B.2.5 Solicitud de Modo Dueño por administrador sin sesión/verificación activa aún
-  if (clientId !== 'admin' && isOwnerLoginIntent(messageText)) {
+  // B.2.5 Solicitud de Modo Dueño por administrador (ahora habilitado también para 'admin')
+  if (isOwnerLoginIntent(messageText)) {
     const loginPrompt = await dispatchOwnerLoginPrompt(
       clientId,
       senderDigits,
@@ -512,10 +582,9 @@ export const routeIncomingMessage = async (
     return loginPrompt.sentNativeFlow ? undefined : loginPrompt.fallbackText;
   }
 
-  // B.3 Detectar si el cliente solicita explícitamente un humano (incluyendo opción 6 / botón asesor)
+  // B.3 Detectar si el cliente solicita EXPLÍCITAMENTE hablar con un humano (opción 6 / botón asesor / frase explícita)
   const isRequestingHuman =
-    /\b(humano|asesor|soporte|persona|operador|agente)\b/i.test(messageText) ||
-    /^(?:6|6️⃣|hablar\s+con\s+alguien|atenci[oó]n\s+humana|btn_asesor)$/i.test(messageText.trim());
+    !ownerIdentity.isKnownOwnerOrAdmin && isExplicitHumanTakeoverRequest(messageText);
   if (isRequestingHuman) {
     console.log(`[Router] ⚠️ Cliente ${senderPhone} solicita atención humana. Iniciando traspaso con contexto.`);
     return await initiateHumanTakeover({
