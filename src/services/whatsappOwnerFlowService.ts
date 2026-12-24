@@ -18,7 +18,7 @@ import {
 } from './whatsappFlowCryptoService';
 
 const OWNER_ALLOWED_ROLES = new Set(['admin', 'admin_tenant', 'tenant_admin', 'gerente']);
-const OWNER_FLOW_VERSION = 'v2_encrypted_mfa';
+const OWNER_FLOW_VERSION = 'v3_nav_email_btn';
 
 export const OWNER_LOGIN_INTENT_REGEX =
   /^(?:\/(?:admin|dueno|due[nñ]o)|modo\s+(?:due[nñ]o|admin(?:istrador)?|jefe)|login\s+(?:due[nñ]o|admin)|acceso\s+(?:admin|due[nñ]o)|entrar\s+(?:a\s+)?modo\s+(?:due[nñ]o|admin)|iniciar\s+sesi[oó]n\s+(?:como\s+)?admin)\b|(?:^|\b)(?:yo\s+)?soy\s+(?:el\s+|la\s+|tu\s+)?(?:admin(?:istrador)?|due[nñ]o|creador|jefe)\b/i;
@@ -109,23 +109,9 @@ export function buildOwnerLoginFlowDefinition() {
             type: 'string',
             __example__: 'Ingresa el código de 6 dígitos de tu app Authenticator o un código de respaldo.',
           },
-          default_action: {
-            type: 'string',
-            __example__: 'verify',
-          },
-          mfa_actions: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                id: { type: 'string' },
-                title: { type: 'string' },
-              },
-            },
-            __example__: [
-              { id: 'verify', title: 'Validar código ingresado' },
-              { id: 'send_email', title: 'Enviar código OTP a mi correo' },
-            ],
+          has_email: {
+            type: 'boolean',
+            __example__: true,
           },
         },
         layout: {
@@ -147,12 +133,25 @@ export function buildOwnerLoginFlowDefinition() {
               required: false,
             },
             {
-              type: 'RadioButtonsGroup',
-              name: 'mfa_action',
-              label: 'Acción a ejecutar',
-              required: true,
-              'init-value': '${data.default_action}',
-              'data-source': '${data.mfa_actions}',
+              type: 'NavigationList',
+              name: 'email_otp_btn',
+              visible: '${data.has_email}',
+              'list-items': [
+                {
+                  id: 'send_email_otp',
+                  'main-content': {
+                    title: '✉️ Enviar código OTP a mi correo',
+                    description: 'Toca aquí para recibir el código de 6 dígitos por email',
+                  },
+                  'on-click-action': {
+                    name: 'data_exchange',
+                    payload: {
+                      step: 'mfa_send_email',
+                      challenge_id: '${data.challenge_id}',
+                    },
+                  },
+                },
+              ],
             },
             {
               type: 'Footer',
@@ -163,7 +162,6 @@ export function buildOwnerLoginFlowDefinition() {
                   step: 'mfa',
                   challenge_id: '${data.challenge_id}',
                   mfa_code: '${form.mfa_code}',
-                  mfa_action: '${form.mfa_action}',
                 },
               },
             },
@@ -790,12 +788,7 @@ export async function processEncryptedOwnerFlowRequest(requestBody: {
           : `⚠️ No se pudo enviar el correo a ${masked}. Ingresa un código de respaldo.`;
       } else if (hasTotp && hasEmail && verified.userEmail) {
         mfaBanner =
-          'Ingresa tu código de Google Authenticator (o elige "Enviar código OTP a mi correo" y pulsa Verificar).';
-      }
-
-      const actionsList = [{ id: 'verify', title: 'Validar código ingresado' }];
-      if (hasEmail) {
-        actionsList.push({ id: 'send_email', title: 'Enviar código OTP a mi correo' });
+          'Ingresa tu código de Google Authenticator o toca abajo "Enviar código OTP a mi correo".';
       }
 
       await pool.query(
@@ -825,26 +818,20 @@ export async function processEncryptedOwnerFlowRequest(requestBody: {
         data: {
           challenge_id: challengeId,
           mfa_banner: mfaBanner,
-          default_action: 'verify',
-          mfa_actions: actionsList,
+          has_email: hasEmail,
         },
       };
       return encryptWhatsAppFlowResponse(responsePayload, aesKeyBuffer, initialVectorBuffer);
     }
 
-    // PASO 2: Validar segundo factor (TOTP / OTP Correo / Backup code) o enviar OTP al correo
-    if (step === 'mfa') {
+    // PASO 2A / 2B: Envío inmediato de OTP al correo al tocar el botón o validación final de código
+    if (step === 'mfa_send_email' || step === 'mfa') {
       const incomingChallenge = String(data.challenge_id || '');
-      const mfaAction = String(data.mfa_action || 'verify');
       const mfaCode = String(data.mfa_code || '').trim();
       const methods: string[] = Array.isArray(sessionRow.pending_mfa_methods)
         ? sessionRow.pending_mfa_methods
         : ['totp'];
       const hasEmail = methods.includes('email') && Boolean(sessionRow.pending_user_email);
-      const actionsList = [{ id: 'verify', title: 'Validar código ingresado' }];
-      if (hasEmail) {
-        actionsList.push({ id: 'send_email', title: 'Enviar código OTP a mi correo' });
-      }
 
       if (!sessionRow.challenge_id || sessionRow.challenge_id !== incomingChallenge) {
         responsePayload = {
@@ -856,15 +843,14 @@ export async function processEncryptedOwnerFlowRequest(requestBody: {
         return encryptWhatsAppFlowResponse(responsePayload, aesKeyBuffer, initialVectorBuffer);
       }
 
-      if (mfaAction === 'send_email' || (!mfaCode && hasEmail && mfaAction !== 'verify')) {
+      if (step === 'mfa_send_email') {
         if (!hasEmail || !sessionRow.pending_user_email) {
           responsePayload = {
             screen: 'OWNER_MFA',
             data: {
               challenge_id: incomingChallenge,
               mfa_banner: '⚠️ Tu cuenta no tiene correo MFA configurado. Ingresa código de Authenticator o respaldo.',
-              default_action: 'verify',
-              mfa_actions: actionsList,
+              has_email: false,
             },
           };
           return encryptWhatsAppFlowResponse(responsePayload, aesKeyBuffer, initialVectorBuffer);
@@ -880,10 +866,9 @@ export async function processEncryptedOwnerFlowRequest(requestBody: {
           data: {
             challenge_id: incomingChallenge,
             mfa_banner: mailRes.success
-              ? `✉️ Código enviado a ${masked}. Escríbelo arriba y deja marcada "Validar código ingresado".`
+              ? `✉️ Código OTP enviado a ${masked}. Escríbelo arriba y presiona "Verificar y Activar".`
               : `❌ Error enviando correo OTP: ${mailRes.error || 'intenta de nuevo'}.`,
-            default_action: 'verify',
-            mfa_actions: actionsList,
+            has_email: true,
           },
         };
         return encryptWhatsAppFlowResponse(responsePayload, aesKeyBuffer, initialVectorBuffer);
@@ -895,8 +880,7 @@ export async function processEncryptedOwnerFlowRequest(requestBody: {
           data: {
             challenge_id: incomingChallenge,
             mfa_banner: '⚠️ Ingresa tu código de 6 dígitos (o respaldo) para continuar.',
-            default_action: 'verify',
-            mfa_actions: actionsList,
+            has_email: hasEmail,
           },
         };
         return encryptWhatsAppFlowResponse(responsePayload, aesKeyBuffer, initialVectorBuffer);
@@ -914,8 +898,7 @@ export async function processEncryptedOwnerFlowRequest(requestBody: {
           data: {
             challenge_id: incomingChallenge,
             mfa_banner: '❌ Código 2FA incorrecto o expirado. Verifica tu app Authenticator, correo o código de respaldo.',
-            default_action: 'verify',
-            mfa_actions: actionsList,
+            has_email: hasEmail,
           },
         };
         return encryptWhatsAppFlowResponse(responsePayload, aesKeyBuffer, initialVectorBuffer);
