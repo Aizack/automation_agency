@@ -13,7 +13,7 @@ import { FaqMiningService } from '../services/faqMiningService';
 import { ClientConfig } from '../core/config';
 import { pool } from '../database/postgres';
 import { isExplicitHumanTakeoverRequest } from '../core/router';
-import { isOwnerLoginIntent } from '../services/whatsappOwnerFlowService';
+import { isOwnerLoginIntent, isOwnerLogoutIntent } from '../services/whatsappOwnerFlowService';
 import { phoneMatchesNormalized } from '../services/humanTakeoverContextService';
 import crypto from 'crypto';
 import { TimeoutError, withTimeout } from '../utils/withTimeout';
@@ -278,6 +278,15 @@ async function runEvals() {
   assert(
     isOwnerLoginIntent("/admin") && isOwnerLoginIntent("modo dueño"),
     "isOwnerLoginIntent detecta /admin y modo dueño"
+  );
+  assert(
+    isOwnerLogoutIntent("/salir") === 'logout' &&
+      isOwnerLogoutIntent("/logout") === 'logout' &&
+      isOwnerLogoutIntent("cerrar sesión") === 'logout' &&
+      isOwnerLogoutIntent("terminar sesión") === 'logout' &&
+      isOwnerLogoutIntent("/cliente") === 'client_test' &&
+      isOwnerLogoutIntent("como cierro la sesión admin?") === null,
+    "isOwnerLogoutIntent detecta /salir, /logout, cerrar/terminar sesión y /cliente sin falsos positivos en preguntas"
   );
   assert(
     !isExplicitHumanTakeoverRequest(

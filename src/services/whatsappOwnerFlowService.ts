@@ -32,6 +32,22 @@ export function isOwnerLoginIntent(text: string): boolean {
   return OWNER_LOGIN_INTENT_REGEX.test(clean) || OWNER_PRIVATE_METRIC_REGEX.test(clean);
 }
 
+const OWNER_CLIENT_TEST_CMD_REGEX = /^(?:\/cliente|\/test)(?:\s|[.!?])*$/i;
+const OWNER_LOGOUT_SLASH_CMD_REGEX =
+  /^(?:\/salir|\/logout|\/cerrar(?:[-_\s]?sesi[oó]n)?|\/desconectar)(?:\s|[.!?])*$/i;
+const OWNER_LOGOUT_NATURAL_REGEX =
+  /^(?:(?:por\s+favor\s+|quiero\s+|necesito\s+)?(?:cerrar|terminar|finalizar|acabar|salir\s+de)\s+(?:la\s+|mi\s+)?(?:sesi[oó]n(?:\s+(?:de\s+)?(?:admin(?:istrador)?|due[nñ]o))?|modo\s+(?:due[nñ]o|admin(?:istrador)?))|(?:cierra|termina|finaliza)\s+(?:la\s+|mi\s+)?sesi[oó]n(?:\s+(?:de\s+)?(?:admin(?:istrador)?|due[nñ]o))?|desconectar(?:me)?(?:\s+de\s+(?:admin|modo\s+due[nñ]o))?)[.!]*$/i;
+
+export function isOwnerLogoutIntent(text: string): 'logout' | 'client_test' | null {
+  const clean = String(text || '').trim();
+  if (!clean || clean.length > 80) return null;
+  if (OWNER_CLIENT_TEST_CMD_REGEX.test(clean)) return 'client_test';
+  if (OWNER_LOGOUT_SLASH_CMD_REGEX.test(clean)) return 'logout';
+  if (clean.includes('?') || clean.includes('¿')) return null;
+  if (OWNER_LOGOUT_NATURAL_REGEX.test(clean)) return 'logout';
+  return null;
+}
+
 /**
  * Definición oficial WhatsApp Flow v6.2 + Data Exchange 3.0 cifrado:
  * 1) OWNER_LOGIN: usuario y contraseña (input-type: password enviado por endpoint cifrado RSA+AES).
@@ -978,7 +994,7 @@ export async function handleOwnerLoginFlowSubmission(params: {
         handled: true,
         directReply: [
           `🔓 *¡Modo Dueño Activado!* Bienvenido, *${authorizedName}*.`,
-          `Tienes sesión segura activa en *${storeName}* (escribe */cliente* cuando quieras probar el bot como visitante).`,
+          `Tienes sesión segura activa en *${storeName}* (escribe */salir* o *cerrar sesión* para terminar, o */cliente* para probar el bot como visitante).`,
           '',
           'Pregúntame por ejemplo:',
           '• _¿Cuánto vendí hoy?_',

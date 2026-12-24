@@ -17,6 +17,7 @@ import {
 import {
   dispatchOwnerLoginPrompt,
   isOwnerLoginIntent,
+  isOwnerLogoutIntent,
 } from '../services/whatsappOwnerFlowService';
 import {
   grantWaOwnerSession,
@@ -131,13 +132,27 @@ export const routeIncomingMessage = async (
       : { rows: [] as any[] };
     const hasActiveTakeover = adminActiveSessionRes.rows.length > 0;
 
-    // A.0 Comandos rápidos para alternar entre Modo Dueño y vista cliente de prueba
+    // A.0 Comandos rápidos para cerrar sesión de Modo Dueño o pasar a vista cliente de prueba
+    const ownerLogoutMode = ownerIdentity.isKnownOwnerOrAdmin
+      ? isOwnerLogoutIntent(messageText)
+      : null;
     if (
-      ownerIdentity.isKnownOwnerOrAdmin &&
-      (cleanMessage === '/cliente' || cleanMessage === '/test' || cleanMessage === '/salir')
+      ownerLogoutMode &&
+      (cleanMessage.startsWith('/') || isSessionActive)
     ) {
       await revokeWaOwnerSession(clientId, senderDigits || senderPhone);
-      return '👤 *Modo Cliente de Prueba activado.* Ya puedes probar el bot como un visitante normal. Cuando quieras volver al panel gerencial, escribe */admin* o *modo dueño*.';
+      const logoutReply =
+        ownerLogoutMode === 'client_test'
+          ? '🔒 *Sesión de Modo Dueño cerrada* · 👤 *Modo Cliente de Prueba activado.*\nYa puedes probar el bot como un visitante normal. Cuando quieras volver al panel gerencial, escribe */admin*.'
+          : isSessionActive
+            ? '🔒 *Sesión de Modo Dueño cerrada con éxito.* Ya no tienes privilegios administrativos activos en este chat. Para volver a ingresar, escribe */admin* (se solicitará nuevamente tu usuario, contraseña y MFA).'
+            : '🔒 *Sesión cerrada.* No tenías una sesión de Modo Dueño activa en este chat. Cuando quieras entrar al panel gerencial, escribe */admin*.';
+      pool.query(
+        `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
+         VALUES ($1, $2, $3, $4, 0, 0, 0)`,
+        [clientId, senderPhone, messageText, logoutReply]
+      ).catch(() => {});
+      return logoutReply;
     }
 
     // A.0.1 Si un Administrador / Dueño conocido tiene sesión activa (y no está respondiendo un traspaso asignado) -> Modo Dueño directo
@@ -200,8 +215,8 @@ export const routeIncomingMessage = async (
         ...clientConfig,
         systemPrompt:
           clientId === 'admin'
-            ? `Eres el asistente ejecutivo interno (Modo Dueño / Super-Admin) de ${clientConfig.name} (Frant ERP). Hablas con el administrador autorizado ${agentName}. Responde de forma directa, técnica y exacta usando tus herramientas (resumen del negocio y plataforma, stock, cartera, solicitudes IA, cobros, tareas). Nunca lo trates como un prospecto comercial nuevo.`
-            : `Eres el asistente administrativo interno (Modo Dueño) de ${clientConfig.name}. Tu objetivo es ayudar al equipo autorizado a consultar ventas del día, caja, citas, inventario, estados de cuenta de clientes, cartera, asignaciones de tareas y operaciones gerenciales permitidas en su plan. Escribe siempre de forma corta, ejecutiva, exacta y profesional en español.`,
+            ? `Eres el asistente ejecutivo interno (Modo Dueño / Super-Admin) de ${clientConfig.name} (Frant ERP). Hablas con el administrador autorizado ${agentName}. Responde de forma directa, técnica y exacta usando tus herramientas (resumen del negocio y plataforma, stock, cartera, solicitudes IA, cobros, tareas). Nunca lo trates como un prospecto comercial nuevo. Si pregunta cómo cerrar sesión, indícale escribir */salir* (o *cerrar sesión*), o */cliente* para probar el bot como visitante.`
+            : `Eres el asistente administrativo interno (Modo Dueño) de ${clientConfig.name}. Tu objetivo es ayudar al equipo autorizado a consultar ventas del día, caja, citas, inventario, estados de cuenta de clientes, cartera, asignaciones de tareas y operaciones gerenciales permitidas en su plan. Escribe siempre de forma corta, ejecutiva, exacta y profesional en español. Si pregunta cómo cerrar sesión, indícale escribir */salir* (o *cerrar sesión*), o */cliente* para probar el bot como visitante.`,
         activeTools: [...clientConfig.activeTools, 'consultarInventario', 'consultarEstadoCuenta', 'reportarPago', 'asignarTarea']
       };
 
