@@ -747,6 +747,32 @@ export function registerBranchesAndMetaRoutes(app: Express) {
     await MetaWhatsAppService.processIncomingMetaWebhook(req.body);
   });
 
+  // 2.1 Endpoint Cifrado Oficial de WhatsApp Flows (POST /api/v1/meta/flow-endpoint)
+  app.post('/api/v1/meta/flow-endpoint', async (req: Request, res: Response) => {
+    try {
+      const { verifyMetaFlowSignature, FlowDecryptionError } = await import('../services/whatsappFlowCryptoService');
+      const { processEncryptedOwnerFlowRequest } = await import('../services/whatsappOwnerFlowService');
+
+      const rawBody: Buffer | undefined = (req as any).rawBody instanceof Buffer ? (req as any).rawBody : undefined;
+      const sigHeader = req.headers['x-hub-signature-256'] as string | undefined;
+      if (!verifyMetaFlowSignature(rawBody, sigHeader)) {
+        console.warn('[WA Flow Endpoint] ❌ Firma x-hub-signature-256 inválida.');
+        return res.status(432).send('Invalid signature');
+      }
+
+      const encryptedResponse = await processEncryptedOwnerFlowRequest(req.body || {});
+      res.setHeader('Content-Type', 'text/plain');
+      return res.status(200).send(encryptedResponse);
+    } catch (err: any) {
+      if (err?.name === 'FlowDecryptionError') {
+        console.warn('[WA Flow Endpoint] 🔄 Error de descifrado (HTTP 421 para refrescar llave Meta):', err?.message);
+        return res.status(421).send('Decryption error');
+      }
+      console.error('[WA Flow Endpoint] ❌ Error interno:', err?.message || err);
+      return res.status(500).send('Internal Server Error');
+    }
+  });
+
   // 3. Callback de Embedded Signup OAuth (POST /api/v1/meta/oauth/callback)
   app.post('/api/v1/meta/oauth/callback', authenticateToken as any, async (req: Request, res: Response) => {
     try {

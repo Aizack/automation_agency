@@ -15,7 +15,14 @@ import { pool } from '../database/postgres';
 import { isExplicitHumanTakeoverRequest } from '../core/router';
 import { isOwnerLoginIntent } from '../services/whatsappOwnerFlowService';
 import { phoneMatchesNormalized } from '../services/humanTakeoverContextService';
+import crypto from 'crypto';
 import { TimeoutError, withTimeout } from '../utils/withTimeout';
+import {
+  decryptWhatsAppFlowRequest,
+  encryptWhatsAppFlowResponse,
+  FlowDecryptionError,
+  verifyMetaFlowSignature,
+} from '../services/whatsappFlowCryptoService';
 
 async function runEvals() {
   console.log("==================================================================");
@@ -301,6 +308,65 @@ async function runEvals() {
     timedOutProperly = err instanceof TimeoutError;
   }
   assert(timedOutProperly, "withTimeout corta promesas colgadas antes de bloquear WhatsApp");
+
+  // -------------------------------------------------------------
+  // GRUPO 9: CIFRADO RSA-OAEP + AES-128-GCM WHATSAPP FLOWS & FIRMA META
+  // -------------------------------------------------------------
+  console.log("\n🔐 [GRUPO 9: Protocolo Cifrado WhatsApp Flows Endpoint]");
+
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const aesKey = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(16);
+  const flowPlain = { action: 'data_exchange', flow_token: 'owner_admin_123', data: { step: 'login', username: 'admin', password: 'secret' } };
+  const cipherReq = crypto.createCipheriv('aes-128-gcm', aesKey, iv);
+  const encReqBody = Buffer.concat([cipherReq.update(JSON.stringify(flowPlain), 'utf8'), cipherReq.final()]);
+  const encFlowDataB64 = Buffer.concat([encReqBody, cipherReq.getAuthTag()]).toString('base64');
+  const encAesKeyB64 = crypto.publicEncrypt(
+    { key: publicKey, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
+    aesKey
+  ).toString('base64');
+  const mockRawPayload = Buffer.from(JSON.stringify({
+    encrypted_aes_key: encAesKeyB64,
+    encrypted_flow_data: encFlowDataB64,
+    initial_vector: iv.toString('base64'),
+  }), 'utf8');
+
+  const testSecret = 'meta_test_secret_2026';
+  const validSig = 'sha256=' + crypto.createHmac('sha256', testSecret).update(mockRawPayload).digest('hex');
+  assert(
+    verifyMetaFlowSignature(mockRawPayload, validSig, testSecret) &&
+      !verifyMetaFlowSignature(mockRawPayload, 'sha256=deadbeef', testSecret),
+    "Verifica firma x-hub-signature-256 oficial de Meta"
+  );
+
+  const decrypted = decryptWhatsAppFlowRequest(JSON.parse(mockRawPayload.toString('utf8')), privateKey);
+  assert(
+    decrypted.decryptedBody.action === 'data_exchange' && decrypted.decryptedBody.data.password === 'secret',
+    "Descifra sobre RSA-OAEP + AES-128-GCM incluyendo contraseña"
+  );
+
+  const encRespB64 = encryptWhatsAppFlowResponse({ screen: 'OWNER_MFA', data: { challenge_id: 'chk_1' } }, decrypted.aesKeyBuffer, decrypted.initialVectorBuffer);
+  const respBuf = Buffer.from(encRespB64, 'base64');
+  const flippedIv = Buffer.from(iv.map((b) => ~b & 0xff));
+  const decResp = crypto.createDecipheriv('aes-128-gcm', aesKey, flippedIv);
+  decResp.setAuthTag(respBuf.subarray(-16));
+  const respJson = JSON.parse(Buffer.concat([decResp.update(respBuf.subarray(0, -16)), decResp.final()]).toString('utf8'));
+  assert(
+    respJson.screen === 'OWNER_MFA' && respJson.data.challenge_id === 'chk_1',
+    "Cifra respuesta de endpoint con IV bit-flipped AES-128-GCM válido para Meta"
+  );
+
+  let rejectedBadKey = false;
+  try {
+    decryptWhatsAppFlowRequest({ encrypted_aes_key: 'bad', encrypted_flow_data: encFlowDataB64, initial_vector: iv.toString('base64') }, privateKey);
+  } catch (e) {
+    rejectedBadKey = e instanceof FlowDecryptionError;
+  }
+  assert(rejectedBadKey, "Lanza FlowDecryptionError (HTTP 421) ante llave corrupta");
 
   console.log("\n==================================================================");
   console.log(`📊 RESULTADOS FINALES DE EVALUACIONES: ${passed}/${total} pruebas superadas (${((passed/total)*100).toFixed(0)}%)`);

@@ -7,11 +7,18 @@ interface AuthFastProps {
 export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
   const [phone, setPhone] = useState('');
   const [clientId, setClientId] = useState('');
-  const [authMode, setAuthMode] = useState<'credentials' | 'biometric' | 'pin'>('credentials');
+  const [authMode, setAuthMode] = useState<'credentials' | 'mfa' | 'biometric' | 'pin'>('credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [pin, setPin] = useState('');
+  const [mfaTempToken, setMfaTempToken] = useState('');
+  const [mfaMethods, setMfaMethods] = useState<string[]>(['totp']);
+  const [mfaSelectedMethod, setMfaSelectedMethod] = useState<'totp' | 'email' | 'backup'>('totp');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaEmailHint, setMfaEmailHint] = useState('');
+  const [mfaInfo, setMfaInfo] = useState('');
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [status, setStatus] = useState<'idle' | 'scanning' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -53,6 +60,7 @@ export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
     setMessage('');
 
     try {
+      const savedToken = localStorage.getItem(`frant_wa_device_${phone}`) || '';
       const res = await fetch('/api/auth/verify-whatsapp-admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -61,10 +69,23 @@ export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
           password,
           phone,
           ...(clientId ? { clientId } : {}),
+          ...(savedToken ? { deviceToken: savedToken } : {}),
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.mfaRequired && data.tempToken) {
+        setPassword('');
+        const methods: string[] = Array.isArray(data.availableMethods) && data.availableMethods.length > 0
+          ? data.availableMethods
+          : ['totp'];
+        setMfaTempToken(data.tempToken);
+        setMfaMethods(methods);
+        setMfaSelectedMethod(methods.includes('totp') ? 'totp' : 'email');
+        setMfaEmailHint(data.userEmail || '');
+        setMfaCode('');
+        setMfaInfo('');
+        setAuthMode('mfa');
+      } else if (data.success) {
         setPassword('');
         finishSuccess(
           data.message || 'Modo Dueño activado. Ya puedes regresar a WhatsApp.',
@@ -80,6 +101,67 @@ export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
     } catch {
       setStatus('error');
       setMessage('Error de conexión con el servidor. Inténtalo de nuevo.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendMfaEmailOtp = async () => {
+    if (!mfaTempToken) return;
+    setLoading(true);
+    setStatus('idle');
+    setMessage('');
+    try {
+      const res = await fetch('/api/auth/mfa/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tempToken: mfaTempToken, method: 'email' }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setMfaInfo(data.message || 'Código enviado a tu correo.');
+      } else {
+        setStatus('error');
+        setMessage(data.error || 'No se pudo enviar el código al correo.');
+      }
+    } catch {
+      setStatus('error');
+      setMessage('Error enviando código OTP al correo.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMfaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaTempToken || !mfaCode.trim()) return;
+    setLoading(true);
+    setStatus('idle');
+    setMessage('');
+    try {
+      const res = await fetch('/api/auth/mfa/verify-whatsapp-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tempToken: mfaTempToken,
+          method: mfaSelectedMethod === 'backup' ? undefined : mfaSelectedMethod,
+          code: mfaCode.trim(),
+          rememberDevice,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        finishSuccess(
+          data.message || 'Verificación 2FA completada. Ya puedes regresar a WhatsApp.',
+          data.trustedDeviceToken
+        );
+      } else {
+        setStatus('error');
+        setMessage(data.error || 'Código 2FA incorrecto o expirado.');
+      }
+    } catch {
+      setStatus('error');
+      setMessage('Error verificando código 2FA.');
     } finally {
       setLoading(false);
     }
@@ -190,11 +272,105 @@ export const AuthFast: React.FC<AuthFastProps> = ({ onAuthenticated }) => {
             <h2 className="font-serif text-2xl text-[#14532D] m-0">Modo Dueño Activado</h2>
             <p className="text-xs text-[#166534] leading-relaxed m-0">{message}</p>
             <p className="text-[11px] font-mono text-[#6B6862] pt-2 m-0">
-              Ya puedes cerrar esta pestaña y escribirle a Frant en WhatsApp (sesión válida 20 min).
+              Ya puedes cerrar esta pestaña y escribirle a Frant en WhatsApp.
             </p>
           </div>
         ) : (
           <>
+            {authMode === 'mfa' && (
+              <form onSubmit={handleMfaSubmit} className="space-y-4">
+                <div className="rounded-2xl bg-[#FAF8F3] border border-[#E2DFD7] p-3.5 text-xs text-[#4E4B46]">
+                  Tu cuenta tiene <strong className="text-[#161616]">Verificación en 2 Pasos (MFA)</strong> activa. Confirma tu identidad para habilitar Modo Dueño.
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {mfaMethods.includes('totp') && (
+                    <button
+                      type="button"
+                      onClick={() => { setMfaSelectedMethod('totp'); setStatus('idle'); setMessage(''); }}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${mfaSelectedMethod === 'totp' ? 'bg-[#161616] text-white border-[#161616]' : 'bg-[#FAF8F3] text-[#4E4B46] border-[#E2DFD7]'}`}
+                    >
+                      App Auth
+                    </button>
+                  )}
+                  {mfaMethods.includes('email') && (
+                    <button
+                      type="button"
+                      onClick={() => { setMfaSelectedMethod('email'); setStatus('idle'); setMessage(''); }}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${mfaSelectedMethod === 'email' ? 'bg-[#161616] text-white border-[#161616]' : 'bg-[#FAF8F3] text-[#4E4B46] border-[#E2DFD7]'}`}
+                    >
+                      Correo
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { setMfaSelectedMethod('backup'); setStatus('idle'); setMessage(''); }}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${mfaSelectedMethod === 'backup' ? 'bg-[#161616] text-white border-[#161616]' : 'bg-[#FAF8F3] text-[#4E4B46] border-[#E2DFD7]'}`}
+                  >
+                    Respaldo
+                  </button>
+                </div>
+
+                {mfaSelectedMethod === 'email' && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleSendMfaEmailOtp}
+                    className="w-full py-2.5 rounded-xl bg-[#FAF8F3] hover:bg-[#EFECE4] border border-[#E2DFD7] text-[#161616] text-xs font-bold cursor-pointer transition"
+                  >
+                    ✉️ Enviar código OTP a {mfaEmailHint ? mfaEmailHint.replace(/(.{2})(.*)(@.*)/, '$1***$3') : 'tu correo'}
+                  </button>
+                )}
+
+                {mfaInfo && (
+                  <div className="bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] p-2.5 rounded-xl text-[11px] text-center">
+                    {mfaInfo}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-mono font-bold uppercase tracking-wider text-[#4E4B46] mb-1.5 text-center">
+                    {mfaSelectedMethod === 'backup' ? 'Código de respaldo (8 caracteres)' : 'Código de 6 dígitos'}
+                  </label>
+                  <input
+                    type="text"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.toUpperCase())}
+                    placeholder={mfaSelectedMethod === 'backup' ? 'Ej. 3C54908B' : '000000'}
+                    maxLength={10}
+                    className="w-full bg-[#FAF8F3] border border-[#E2DFD7] focus:border-[#161616] rounded-2xl py-3 px-3 text-center text-xl font-mono font-extrabold tracking-[0.25em] outline-none transition"
+                    required
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-[#4E4B46] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="accent-[#D9381E]"
+                  />
+                  Recordar este navegador por 30 días
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={loading || !mfaCode.trim()}
+                  className="w-full py-3.5 rounded-xl bg-[#D9381E] hover:bg-[#B82B14] disabled:opacity-50 text-white text-sm font-bold cursor-pointer border-0 shadow-md transition"
+                >
+                  {loading ? 'Validando 2FA...' : 'Confirmar y Activar Modo Dueño'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode('credentials'); setStatus('idle'); setMessage(''); }}
+                  className="w-full text-center text-xs text-[#4E4B46] underline bg-transparent border-0 cursor-pointer"
+                >
+                  ← Volver a usuario y contraseña
+                </button>
+              </form>
+            )}
+
             {authMode === 'credentials' && (
               <form onSubmit={handleCredentialsSubmit} className="space-y-4">
                 <div>

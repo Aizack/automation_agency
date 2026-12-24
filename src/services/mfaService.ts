@@ -139,3 +139,85 @@ export async function isTrustedDevice(clientId: string, userId: string, token: s
   );
   return res.rows.length > 0;
 }
+
+/**
+ * Valida un código 2FA (TOTP, OTP email/whatsapp o código de respaldo de un solo uso)
+ * en una única ruta compartida entre login web, /auth-fast y WhatsApp Flows.
+ */
+export async function verifyMfaChallengeCode(params: {
+  clientId: string;
+  userId: string;
+  method?: string;
+  code: string;
+}): Promise<boolean> {
+  const resolvedClientId = params.clientId || 'admin';
+  const resolvedUserId = String(params.userId || resolvedClientId);
+  const cleanCode = String(params.code || '').trim();
+  if (!cleanCode) return false;
+
+  const isUuid = (val: any) =>
+    typeof val === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+  const tryTotp = async (): Promise<boolean> => {
+    const clientRes = await pool.query(`SELECT mfa_totp_secret FROM clients WHERE id = $1`, [resolvedClientId]);
+    let secret = clientRes.rows[0]?.mfa_totp_secret;
+    if (!secret && isUuid(resolvedUserId)) {
+      const empRes = await pool.query(`SELECT mfa_totp_secret FROM employees WHERE id = $1`, [resolvedUserId]);
+      secret = empRes.rows[0]?.mfa_totp_secret;
+    }
+    if (!secret) {
+      const uRes = await pool.query(
+        `SELECT mfa_totp_secret FROM users WHERE id::text = $1 OR LOWER(username) = LOWER($1) LIMIT 1`,
+        [resolvedUserId]
+      );
+      secret = uRes.rows[0]?.mfa_totp_secret;
+    }
+    return Boolean(secret && verifyTotp(secret, cleanCode));
+  };
+
+  if (params.method === 'totp') {
+    if (await tryTotp()) return true;
+  } else if (params.method === 'whatsapp' || params.method === 'email') {
+    if (verifyOtp(resolvedUserId, resolvedClientId, params.method, cleanCode)) return true;
+  } else {
+    // Modo unificado (WhatsApp Flow): acepta TOTP o OTP de correo o código de respaldo
+    if (cleanCode.length === 6 && /^\d{6}$/.test(cleanCode)) {
+      if (await tryTotp()) return true;
+      if (verifyOtp(resolvedUserId, resolvedClientId, 'email', cleanCode)) return true;
+    }
+  }
+
+  let backupQuery = `SELECT id::text, backup_codes FROM clients WHERE id = $1`;
+  const queryParams: any[] = [resolvedClientId];
+  if (isUuid(resolvedUserId)) {
+    backupQuery += ` UNION SELECT id::text, backup_codes FROM employees WHERE id = $2`;
+    queryParams.push(resolvedUserId);
+  } else {
+    backupQuery += ` UNION SELECT id::text, backup_codes FROM users WHERE LOWER(username) = LOWER($2)`;
+    queryParams.push(resolvedUserId);
+  }
+
+  const resCheck = await pool.query(backupQuery, queryParams);
+  if (resCheck.rows.length > 0) {
+    const upperCode = cleanCode.toUpperCase();
+    for (const row of resCheck.rows) {
+      const rawCodes = row.backup_codes || [];
+      const backupList = Array.isArray(rawCodes) ? rawCodes : JSON.parse(rawCodes || '[]');
+      const codeIndex = backupList.indexOf(upperCode);
+      if (codeIndex !== -1) {
+        backupList.splice(codeIndex, 1);
+        await pool.query(`UPDATE clients SET backup_codes = $1 WHERE id = $2`, [JSON.stringify(backupList), resolvedClientId]);
+        if (isUuid(resolvedUserId)) {
+          await pool.query(`UPDATE employees SET backup_codes = $1 WHERE id = $2`, [JSON.stringify(backupList), resolvedUserId]);
+          await pool.query(`UPDATE users SET backup_codes = $1 WHERE id::text = $2`, [JSON.stringify(backupList), resolvedUserId]);
+        } else {
+          await pool.query(`UPDATE users SET backup_codes = $1 WHERE LOWER(username) = LOWER($2)`, [JSON.stringify(backupList), resolvedUserId]);
+        }
+        return true;
+      }
+    }
+  }
+
+  return false;
+}

@@ -984,13 +984,16 @@ app.get('/api/clients/:clientId/dashboard-metrics', authenticateToken as any, au
 // --- SAAS ERP: AUTENTICACIÓN / VERIFICACIÓN DE ADMINISTRADORES DE WHATSAPP ---
 app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) => {
   try {
-    const { username, password, phone, clientId: requestedClientId } = req.body;
+    const { username, password, phone, clientId: requestedClientId, deviceToken: bodyDeviceToken } = req.body;
 
     if (!username || !password || !phone) {
       return res.status(400).json({ success: false, error: 'Faltan campos requeridos (usuario, contraseña, teléfono).' });
     }
 
-    const { verifyWhatsAppOwnerCredentials } = await import('../services/whatsappOwnerFlowService');
+    const {
+      verifyWhatsAppOwnerCredentials,
+      activateVerifiedWhatsAppOwner,
+    } = await import('../services/whatsappOwnerFlowService');
     const verified = await verifyWhatsAppOwnerCredentials({
       clientId: requestedClientId ? String(requestedClientId).trim() : undefined,
       username: String(username),
@@ -1003,37 +1006,49 @@ app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) 
 
     const clientId = verified.clientId;
     const cleanPhone = String(phone).replace(/\D/g, '');
-    const { findMatchingAgentByPhone } = await import('../services/humanTakeoverContextService');
+    const waHeaderToken = String(bodyDeviceToken || req.headers['x-wa-device-token'] || '').trim();
+    const isWaDeviceTrusted = waHeaderToken
+      ? await isTrustedDevice(clientId, `wa:${cleanPhone}`, waHeaderToken).catch(() => false)
+      : false;
 
-    const matchedAgent = await findMatchingAgentByPhone(clientId, cleanPhone);
-
-    if (!matchedAgent) {
-      await pool.query(`
-        INSERT INTO agent_contacts (client_id, name, phone, priority, status, department, is_verified, role)
-        VALUES ($1, $2, $3, 0, 'online', 'administrador', TRUE, 'admin')
-        ON CONFLICT (client_id, phone) DO UPDATE 
-        SET name = EXCLUDED.name, is_verified = TRUE, role = 'admin'
-      `, [clientId, verified.authorizedName, cleanPhone]);
-    } else {
-      await pool.query(
-        `UPDATE agent_contacts 
-         SET is_verified = TRUE, role = 'admin' 
-         WHERE id = $1 AND client_id = $2`,
-        [matchedAgent.id, clientId]
+    if (verified.mfaEnabled && verified.mfaMethods.length > 0 && !isWaDeviceTrusted) {
+      const tempToken = jwt.sign(
+        {
+          id: verified.userId,
+          userId: verified.userId,
+          clientId,
+          role: verified.isGlobalAdmin ? 'superadmin' : 'admin',
+          stage: 'wa_mfa_pending',
+          waPhone: cleanPhone,
+          authorizedName: verified.authorizedName,
+          storeName: verified.storeName,
+          isGlobalAdmin: verified.isGlobalAdmin,
+          userEmail: verified.userEmail || '',
+        },
+        JWT_SECRET,
+        { expiresIn: '10m' }
       );
+      return res.json({
+        success: true,
+        mfaRequired: true,
+        tempToken,
+        availableMethods: verified.mfaMethods,
+        userEmail: verified.userEmail || '',
+      });
     }
+
+    await activateVerifiedWhatsAppOwner({
+      clientId,
+      senderPhone: cleanPhone,
+      authorizedName: verified.authorizedName,
+      isGlobalAdmin: verified.isGlobalAdmin,
+    });
 
     const waDeviceToken = await createTrustedDevice(
       clientId,
       `wa:${cleanPhone}`,
       String(req.headers['user-agent'] || '')
     ).catch(() => null);
-
-    const { grantWaOwnerSession } = await import('../services/whatsappOwnerSessionService');
-    await grantWaOwnerSession(clientId, cleanPhone, {
-      userName: verified.authorizedName,
-      isGlobalAdmin: Boolean(verified.isGlobalAdmin),
-    });
 
     console.log(`[WhatsApp Admin Verification] 🔒 Celular +${cleanPhone} verificado como Admin (Cliente: ${clientId})`);
     res.json({
@@ -1045,6 +1060,69 @@ app.post('/api/auth/verify-whatsapp-admin', async (req: Request, res: Response) 
   } catch (err: any) {
     console.error("[WhatsApp Admin Verification API] Error:", err);
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// --- SAAS ERP: COMPLETAR RETO 2FA/MFA PARA MODO DUEÑO WHATSAPP (/auth-fast) ---
+app.post('/api/auth/mfa/verify-whatsapp-admin', async (req: Request, res: Response) => {
+  try {
+    const { tempToken, method, code, rememberDevice } = req.body || {};
+    if (!tempToken || !code) {
+      return res.status(400).json({ success: false, error: 'Token temporal y código 2FA requeridos.' });
+    }
+
+    let decoded: any;
+    try {
+      decoded = jwt.verify(String(tempToken), JWT_SECRET);
+    } catch {
+      return res.status(401).json({ success: false, error: 'La sesión temporal expiró. Ingresa usuario y contraseña de nuevo.' });
+    }
+
+    if (decoded?.stage !== 'wa_mfa_pending' || !decoded?.waPhone || !decoded?.clientId) {
+      return res.status(400).json({ success: false, error: 'Token de verificación inválido.' });
+    }
+
+    const { verifyMfaChallengeCode } = await import('../services/mfaService');
+    const isValid = await verifyMfaChallengeCode({
+      clientId: String(decoded.clientId),
+      userId: String(decoded.userId || decoded.id || decoded.clientId),
+      method: method ? String(method) : undefined,
+      code: String(code),
+    });
+
+    if (!isValid) {
+      return res.status(401).json({ success: false, error: 'Código 2FA incorrecto o expirado.' });
+    }
+
+    const cleanPhone = String(decoded.waPhone).replace(/\D/g, '');
+    const clientId = String(decoded.clientId);
+    const { activateVerifiedWhatsAppOwner } = await import('../services/whatsappOwnerFlowService');
+
+    await activateVerifiedWhatsAppOwner({
+      clientId,
+      senderPhone: cleanPhone,
+      authorizedName: String(decoded.authorizedName || 'Administrador'),
+      isGlobalAdmin: Boolean(decoded.isGlobalAdmin),
+    });
+
+    let trustedDeviceToken: string | null = null;
+    if (rememberDevice !== false) {
+      trustedDeviceToken = await createTrustedDevice(
+        clientId,
+        `wa:${cleanPhone}`,
+        String(req.headers['user-agent'] || '')
+      ).catch(() => null);
+    }
+
+    console.log(`[WhatsApp Admin MFA] 🔓 2FA completado para +${cleanPhone} (Cliente: ${clientId})`);
+    return res.json({
+      success: true,
+      message: `Verificación 2FA completada. Modo Dueño activado para *${decoded.storeName || 'Frant ERP'}*.`,
+      trustedDeviceToken,
+    });
+  } catch (err: any) {
+    console.error('[WhatsApp Admin MFA API] Error:', err);
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
