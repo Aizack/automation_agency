@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "dashboard/src/components/AuthFast.tsx": {
-    "mtime": 1798130845.7031467,
-    "seen": 1798131076.8350103,
-    "ast_hash": "79a7bae6e9aee9b0ec15873a759bf798",
+    "mtime": 1798138801.4324203,
+    "seen": 1798138913.8876393,
+    "ast_hash": "02120ded13430ae0438f6c198bba7692",
     "semantic_hash": ""
   },
   "dashboard/src/components/ClientDashboard.tsx": {
@@ -1950,9 +1950,9 @@
     "semantic_hash": ""
   },
   "src/services/mfaService.ts": {
-    "mtime": 1792042070.28894,
-    "seen": 1792459482.6380608,
-    "ast_hash": "3dbf11c18ea67827c6cb2f27d84e5924",
+    "mtime": 1798138712.972236,
+    "seen": 1798138913.9890838,
+    "ast_hash": "386543a46d32c3a6a2715b5c4076851f",
     "semantic_hash": ""
   },
   "src/services/privacyPolicy.ts": {
@@ -3684,9 +3684,9 @@
     "semantic_hash": ""
   },
   "src/tests/evals-agent-guardrails.ts": {
-    "mtime": 1798130993.1197226,
-    "seen": 1798131076.9068377,
-    "ast_hash": "47f0a064ea92fb3169ae940125666b1b",
+    "mtime": 1798138824.1348248,
+    "seen": 1798138913.992684,
+    "ast_hash": "a557f8b884e6daba4ed4fc6f3b975682",
     "semantic_hash": ""
   },
   "dashboard/public/proposals/propuesta_mobile_astryx_v2.html": {
@@ -3846,9 +3846,9 @@
     "semantic_hash": ""
   },
   "src/routes/branchesAndMeta.routes.ts": {
-    "mtime": 1798087668.3118775,
-    "seen": 1798087762.50868,
-    "ast_hash": "a35b292bca73662448b82f3a2e97988e",
+    "mtime": 1798138798.9549434,
+    "seen": 1798138913.9758677,
+    "ast_hash": "b72e76eefb9cfc9ad192a24dc20f7917",
     "semantic_hash": ""
   },
   "src/routes/cashShifts.routes.ts": {
@@ -3876,9 +3876,9 @@
     "semantic_hash": ""
   },
   "src/routes/crmMarketingAndAi.routes.ts": {
-    "mtime": 1798130792.5709639,
-    "seen": 1798131076.8935857,
-    "ast_hash": "2da3a165da40bcafb6be024c215deb0a",
+    "mtime": 1798138800.182367,
+    "seen": 1798138913.9766488,
+    "ast_hash": "36cf74b0fd8ac8d1dd3ca904cbc2f5ad",
     "semantic_hash": ""
   },
   "src/routes/hrAndEmployees.routes.ts": {
@@ -5274,9 +5274,9 @@
     "semantic_hash": ""
   },
   "src/services/whatsappOwnerFlowService.ts": {
-    "mtime": 1798130792.4432533,
-    "seen": 1798131076.906831,
-    "ast_hash": "49e2fd249fca1df693eef211cb7e4234",
+    "mtime": 1798143054.5391963,
+    "seen": 1798143125.9239407,
+    "ast_hash": "985d069c221b1c1bb4fd7276c9d57c83",
     "semantic_hash": ""
   },
   "dashboard/src/modulos/Configuracion/components/SubscriptionCheckoutModal.tsx": {
@@ -5337,6 +5337,12 @@
     "mtime": 1798130770.803375,
     "seen": 1798131076.9087844,
     "ast_hash": "d432d750638ce8fae0a4e765f158ceb7",
+    "semantic_hash": ""
+  },
+  "src/services/whatsappFlowCryptoService.ts": {
+    "mtime": 1798138712.7957432,
+    "seen": 1798138913.9925435,
+    "ast_hash": "7b9632557952bf0619bc6bfd1dc77d3c",
     "semantic_hash": ""
   }
 }

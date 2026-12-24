@@ -18,7 +18,7 @@ import {
 } from './whatsappFlowCryptoService';
 
 const OWNER_ALLOWED_ROLES = new Set(['admin', 'admin_tenant', 'tenant_admin', 'gerente']);
-const OWNER_FLOW_VERSION = 'v3_nav_email_btn';
+const OWNER_FLOW_VERSION = 'v3_embedded_email_btn';
 
 export const OWNER_LOGIN_INTENT_REGEX =
   /^(?:\/(?:admin|dueno|due[nñ]o)|modo\s+(?:due[nñ]o|admin(?:istrador)?|jefe)|login\s+(?:due[nñ]o|admin)|acceso\s+(?:admin|due[nñ]o)|entrar\s+(?:a\s+)?modo\s+(?:due[nñ]o|admin)|iniciar\s+sesi[oó]n\s+(?:como\s+)?admin)\b|(?:^|\b)(?:yo\s+)?soy\s+(?:el\s+|la\s+|tu\s+)?(?:admin(?:istrador)?|due[nñ]o|creador|jefe)\b/i;
@@ -133,16 +133,12 @@ export function buildOwnerLoginFlowDefinition() {
               required: false,
             },
             {
-              type: 'NavigationList',
-              name: 'email_otp_btn',
-              visible: '${data.has_email}',
-              'list-items': [
+              type: 'If',
+              condition: '${data.has_email}',
+              then: [
                 {
-                  id: 'send_email_otp',
-                  'main-content': {
-                    title: '✉️ Enviar código OTP a mi correo',
-                    description: 'Toca aquí para recibir el código de 6 dígitos por email',
-                  },
+                  type: 'EmbeddedLink',
+                  text: '✉️ Enviar código OTP a mi correo',
                   'on-click-action': {
                     name: 'data_exchange',
                     payload: {
