@@ -18,15 +18,17 @@ export const programarRecordatorioTool = {
     senderPhone: string,
     isVerifiedAdmin: boolean
   ): Promise<string> => {
-    if (!isVerifiedAdmin) {
+    if (!isVerifiedAdmin && clientId !== 'admin') {
       return 'Error de Seguridad: Solo administradores verificados en Modo Dueño pueden programar recordatorios proactivos por WhatsApp.';
     }
 
     const rawTarget = String(args?.telefono || '').trim();
     const targetPhone =
-      !rawTarget || /^(?:yo|mi|m[ií]o|admin|este|mismo)$/i.test(rawTarget)
+      !isVerifiedAdmin
         ? normalizePhoneForSchedule(senderPhone)
-        : normalizePhoneForSchedule(rawTarget);
+        : !rawTarget || /^(?:yo|mi|m[ií]o|admin|este|mismo)$/i.test(rawTarget)
+          ? normalizePhoneForSchedule(senderPhone)
+          : normalizePhoneForSchedule(rawTarget);
 
     if (!targetPhone) {
       return 'Error: Debes indicar un número de teléfono WhatsApp válido en formato E.164 (ej. 573046247664).';

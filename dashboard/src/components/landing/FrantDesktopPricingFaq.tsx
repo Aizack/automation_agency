@@ -159,7 +159,7 @@ export const FrantDesktopPricingFaq: React.FC<FrantDesktopPricingFaqProps> = ({
                     <span className="text-[#15803D] font-bold">✓</span>
                     <span>
                       <strong>Facturación DIAN y Nómina CUNE listas para usar</strong> (pruebas gratis
-                      en Sandbox; paquetes anuales por aparte desde $219.000/año si decides emitir ante la DIAN).
+                      en Sandbox; paquetes anuales por aparte desde $189.000/año — 150 docs con certificado incluido).
                     </span>
                   </li>
                 </ul>
@@ -258,15 +258,15 @@ export const FrantDesktopPricingFaq: React.FC<FrantDesktopPricingFaqProps> = ({
                   <li className="flex items-start gap-2">
                     <span className="text-[#15803D] font-bold">✓</span>
                     <span>
-                      <strong>P&amp;L real</strong>, Cuentas por Pagar + Retenciones,{' '}
-                      <strong>Reparto Pro</strong> y exportables Excel para tu contador.
+                      <strong>Contabilidad formal NIIF/PUC + Libro Diario + Cierres de período</strong>,
+                      P&amp;L real, Cuentas por Pagar + Retenciones y <strong>Reparto Pro</strong>.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-[#15803D] font-bold">✓</span>
                     <span>
                       <strong>Facturación DIAN y Nómina CUNE listas para usar</strong> (pruebas gratis
-                      en Sandbox; paquetes anuales por aparte desde $219.000/año si decides emitir ante la DIAN).
+                      en Sandbox; paquetes anuales por aparte desde $189.000/año — 150 docs con certificado incluido).
                     </span>
                   </li>
                 </ul>

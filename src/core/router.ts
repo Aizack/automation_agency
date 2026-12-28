@@ -25,6 +25,11 @@ import {
   resolveAuthorizedWhatsAppOwner,
   revokeWaOwnerSession,
 } from '../services/whatsappOwnerSessionService';
+import {
+  cancelPendingSalesNudge,
+  scheduleSalesDiagnosticNudgeIfEligible,
+} from '../services/salesNudgeService';
+import { extractProspectNameFromFirstMessage } from '../config/frantSalesPromptCatalog';
 
 /**
  * Detecta solicitudes EXPLÍCITAS de atención humana. Evita falsos positivos cuando una frase
@@ -633,6 +638,10 @@ export const routeIncomingMessage = async (
   }
 
   // 2. Fast-Path Router: Respuestas deterministas a preguntas frecuentes (Horarios, Ubicación, Métodos de Pago, Catálogo) (Costo $0 tokens)
+  if (clientId === 'admin') {
+    cancelPendingSalesNudge(clientId, senderDigits || senderPhone).catch(() => {});
+  }
+
   const fastPathCheck = await FastPathService.checkFastPath(messageText, clientConfig, senderPhone);
   if (fastPathCheck.handled && fastPathCheck.response) {
     console.log(`[Router] ⚡ Fast-Path activado (${fastPathCheck.intent}). Respondiendo con Costo $0 tokens.`);
@@ -640,6 +649,15 @@ export const routeIncomingMessage = async (
       INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)
       VALUES ($1, $2, $3, $4, 0, 0, 0)
     `, [clientId, senderPhone || 'desconocido', messageText, fastPathCheck.response]).catch(() => {});
+
+    if (clientId === 'admin') {
+      scheduleSalesDiagnosticNudgeIfEligible({
+        clientId,
+        senderPhone: senderDigits || senderPhone,
+        prospectName: extractProspectNameFromFirstMessage(messageText),
+        botReply: fastPathCheck.response,
+      }).catch(() => {});
+    }
 
     return fastPathCheck.response;
   }
@@ -681,6 +699,15 @@ export const routeIncomingMessage = async (
   }
 
   console.log(`[Router] Respuesta generada: ${responseText} (Prompt Tokens: ${inputTokens}, Candidate Tokens: ${outputTokens}, Model: ${modelUsed})`);
+
+  if (clientId === 'admin' && responseText) {
+    scheduleSalesDiagnosticNudgeIfEligible({
+      clientId,
+      senderPhone: senderDigits || senderPhone,
+      prospectName: extractProspectNameFromFirstMessage(messageText),
+      botReply: responseText,
+    }).catch(() => {});
+  }
 
   // 5. Registrar Métricas de la Interacción en la Base de Datos
   try {

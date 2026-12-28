@@ -22,6 +22,7 @@ import { consultarEstadoCuentaTool } from '../tools/consultarEstadoCuenta';
 import { reportarPagoTool } from '../tools/reportarPago';
 import { asignarTareaTool } from '../tools/asignarTarea';
 import { programarRecordatorioTool } from '../tools/programarRecordatorio';
+import { enviarPdfPlanesTool } from '../tools/enviarPdfPlanes';
 import { consultarDomicilioTool } from '../tools/consultarDomicilio';
 import { generarLinkBoldTool } from '../tools/generarLinkBold';
 import { initiateHumanTakeover } from '../services/humanTakeoverContextService';
@@ -356,6 +357,33 @@ export class AIAgent {
 
     if (this.config.id === "admin") {
       declarations.push({
+        name: "enviar_pdf_planes",
+        description: "Envía el PDF oficial de Planes Frant ERP v3.3 (Esencial, Crecimiento con PUC/Libro Diario/Cierres, Escala y paquetes anuales DIAN/CUNE) directamente al WhatsApp del prospecto.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            mensaje_corto: { type: "STRING", description: "Texto corto y natural sin emojis acompañando el PDF." }
+          }
+        }
+      });
+
+      if (!isVerifiedAdmin) {
+        declarations.push({
+          name: "programar_recordatorio",
+          description: "Programa el seguimiento automático por WhatsApp con el prospecto cuando pida retomar la charla más tarde (Rama B, Paso 6). Usa formato ISO-8601 con zona horaria -05:00 (Colombia).",
+          parameters: {
+            type: "OBJECT",
+            properties: {
+              telefono: { type: "STRING", description: "Teléfono WhatsApp del prospecto actual" },
+              mensaje: { type: "STRING", description: "Mensaje cordial sin emojis para retomar la conversación" },
+              fecha_hora_programada: { type: "STRING", description: "Fecha y hora en ISO-8601 con -05:00 (ej: 2026-12-29T09:00:00-05:00)" }
+            },
+            required: ["telefono", "mensaje", "fecha_hora_programada"]
+          }
+        });
+      }
+
+      declarations.push({
         name: "registrar_cliente",
         description: "Registra un nuevo negocio o cliente en el sistema multi-tenant con Trial de 14 días.",
         parameters: {
@@ -525,6 +553,8 @@ export class AIAgent {
                 toolResultStr = await asignarTareaTool.execute(call.args as any, this.config.id, isVerifiedAdmin);
               } else if (call.name === "programar_recordatorio") {
                 toolResultStr = await programarRecordatorioTool.execute(call.args as any, this.config.id, senderPhone, isVerifiedAdmin);
+              } else if (call.name === "enviar_pdf_planes") {
+                toolResultStr = await enviarPdfPlanesTool.execute(call.args as any, this.config.id, senderPhone);
               } else if (call.name === "consultar_resumen_negocio") {
                 toolResultStr = await consultarResumenNegocioTool.execute(call.args as any, this.config.id, isVerifiedAdmin);
               } else if (call.name === "listar_solicitudes_ia_pendientes") {

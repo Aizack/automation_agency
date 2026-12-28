@@ -147,7 +147,7 @@ export const SubscriptionCheckoutModal: React.FC<SubscriptionCheckoutModalProps>
               <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 text-[11px] text-[#D4CFC5] leading-relaxed">
                 El módulo DIAN viene listo en <strong>Modo Pruebas</strong>. Cuando quieras emitir
                 facturas o nómina real ante la DIAN, compras tu paquete anual en Configuración
-                desde <strong>$219.000/año (FE)</strong> o <strong>$79.000/año (CUNE)</strong>.
+                desde <strong>$189.000/año (FE)</strong> o <strong>$79.000/año (CUNE)</strong>.
               </div>
 
               <ul className="space-y-2 text-xs text-[#E8E4DA] list-none p-0 m-0">

@@ -89,11 +89,11 @@ export const FrantDesktopHowItWorks: React.FC = () => {
                     </div>
                     <p>
                       ¡Hola! Sí tenemos <strong>4 unidades</strong> en sede principal a{' '}
-                      <strong>$280.000 COP</strong>. ¿Te separo una o te envío el link de pago?
+                      <strong>$280.000 COP</strong>. ¿Te separo una o te envío tu código QR / llave Bre-B / link de pago?
                     </p>
                     <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
                       <span className="inline-block px-3 py-1.5 rounded-lg bg-white border border-[#15803D]/30 text-[#15803D] font-semibold">
-                        💳 Pagar con Link Bold
+                        📲 QR / Llave Bre-B / Tu link de pago
                       </span>
                       <span className="inline-block px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[#6B6862]">
                         📍 Recoger en sede
@@ -110,9 +110,9 @@ export const FrantDesktopHowItWorks: React.FC = () => {
 
           <div className="col-span-5 space-y-5 reveal-right">
             <p className="text-lg xl:text-[1.2rem] text-[#3F3D38] leading-relaxed">
-              Responde precios, consulta unidades reales en bodega, agenda citas y envía enlaces de
-              pago al instante. Y si prefieres atender tú a un cliente VIP, tomas el control del chat
-              con un toque.
+              Responde precios, consulta unidades reales en bodega, agenda citas y comparte tu cobro
+              flexible (código QR, llave Bre-B/Nequi/Daviplata o link de cualquier pasarela). Cuando
+              el cliente manda el comprobante, solo respondes &quot;ok&quot; o &quot;no&quot; para confirmarlo.
             </p>
             <div className="rounded-2xl bg-[#F6F4EE] border-l-4 border-[#D9381E] p-5 space-y-1.5">
               <div className="font-mono text-xs font-bold text-[#D9381E] uppercase">

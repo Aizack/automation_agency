@@ -1,5 +1,5 @@
 /**
- * Catálogo Oficial v3.2 — Planes de Software, Paquetes Anuales DIAN/CUNE (Factus) y Add-ons de Frant ERP.
+ * Catálogo Oficial v3.3 — Planes de Software, Paquetes Anuales DIAN/CUNE (Factus) y Add-ons de Frant ERP.
  * Fuente única de verdad para Backend, Landing y ERP. No duplicar cifras fuera de este catálogo.
  */
 
@@ -178,9 +178,9 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
       support_documents_dian: true,
       pnl_real: true,
       cxp_and_withholdings: true,
-      accounting_full_puc_diario: false,
+      accounting_full_puc_diario: true,
       exogena_dian: false,
-      period_locks: false,
+      period_locks: true,
       payroll_full: false,
       payroll_cune_dian: false,
       reparto_pro: true,
@@ -237,6 +237,16 @@ export const PLAN_CATALOG: Record<CanonicalPlanTier, PlanDefinition> = {
 };
 
 export const DIAN_FE_PACKAGES: Record<string, ElectronicPackageDefinition> = {
+  dian_fe_150: {
+    code: 'dian_fe_150',
+    category: 'fe_ds',
+    name: 'Inicio · 150 docs/año',
+    label: 'Paquete Anual DIAN Inicio · 150 FE/NC/ND/CUDS',
+    shortSubtitle: '~12 docs/mes · Vigencia 365 días',
+    annualPriceCop: 189000,
+    monthlyEquivCop: 15750,
+    docsAdded: 150,
+  },
   dian_fe_400: {
     code: 'dian_fe_400',
     category: 'fe_ds',

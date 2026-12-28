@@ -57,12 +57,12 @@ export const SECTOR_DECK_ITEMS: SectorCardItem[] = [
     mobileTeaser: 'Tallas, colores, sedes y cobro por chat.',
     bullets: [
       'Inventario por referencia, talla y color actualizado en vivo entre mostrador, bodega y WhatsApp.',
-      'Envío de links de pago por chat y control exacto de abonos y cartera por cobrar.',
+      'Cobro flexible por WhatsApp (código QR, llave Bre-B/Nequi/Daviplata o link de tu pasarela) con confirmación de comprobantes respondiendo "ok" o "no".',
       'Traslados entre sedes en segundos y control de quién vende qué y cuánto comisiona.',
     ],
     mobileBullets: [
       'Inventario por talla y color actualizado en vivo.',
-      'Links de pago por chat y control de abonos/cartera.',
+      'Cobro flexible por chat (QR, llave Bre-B o tu link) y control de abonos.',
       'Traslados entre sedes y comisiones de vendedores.',
     ],
   },
@@ -118,6 +118,16 @@ export interface ElectronicPackageCatalogItem {
 }
 
 export const DIAN_FE_CATALOG: ElectronicPackageCatalogItem[] = [
+  {
+    code: 'dian_fe_150',
+    category: 'fe_ds',
+    name: 'Inicio',
+    docsLabel: '150 docs/año',
+    docsCount: 150,
+    monthlyRateHint: '~12 docs/mes · Vigencia 365 días',
+    annualPriceCop: 189000,
+    monthlyEquivLabel: '~$15.750/mes',
+  },
   {
     code: 'dian_fe_400',
     category: 'fe_ds',
@@ -335,7 +345,7 @@ export function getMobilePlanData(plan: PlanKey, cycle: BillingCycle): MobilePla
         'App Empleados hasta 5 colaboradores · 500 turnos IA + 100 audios/mes.',
         'POS, inventario, cartera, Modo Dueño y Documentos Soporte internos.',
         'Impuestos reales (IVA/INC/No Resp./Simple) + gastos con adjunto.',
-        'Facturación DIAN y Nómina CUNE listas para usar (Sandbox gratis; paquetes anuales aparte desde $219.000/año).',
+        'Facturación DIAN y Nómina CUNE listas para usar (Sandbox gratis; paquetes anuales aparte desde $189.000/año).',
       ],
       tech: 'Impuestos dinámicos (IVA/INC/Simple), soporte técnico directo y conector Siigo/Alegra opcional (+$49k/mes).',
     };
@@ -359,9 +369,9 @@ export function getMobilePlanData(plan: PlanKey, cycle: BillingCycle): MobilePla
       bullets: [
         '2 sedes (mismo NIT) · Usuarios y Empleados ILIMITADOS + 1 contador gratis.',
         'WhatsApp IA avanzado (1.500 turnos + 300 audios/mes) + Modo Dueño.',
-        'Utilidad real (P&L), Cuentas por Pagar + Retenciones y Excel contador.',
+        'Contabilidad formal NIIF/PUC + Libro Diario + Cierres de período, P&L real y Cuentas por Pagar + Retenciones.',
         'Reparto Pro y domicilios con evidencia + Campañas Meta CAPI.',
-        'Facturación DIAN y Nómina CUNE listas para usar (Sandbox gratis; paquetes anuales aparte desde $219.000/año).',
+        'Facturación DIAN y Nómina CUNE listas para usar (Sandbox gratis; paquetes anuales aparte desde $189.000/año).',
       ],
       tech: 'Reportes por sede, terceros NIT/DV, sede adicional (+$99k/mes sin trimestre previo) y conector Siigo opcional (+$49k/mes).',
     };
@@ -422,7 +432,7 @@ export const FRANT_FAQS: FaqItem[] = [
     question: '3. ¿Tengo que comprar un certificado digital aparte para facturar ante la DIAN?',
     mobileQuestion: '¿Compro certificado digital aparte?',
     answer:
-      'No. Todos los paquetes anuales DIAN (desde $219.000/año para FE/DS y desde $79.000/año para Nómina CUNE) incluyen el certificado digital mediante nuestro aliado Factus sin costo adicional, con 365 días de vigencia por NIT.',
+      'No. Todos los paquetes anuales DIAN (desde $189.000/año para FE/DS con 150 docs y desde $79.000/año para Nómina CUNE) incluyen el certificado digital mediante nuestro aliado Factus sin costo adicional, con 365 días de vigencia por NIT.',
     mobileAnswer: 'No. Todos los paquetes anuales DIAN y CUNE incluyen el certificado digital vía Factus ($0 adicional).',
   },
   {
@@ -437,9 +447,9 @@ export const FRANT_FAQS: FaqItem[] = [
     question: '5. ¿Qué pasa si un año emito más documentos o vendo más en pesos?',
     mobileQuestion: '¿Me cobran multas si vendo más?',
     answer:
-      'A diferencia de otros programas, en Frant jamás te obligamos a subir de plan por el monto total en pesos que vendas. Si necesitas más documentos electrónicos en el año, simplemente adquieres un paquete anual adicional desde $219.000/año y tus folios se acumulan.',
+      'A diferencia de otros programas, en Frant jamás te obligamos a subir de plan por el monto total en pesos que vendas. Si necesitas más documentos electrónicos en el año, simplemente adquieres un paquete anual adicional desde $189.000/año y tus folios se acumulan.',
     mobileAnswer:
-      'Jamás por monto en pesos. Si necesitas más folios DIAN agregas otro paquete anual desde $219.000/año y se acumulan.',
+      'Jamás por monto en pesos. Si necesitas más folios DIAN agregas otro paquete anual desde $189.000/año y se acumulan.',
   },
   {
     question: '6. ¿Debo pagar Facturación Electrónica si aún no facturo ante la DIAN o si ya facturo en otro sistema?',

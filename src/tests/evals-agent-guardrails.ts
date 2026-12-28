@@ -27,6 +27,9 @@ import {
   signTemporaryDownloadToken,
   verifyTemporaryDownloadToken,
 } from '../services/signedDownloadService';
+import { DIAN_FE_PACKAGES, PLAN_CATALOG } from '../config/planCatalog';
+import { matchAdminSalesFastPath } from '../config/frantSalesPromptCatalog';
+import { generatePlansV33PdfBuffer } from '../services/plansPdfService';
 import { phoneMatchesNormalized } from '../services/humanTakeoverContextService';
 import crypto from 'crypto';
 import { TimeoutError, withTimeout } from '../utils/withTimeout';
@@ -330,6 +333,22 @@ async function runEvals() {
       verifiedTok.resourceId === "inv_123" &&
       tamperedTok === null,
     "WhatsApp RateLimit por teléfono + SignedDownloadToken HMAC con TTL 15m"
+  );
+
+  const marioGreet = matchAdminSalesFastPath("Hola, quiero info del Plan Crecimiento") || "";
+  const marioWithName = matchAdminSalesFastPath("Hola soy Carlos, quiero info de Frant ERP") || "";
+  const pdfBuf = generatePlansV33PdfBuffer();
+  assert(
+    PLAN_CATALOG.crecimiento.features.accounting_full_puc_diario === true &&
+      PLAN_CATALOG.crecimiento.features.period_locks === true &&
+      PLAN_CATALOG.crecimiento.features.exogena_dian === false &&
+      DIAN_FE_PACKAGES.dian_fe_150.annualPriceCop === 189000 &&
+      marioGreet.includes("Mario") &&
+      marioGreet.includes("Plan Crecimiento") &&
+      marioWithName.includes("Carlos") &&
+      marioWithName.includes("3 preguntas breves") &&
+      pdfBuf.toString("utf8", 0, 8) === "%PDF-1.4",
+    "Catálogo v3.3 (Crecimiento PUC + DIAN 150 $189k), Mario 6 pasos (sin folleto) y PDF v3.3 válido"
   );
   assert(
     !isExplicitHumanTakeoverRequest(
