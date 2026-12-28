@@ -43,6 +43,16 @@ export const TENANT_UTILITY_TEMPLATES: MetaTemplateBlueprint[] = [
     footerText: 'Frant ERP · Modo Dueño nocturno',
     purpose: 'Resumen gerencial nocturno al WhatsApp del dueño',
   },
+  {
+    name: 'frant_scheduled_reminder',
+    category: 'UTILITY',
+    language: 'es',
+    bodyText:
+      'Recordatorio programado de {{1}}: {{2}}. Responde a este mensaje si necesitas realizar alguna gestión.',
+    exampleValues: ['Diaz Lab', 'Revisar estados financieros, balance de prueba y documento de soporte a las 10:30 AM'],
+    footerText: 'Frant ERP · Recordatorio programado',
+    purpose: 'Envío proactivo de recordatorios programados fuera de la ventana de 24h',
+  },
 ];
 
 export const PLATFORM_UTILITY_TEMPLATES: MetaTemplateBlueprint[] = [

@@ -14,6 +14,11 @@ import { ClientConfig } from '../core/config';
 import { pool } from '../database/postgres';
 import { isExplicitHumanTakeoverRequest } from '../core/router';
 import { isOwnerLoginIntent, isOwnerLogoutIntent } from '../services/whatsappOwnerFlowService';
+import {
+  normalizePhoneForSchedule,
+  parseScheduledDateTimeBogota,
+  sanitizeTemplateParamText,
+} from '../services/scheduledMessageService';
 import { phoneMatchesNormalized } from '../services/humanTakeoverContextService';
 import crypto from 'crypto';
 import { TimeoutError, withTimeout } from '../utils/withTimeout';
@@ -287,6 +292,17 @@ async function runEvals() {
       isOwnerLogoutIntent("/cliente") === 'client_test' &&
       isOwnerLogoutIntent("como cierro la sesión admin?") === null,
     "isOwnerLogoutIntent detecta /salir, /logout, cerrar/terminar sesión y /cliente sin falsos positivos en preguntas"
+  );
+  const dtBogotaNaive = parseScheduledDateTimeBogota("2026-12-28T10:30:00");
+  const dtBogotaExplicit = parseScheduledDateTimeBogota("2026-12-28T10:30:00-05:00");
+  assert(
+    dtBogotaNaive !== null &&
+      dtBogotaExplicit !== null &&
+      dtBogotaNaive.toISOString() === "2026-12-28T15:30:00.000Z" &&
+      dtBogotaExplicit.toISOString() === "2026-12-28T15:30:00.000Z" &&
+      normalizePhoneForSchedule("304 624 7664") === "573046247664" &&
+      !sanitizeTemplateParamText("Linea 1\nLinea 2\t\t  extra").includes("\n"),
+    "ScheduledQueue: parseo Bogota -05:00, normalización E.164 y sanitización de parámetros Meta"
   );
   assert(
     !isExplicitHumanTakeoverRequest(

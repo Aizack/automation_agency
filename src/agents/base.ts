@@ -21,6 +21,7 @@ import { consultarInventarioTool } from '../tools/consultarInventario';
 import { consultarEstadoCuentaTool } from '../tools/consultarEstadoCuenta';
 import { reportarPagoTool } from '../tools/reportarPago';
 import { asignarTareaTool } from '../tools/asignarTarea';
+import { programarRecordatorioTool } from '../tools/programarRecordatorio';
 import { consultarDomicilioTool } from '../tools/consultarDomicilio';
 import { generarLinkBoldTool } from '../tools/generarLinkBold';
 import { initiateHumanTakeover } from '../services/humanTakeoverContextService';
@@ -289,6 +290,20 @@ export class AIAgent {
         }
       });
 
+      declarations.push({
+        name: "programar_recordatorio",
+        description: "Programa el envío proactivo de un mensaje o recordatorio a WhatsApp en una fecha y hora determinada (dentro o fuera de ventana de 24h). Usa formato ISO-8601 con zona horaria -05:00 (Colombia).",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            telefono: { type: "STRING", description: "Número WhatsApp destino en formato E.164 (ej: 573046247664). Si el admin pide recordárselo a sí mismo, pasa su número o 'yo'." },
+            mensaje: { type: "STRING", description: "Contenido completo del recordatorio a enviar" },
+            fecha_hora_programada: { type: "STRING", description: "Fecha y hora programada en formato ISO-8601 (ej: 2026-12-28T10:30:00-05:00)" }
+          },
+          required: ["telefono", "mensaje", "fecha_hora_programada"]
+        }
+      });
+
       if (options.allowOwnerAdvancedTools) {
         declarations.push({
           name: "listar_solicitudes_ia_pendientes",
@@ -508,6 +523,8 @@ export class AIAgent {
                 toolResultStr = await consultarDomicilioTool.execute(call.args as any, this.config.id, senderPhone, isVerifiedAdmin);
               } else if (call.name === "asignar_tarea") {
                 toolResultStr = await asignarTareaTool.execute(call.args as any, this.config.id, isVerifiedAdmin);
+              } else if (call.name === "programar_recordatorio") {
+                toolResultStr = await programarRecordatorioTool.execute(call.args as any, this.config.id, senderPhone, isVerifiedAdmin);
               } else if (call.name === "consultar_resumen_negocio") {
                 toolResultStr = await consultarResumenNegocioTool.execute(call.args as any, this.config.id, isVerifiedAdmin);
               } else if (call.name === "listar_solicitudes_ia_pendientes") {

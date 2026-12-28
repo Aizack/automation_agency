@@ -6,6 +6,10 @@ import {
   isWithinLey2300ContactWindow,
 } from '../utils/dateTime';
 import { runSubscriptionLifecycleCron } from './subscriptionService';
+import {
+  ensureScheduledMessagesTable,
+  processDueScheduledMessages,
+} from './scheduledMessageService';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -346,7 +350,21 @@ export const sendNightlyOwnerSummaries = async (): Promise<void> => {
 };
 
 export const startScheduler = (): void => {
-  console.log('[Scheduler] ⏰ Scheduler Híbrido (Cartera Ley 2300, Citas, Resumen Nocturno $0 IA) iniciado.');
+  console.log('[Scheduler] ⏰ Scheduler Híbrido (Cartera Ley 2300, Citas, Resumen Nocturno, Cola Programada 30s) iniciado.');
+
+  // 0. Worker de mensajes programados (scheduled_messages): poll cada 30 segundos
+  ensureScheduledMessagesTable()
+    .then(() => {
+      setTimeout(() => {
+        processDueScheduledMessages().catch(() => {});
+      }, 5000);
+      setInterval(() => {
+        processDueScheduledMessages().catch(() => {});
+      }, 30 * 1000);
+    })
+    .catch((err: any) => {
+      console.warn('[Scheduler] No se pudo inicializar tabla scheduled_messages:', err?.message);
+    });
 
   let lastCarteraRunSlot = '';
   let lastApptsRunSlot = '';
