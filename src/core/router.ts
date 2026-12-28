@@ -14,6 +14,7 @@ import {
   initiateHumanTakeover,
   normalizePhoneDigits,
 } from '../services/humanTakeoverContextService';
+import { deliverPendingTakeoverOnAdvisorWakeup } from '../services/humanTakeoverWakeupService';
 import {
   dispatchOwnerLoginPrompt,
   isOwnerLoginIntent,
@@ -355,9 +356,12 @@ export const routeIncomingMessage = async (
 
     // A.3 Verificar si este asesor es el asignado actualmente a una sesión de traspaso activa
     const activeSessionRes = await pool.query(
-      `SELECT id, customer_phone, customer_name, interacted_with_agent
+      `SELECT id, customer_phone, customer_name, interacted_with_agent,
+              COALESCE(awaiting_agent_wakeup, FALSE) AS awaiting_agent_wakeup,
+              pending_context_summary, department
        FROM takeover_sessions 
        WHERE client_id = $1 AND current_agent_phone IN ($2, $3, $4) AND status = 'active'
+       ORDER BY updated_at DESC
        LIMIT 1`,
       [clientId, canonicalAgentPhone, senderDigits, senderPhone]
     );
@@ -365,6 +369,23 @@ export const routeIncomingMessage = async (
     if (activeSessionRes.rows.length > 0) {
       const session = activeSessionRes.rows[0];
       const customerPhone = session.customer_phone;
+
+      // Si el asesor venía del enlace despertador (wa.me/<negocio>?text=ok), entregarle el contexto en WhatsApp
+      // sin reenviar el "ok" al cliente.
+      if (session.awaiting_agent_wakeup && cleanMessage !== '/close' && cleanMessage !== '/terminar') {
+        const wakeupResult = await deliverPendingTakeoverOnAdvisorWakeup({
+          clientId,
+          sessionId: session.id,
+          customerName: session.customer_name || 'Cliente',
+          customerPhone,
+          department: session.department || 'recepcion',
+          pendingContextSummary: session.pending_context_summary || null,
+          advisorMessageText: messageText,
+        });
+        if (wakeupResult.interceptMessage) {
+          return wakeupResult.advisorReply;
+        }
+      }
 
       // Comando especial para cerrar la sesión y reactivar la IA
       if (cleanMessage === '/close' || cleanMessage === '/terminar') {

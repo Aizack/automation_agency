@@ -425,7 +425,7 @@ app.get('/api/clients/:clientId/agents', authenticateToken as any, authorizeClie
   try {
     const { clientId } = req.params;
     const result = await pool.query(
-      `SELECT id, name, phone, priority, status FROM agent_contacts WHERE client_id = $1 ORDER BY priority ASC`,
+      `SELECT id, name, phone, priority, status, email, telegram_chat_id, telegram_username FROM agent_contacts WHERE client_id = $1 ORDER BY priority ASC`,
       [clientId]
     );
     res.json({ success: true, data: result.rows });

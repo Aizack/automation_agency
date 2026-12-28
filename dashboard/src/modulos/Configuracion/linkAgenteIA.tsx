@@ -2,6 +2,7 @@
 import { WaPaymentMethodsCard } from './components/WaPaymentMethodsCard';
 import { WaMetaTemplatesCard } from './components/WaMetaTemplatesCard';
 import { WhatsappFormsManager } from './components/WhatsappFormsManager';
+import { AdvisorWakeupChannelsCard } from './components/AdvisorWakeupChannelsCard';
 
 interface AgentContact {
   id: string;
@@ -1396,6 +1397,8 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
                     </button>
                   </div>
                 </form>
+
+                <AdvisorWakeupChannelsCard clientId={clientId} agents={agents} />
 
                 <div className="flex justify-between items-center pt-4 border-t border-[#E2DFD7]/60">
                   <button

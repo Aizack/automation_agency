@@ -2642,6 +2642,14 @@ export const initDatabase = async () => {
               );
         `).catch(() => {});
 
+        // Columnas para Traspaso Humano Despertador ($0 fuera de ventana 24h) + Telegram Bot opcional
+        await pool.query(`ALTER TABLE agent_contacts ADD COLUMN IF NOT EXISTS email VARCHAR(160);`).catch(() => {});
+        await pool.query(`ALTER TABLE agent_contacts ADD COLUMN IF NOT EXISTS telegram_chat_id VARCHAR(80);`).catch(() => {});
+        await pool.query(`ALTER TABLE agent_contacts ADD COLUMN IF NOT EXISTS telegram_username VARCHAR(80);`).catch(() => {});
+        await pool.query(`ALTER TABLE agent_contacts ADD COLUMN IF NOT EXISTS telegram_link_code VARCHAR(16);`).catch(() => {});
+        await pool.query(`ALTER TABLE takeover_sessions ADD COLUMN IF NOT EXISTS awaiting_agent_wakeup BOOLEAN DEFAULT FALSE;`).catch(() => {});
+        await pool.query(`ALTER TABLE takeover_sessions ADD COLUMN IF NOT EXISTS pending_context_summary TEXT;`).catch(() => {});
+
         console.log("[DB Init] ✅ Tablas de Finanzas, Inversión, Préstamos, Tickets, Variantes y Comisiones inicializadas.");
         console.log("[DB Init] 🎉 ¡Inicialización completada con éxito!");
 
