@@ -3,9 +3,11 @@ import { authFetch as fetch } from '../../../utils/api';
 import { exportMultiSheetExcel } from '../../../utils/exportUtils';
 import { getClientTimeZone } from '../../../utils/dateTime';
 import { TreasuryTransferModal } from '../modals/TreasuryTransferModal';
+import { printBalanceSheetPdf } from '../utils/niifPdfExport';
 
 interface AccountingTreasuryBalanceTabProps {
   clientId: string;
+  onOpenFinancialStatements?: () => void;
 }
 
 const getLocalDateStr = () =>
@@ -15,7 +17,8 @@ const getCurrentYearNum = () => Number(getLocalDateStr().slice(0, 4)) || new Dat
 
 type TreasurySubTab = 'balance' | 'reconcile' | 'transfers' | 'loans' | 'payables';
 
-export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTabProps> = ({ clientId }) => {
+export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTabProps> = ({ clientId, onOpenFinancialStatements }) => {
+  const [asOfDate, setAsOfDate] = useState(() => getLocalDateStr());
   const [subTab, setSubTab] = useState<TreasurySubTab>('balance');
   const [balanceSheet, setBalanceSheet] = useState<any>(null);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
@@ -76,11 +79,12 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
   const [payablesMovements, setPayablesMovements] = useState<any[]>([]);
   const [pendingExpensesCxP, setPendingExpensesCxP] = useState<any[]>([]);
   const [pendingPoCxP, setPendingPoCxP] = useState<any[]>([]);
+  const [pendingDsCxP, setPendingDsCxP] = useState<any[]>([]);
   const [loadingPayables, setLoadingPayables] = useState(false);
 
   // Modal Pago / Abono Cuentas por Pagar (CxP 2205 / 2335)
   const [payingCxP, setPayingCxP] = useState<{
-    payable_type: 'expense' | 'purchase_order' | 'manual';
+    payable_type: 'expense' | 'purchase_order' | 'support_document' | 'manual';
     payable_id?: string | null;
     puc_code: string;
     amount: string;
@@ -98,11 +102,12 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
   const formatCOP = (val: number) =>
     new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(val || 0);
 
-  const loadData = async () => {
+  const loadData = async (dateOverride?: string) => {
     try {
       setLoading(true);
+      const cutDate = dateOverride || asOfDate;
       const [bsRes, bankRes, gwRes] = await Promise.all([
-        fetch(`/api/clients/${clientId}/accounting/balance-sheet`),
+        fetch(`/api/clients/${clientId}/accounting/balance-sheet?asOfDate=${encodeURIComponent(cutDate)}`),
         fetch(`/api/clients/${clientId}/bank-accounts`),
         fetch(`/api/clients/${clientId}/accounting/gateways`),
       ]);
@@ -209,6 +214,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
       if (expJson.success) {
         setPendingExpensesCxP(expJson.expenses || []);
         setPendingPoCxP(expJson.pendingPurchaseOrders || []);
+        setPendingDsCxP(expJson.pendingSupportDocuments || []);
       }
     } catch (err: any) {
       alert(err?.message || 'Error cargando Cuentas por Pagar.');
@@ -219,7 +225,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
 
   useEffect(() => {
     loadData();
-  }, [clientId]);
+  }, [clientId, asOfDate]);
 
   useEffect(() => {
     if (subTab === 'reconcile') loadReconciliation();
@@ -439,7 +445,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
   };
 
   const openCxpPaymentModal = (target: {
-    payable_type: 'expense' | 'purchase_order' | 'manual';
+    payable_type: 'expense' | 'purchase_order' | 'support_document' | 'manual';
     payable_id?: string | null;
     puc_code: string;
     amount: number;
@@ -583,6 +589,30 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
       {/* SUB-VISTA 1: BALANCE GENERAL Y PASARELAS */}
       {subTab === 'balance' && (
         <div className="space-y-6">
+          <div className="bg-white border border-[#E2DFD7] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+            <div className="flex items-center gap-2">
+              <label className="text-[10px] uppercase text-[#76746E] font-bold">Fecha de Corte Balance NIIF:</label>
+              <input
+                type="date"
+                value={asOfDate}
+                onChange={(e) => setAsOfDate(e.target.value)}
+                className="border border-[#E2DFD7] px-2.5 py-1 text-xs font-mono"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={handleExportBalance} className="px-2.5 py-1 bg-[#FAF8F5] border border-[#E2DFD7] hover:border-[#161616] text-[11px] font-bold cursor-pointer">
+                ↓ Balance .XLSX
+              </button>
+              <button type="button" onClick={() => balanceSheet && printBalanceSheetPdf(balanceSheet)} className="px-2.5 py-1 bg-[#D9381E] text-white text-[11px] font-bold uppercase cursor-pointer border-0">
+                🖨️ Balance PDF NIIF
+              </button>
+              {onOpenFinancialStatements && (
+                <button type="button" onClick={onOpenFinancialStatements} className="px-2.5 py-1 bg-[#161616] text-white text-[11px] font-bold uppercase cursor-pointer border-0">
+                  Ver Estados Financieros →
+                </button>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div className="bg-white border border-[#E2DFD7] p-4">
               <span className="text-[10px] font-mono uppercase text-[#76746E] font-bold">Total Activos (Clase 1)</span>
@@ -804,7 +834,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                     </th>
                     <th className="p-2">Fecha</th>
                     <th className="p-2">Comprobante</th>
-                    <th className="p-2">PUC / Concepto</th>
+                    <th className="p-2">NIIF / Concepto</th>
                     <th className="p-2 text-right">Entrada (DB)</th>
                     <th className="p-2 text-right">Salida (CR)</th>
                     <th className="p-2 text-center">Estado</th>
@@ -876,7 +906,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                   <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[10px] uppercase text-[#76746E]">
                     <th className="p-2">Fecha</th>
                     <th className="p-2">Banco Destino</th>
-                    <th className="p-2">PUC Destino</th>
+                    <th className="p-2">Cuenta NIIF Destino</th>
                     <th className="p-2">Referencia</th>
                     <th className="p-2">Registrado por</th>
                     <th className="p-2 text-right">Monto</th>
@@ -930,7 +960,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
           <div className="bg-white border border-[#E2DFD7] p-5 space-y-4">
             <div className="flex justify-between items-center border-b border-[#E2DFD7] pb-3">
               <div>
-                <h3 className="font-serif font-bold text-base">Obligaciones Financieras & Créditos Bancarios (PUC 2105)</h3>
+                <h3 className="font-serif font-bold text-base">Obligaciones Financieras &amp; Créditos Bancarios (NIIF 2105)</h3>
                 <p className="text-[11px] font-mono text-[#76746E]">Registra pagos de cuota separando Abono a Capital (2105) e Intereses (530520).</p>
               </div>
               <button
@@ -972,7 +1002,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                         <div>
                           <strong className="font-sans text-sm text-[#161616]">{loan.bank_name}</strong>
                           <span className="block text-[11px] text-[#76746E]">
-                            PUC {loan.puc_code || '210510'} • Plazo {loan.term_months} meses • Tasa {loan.monthly_interest_rate}% mes
+                            NIIF {loan.puc_code || '210510'} • Plazo {loan.term_months} meses • Tasa {loan.monthly_interest_rate}% mes
                           </span>
                         </div>
                         <button
@@ -1003,6 +1033,80 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
               </div>
             )}
           </div>
+
+          <div className="bg-white border border-[#E2DFD7] p-5 space-y-3">
+            <h4 className="font-serif font-bold text-sm border-b border-[#E2DFD7] pb-2">
+              Documentos Soporte Pendientes de Pago — NIIF 2335 ({pendingDsCxP.length})
+            </h4>
+            {pendingDsCxP.length === 0 ? (
+              <p className="text-xs font-mono text-[#76746E]">No hay Documentos Soporte marcados "Por Pagar" con saldo pendiente.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono border-collapse">
+                  <thead>
+                    <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[10px] uppercase text-[#76746E]">
+                      <th className="p-2">Fecha</th>
+                      <th className="p-2">N° DS / Concepto</th>
+                      <th className="p-2">Proveedor</th>
+                      <th className="p-2">Cód. NIIF</th>
+                      <th className="p-2 text-right">Saldo por Pagar</th>
+                      <th className="p-2 text-center">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFECE6]">
+                    {pendingDsCxP.map((ds) => {
+                      const remainingDs = Number(ds.remaining_payable ?? 0);
+                      const paidDs = Number(ds.paid_amount || 0);
+                      const dsPuc = String(ds.puc_code || '');
+                      const mappedPuc = dsPuc.startsWith('5110')
+                        ? '233525'
+                        : dsPuc.startsWith('5120')
+                          ? '233540'
+                          : dsPuc.startsWith('5135')
+                            ? '233550'
+                            : '233595';
+                      return (
+                        <tr key={ds.id}>
+                          <td className="p-2">{ds.issue_date || '—'}</td>
+                          <td className="p-2 font-bold">{ds.document_number} • <span className="font-normal font-sans">{ds.concept}</span></td>
+                          <td className="p-2 font-sans">{ds.provider_name} ({ds.provider_doc_number})</td>
+                          <td className="p-2">{ds.puc_code || '511030'} → {mappedPuc}</td>
+                          <td className="p-2 text-right font-bold text-[#D9381E]">
+                            {formatCOP(remainingDs)}
+                            {paidDs > 0 && (
+                              <span className="block text-[9px] font-normal text-[#137333]">
+                                Abonado: {formatCOP(paidDs)} / {formatCOP(Number(ds.net_payable || 0))}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openCxpPaymentModal({
+                                  payable_type: 'support_document',
+                                  payable_id: ds.id,
+                                  puc_code: mappedPuc,
+                                  amount: remainingDs,
+                                  third_party_name: ds.provider_name || 'Proveedor',
+                                  third_party_doc_type: ds.provider_doc_type || 'CC',
+                                  third_party_doc_number: ds.provider_doc_number || '',
+                                  concept_label: `DS ${ds.document_number} - ${ds.concept}`,
+                                })
+                              }
+                              className="px-2 py-1 bg-[#161616] text-white text-[10px] font-mono font-bold uppercase cursor-pointer"
+                            >
+                              Registrar Pago
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1011,7 +1115,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
         <div className="space-y-6">
           <div className="bg-white border border-[#E2DFD7] p-5 space-y-3">
             <h3 className="font-serif font-bold text-base border-b border-[#E2DFD7] pb-2">
-              Cartera de Proveedores y Acreedores en Contabilidad (PUC 2205 / 2335)
+              Cartera de Proveedores y Acreedores en Contabilidad (NIIF 2205 / 2335)
             </h3>
             {loadingPayables ? (
               <p className="text-xs font-mono text-[#76746E] py-6 text-center">Consultando cuentas por pagar...</p>
@@ -1022,7 +1126,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                 <table className="w-full text-left text-xs font-mono border-collapse">
                   <thead>
                     <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[10px] uppercase text-[#76746E]">
-                      <th className="p-2">PUC</th>
+                      <th className="p-2">Cód. NIIF</th>
                       <th className="p-2">Tercero</th>
                       <th className="p-2">NIT / CC</th>
                       <th className="p-2 text-right">Causado (CR)</th>
@@ -1074,7 +1178,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
 
           <div className="bg-white border border-[#E2DFD7] p-5 space-y-3">
             <h4 className="font-serif font-bold text-sm border-b border-[#E2DFD7] pb-2">
-              Gastos y Facturas Marcadas "Por Pagar" — PUC 2335 ({pendingExpensesCxP.length})
+              Gastos y Facturas Marcadas "Por Pagar" — NIIF 2335 ({pendingExpensesCxP.length})
             </h4>
             {pendingExpensesCxP.length === 0 ? (
               <p className="text-xs font-mono text-[#76746E]">No hay gastos operativos pendientes de pago.</p>
@@ -1086,7 +1190,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                       <th className="p-2">Fecha</th>
                       <th className="p-2">Concepto</th>
                       <th className="p-2">Proveedor / Tercero</th>
-                      <th className="p-2">PUC</th>
+                      <th className="p-2">Cód. NIIF</th>
                       <th className="p-2 text-right">Neto por Pagar</th>
                       <th className="p-2 text-center">Acción</th>
                     </tr>
@@ -1151,7 +1255,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
 
           <div className="bg-white border border-[#E2DFD7] p-5 space-y-3">
             <h4 className="font-serif font-bold text-sm border-b border-[#E2DFD7] pb-2">
-              Órdenes de Compra Pendientes de Pago — PUC 2205 ({pendingPoCxP.length})
+              Órdenes de Compra Pendientes de Pago — NIIF 2205 ({pendingPoCxP.length})
             </h4>
             {pendingPoCxP.length === 0 ? (
               <p className="text-xs font-mono text-[#76746E]">No hay órdenes de compra recibidas pendientes de pago.</p>
@@ -1220,6 +1324,80 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
               </div>
             )}
           </div>
+
+          <div className="bg-white border border-[#E2DFD7] p-5 space-y-3">
+            <h4 className="font-serif font-bold text-sm border-b border-[#E2DFD7] pb-2">
+              Documentos Soporte Pendientes de Pago — NIIF 2335 ({pendingDsCxP.length})
+            </h4>
+            {pendingDsCxP.length === 0 ? (
+              <p className="text-xs font-mono text-[#76746E]">No hay Documentos Soporte marcados "Por Pagar" con saldo pendiente.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono border-collapse">
+                  <thead>
+                    <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[10px] uppercase text-[#76746E]">
+                      <th className="p-2">Fecha</th>
+                      <th className="p-2">N° DS / Concepto</th>
+                      <th className="p-2">Proveedor</th>
+                      <th className="p-2">Cód. NIIF</th>
+                      <th className="p-2 text-right">Saldo por Pagar</th>
+                      <th className="p-2 text-center">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFECE6]">
+                    {pendingDsCxP.map((ds) => {
+                      const remainingDs = Number(ds.remaining_payable ?? 0);
+                      const paidDs = Number(ds.paid_amount || 0);
+                      const dsPuc = String(ds.puc_code || '');
+                      const mappedPuc = dsPuc.startsWith('5110')
+                        ? '233525'
+                        : dsPuc.startsWith('5120')
+                          ? '233540'
+                          : dsPuc.startsWith('5135')
+                            ? '233550'
+                            : '233595';
+                      return (
+                        <tr key={ds.id}>
+                          <td className="p-2">{ds.issue_date || '—'}</td>
+                          <td className="p-2 font-bold">{ds.document_number} • <span className="font-normal font-sans">{ds.concept}</span></td>
+                          <td className="p-2 font-sans">{ds.provider_name} ({ds.provider_doc_number})</td>
+                          <td className="p-2">{ds.puc_code || '511030'} → {mappedPuc}</td>
+                          <td className="p-2 text-right font-bold text-[#D9381E]">
+                            {formatCOP(remainingDs)}
+                            {paidDs > 0 && (
+                              <span className="block text-[9px] font-normal text-[#137333]">
+                                Abonado: {formatCOP(paidDs)} / {formatCOP(Number(ds.net_payable || 0))}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openCxpPaymentModal({
+                                  payable_type: 'support_document',
+                                  payable_id: ds.id,
+                                  puc_code: mappedPuc,
+                                  amount: remainingDs,
+                                  third_party_name: ds.provider_name || 'Proveedor',
+                                  third_party_doc_type: ds.provider_doc_type || 'CC',
+                                  third_party_doc_number: ds.provider_doc_number || '',
+                                  concept_label: `DS ${ds.document_number} - ${ds.concept}`,
+                                })
+                              }
+                              className="px-2 py-1 bg-[#161616] text-white text-[10px] font-mono font-bold uppercase cursor-pointer"
+                            >
+                              Registrar Pago
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1248,7 +1426,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                   <option value="">— Selecciona cuenta bancaria destino —</option>
                   {bankAccounts.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.bank_name} ****{String(b.account_number || '').slice(-4)} (PUC {b.puc_code || '111005'})
+                      {b.bank_name} ****{String(b.account_number || '').slice(-4)} (NIIF {b.puc_code || '111005'})
                     </option>
                   ))}
                 </select>
@@ -1560,7 +1738,7 @@ export const AccountingTreasuryBalanceTab: React.FC<AccountingTreasuryBalanceTab
                   <option value="">Cuenta bancaria principal (111005)</option>
                   {bankAccounts.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.bank_name} ****{String(b.account_number || '').slice(-4)} (PUC {b.puc_code || '111005'})
+                      {b.bank_name} ****{String(b.account_number || '').slice(-4)} (NIIF {b.puc_code || '111005'})
                     </option>
                   ))}
                 </select>

@@ -788,6 +788,7 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
       };
 
       let pendingPurchaseOrders: any[] = [];
+      let pendingSupportDocuments: any[] = [];
       if (pendingPayment) {
         const poParams: any[] = [clientId];
         const poDateFilter = skipDateRangeForCxp
@@ -818,9 +819,27 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
           poParams
         );
         pendingPurchaseOrders = poCxPRes.rows;
+
+        const dsCxPRes = await pool.query(
+          `SELECT id, document_number, concept, puc_code,
+                  provider_name, provider_doc_type, provider_doc_number,
+                  TO_CHAR(issue_date, 'YYYY-MM-DD') AS issue_date,
+                  COALESCE(NULLIF(total_amount, 0), net_payable_amount) AS net_payable,
+                  COALESCE(paid_amount, 0) AS paid_amount,
+                  GREATEST(0, COALESCE(NULLIF(total_amount, 0), net_payable_amount) - COALESCE(paid_amount, 0)) AS remaining_payable,
+                  payment_status
+           FROM support_documents
+           WHERE client_id = $1
+             AND COALESCE(status, 'registered') != 'annulled'
+             AND COALESCE(payment_status, CASE WHEN LOWER(COALESCE(payment_method, '')) IN ('por_pagar', 'credito') THEN 'por_pagar' ELSE 'pagado' END) = 'por_pagar'
+             AND GREATEST(0, COALESCE(NULLIF(total_amount, 0), net_payable_amount) - COALESCE(paid_amount, 0)) > 0.5
+           ORDER BY issue_date DESC, created_at DESC`,
+          [clientId]
+        );
+        pendingSupportDocuments = dsCxPRes.rows;
       }
 
-      res.json({ success: true, expenses: enriched, pendingPurchaseOrders, summary });
+      res.json({ success: true, expenses: enriched, pendingPurchaseOrders, pendingSupportDocuments, summary });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -913,11 +932,25 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
         result.rows[0].id
       );
 
-      recordExpenseAccountingEntry(result.rows[0].id, clientId, createdByName).catch((accErr: any) => {
+      let accounting_posted = false;
+      let accounting_warning: string | undefined;
+      try {
+        const entry = await recordExpenseAccountingEntry(result.rows[0].id, clientId, createdByName);
+        accounting_posted = Boolean(entry?.id);
+        if (!accounting_posted) {
+          accounting_warning = 'El gasto se guardó, pero el período contable está cerrado o no generó asiento automático. Verifica Cierre de Períodos o sincroniza NIIF.';
+        }
+      } catch (accErr: any) {
         console.warn('[Accounting Hook Expense]:', accErr?.message || accErr);
-      });
+        accounting_warning = `Gasto guardado, pero no se pudo contabilizar automáticamente: ${accErr?.message || 'Error contable'}`;
+      }
 
-      res.json({ success: true, expense: { ...result.rows[0], category_label: meta.label } });
+      res.json({
+        success: true,
+        expense: { ...result.rows[0], category_label: meta.label },
+        accounting_posted,
+        ...(accounting_warning ? { accounting_warning } : {}),
+      });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -1232,13 +1265,30 @@ export function registerAccountingAndFinanceRoutes(app: Express) {
 
       await logReqAudit(req, clientId, 'EDITAR_GASTO', 'Contabilidad', `Gasto '${updatedConcept}' actualizado ($${updatedAmount.toLocaleString('es-CO')} COP).`, undefined, 'expense', id);
 
+      let accounting_posted = true;
+      let accounting_warning: string | undefined;
       if (criticalAttempt) {
-        reverseEntryForSource({ clientId, sourceType: 'expense', sourceId: id, reason: 'Edición contable del gasto' })
-          .then(() => recordExpenseAccountingEntry(id, clientId))
-          .catch((accErr: any) => console.warn('[Accounting Hook Edit Expense]:', accErr?.message || accErr));
+        try {
+          await reverseEntryForSource({ clientId, sourceType: 'expense', sourceId: id, reason: 'Edición contable del gasto' });
+          const entry = await recordExpenseAccountingEntry(id, clientId);
+          accounting_posted = Boolean(entry?.id);
+          if (!accounting_posted) {
+            accounting_warning = 'El gasto se actualizó, pero el período contable está cerrado o no generó asiento. Verifica en Contabilidad.';
+          }
+        } catch (accErr: any) {
+          console.warn('[Accounting Hook Edit Expense]:', accErr?.message || accErr);
+          accounting_posted = false;
+          accounting_warning = `Gasto actualizado, pero falló la re-contabilización: ${accErr?.message || 'Error contable'}`;
+        }
       }
 
-      res.json({ success: true, expense: { ...result.rows[0], category_label: meta.label }, message: 'Gasto actualizado exitosamente.' });
+      res.json({
+        success: true,
+        expense: { ...result.rows[0], category_label: meta.label },
+        message: 'Gasto actualizado exitosamente.',
+        accounting_posted,
+        ...(accounting_warning ? { accounting_warning } : {}),
+      });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }

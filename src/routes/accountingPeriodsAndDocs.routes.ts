@@ -27,10 +27,26 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
     try {
       const clientId = String(req.params.clientId);
       const includeInactive = req.query.include_inactive === 'true';
+      const periodRaw = String(req.query.period || '').trim();
+      const hasPeriod = /^\d{4}-\d{2}$/.test(periodRaw);
 
       const countRes = await pool.query(`SELECT COUNT(*)::int as cnt FROM accounting_accounts WHERE client_id = $1`, [clientId]);
       if ((countRes.rows[0]?.cnt || 0) === 0) {
         await seedAccountingAccountsForClient(clientId);
+      }
+
+      const clientMetaRes = await pool.query(
+        `SELECT parent_client_id, COALESCE(has_custom_tax_id, false) AS has_custom_tax_id FROM clients WHERE id = $1 LIMIT 1`,
+        [clientId]
+      );
+      const cMeta = clientMetaRes.rows[0];
+      const isChildSharedNit = Boolean(cMeta?.parent_client_id && !cMeta?.has_custom_tax_id);
+
+      const params: any[] = [clientId];
+      let periodSql = '';
+      if (hasPeriod) {
+        params.push(periodRaw);
+        periodSql = `AND e.period_month_year = $${params.length}`;
       }
 
       const result = await pool.query(
@@ -41,16 +57,23 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
                   JOIN accounting_entries e ON l.entry_id = e.id
                   WHERE e.client_id = aa.client_id
                     AND e.status = 'posted'
+                    ${periodSql}
                     AND l.puc_code = aa.puc_code
                 ), 0)::numeric as movement_balance
          FROM accounting_accounts aa
          WHERE aa.client_id = $1
            ${includeInactive ? '' : 'AND aa.is_active = true'}
          ORDER BY aa.puc_code ASC`,
-        [clientId]
+        params
       );
 
-      res.json({ success: true, accounts: result.rows });
+      res.json({
+        success: true,
+        accounts: result.rows,
+        period: hasPeriod ? periodRaw : 'all',
+        isChildSharedNit,
+        fiscalClientId: isChildSharedNit ? cMeta.parent_client_id : clientId,
+      });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -227,6 +250,165 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
     }
   });
 
+  app.get('/api/clients/:clientId/accounting/period-locks/preview', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('period_locks', 'Cierres y Bloqueos de Períodos (Plan Escala)'), async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const period = String(req.query.period || getTenantLocalDateStr('America/Bogota').slice(0, 7)).trim();
+      if (!/^\d{4}-\d{2}$/.test(period)) {
+        return res.status(400).json({ success: false, error: 'El parámetro period debe tener formato YYYY-MM.' });
+      }
+
+      const [invRes, expRes, payrollRes, transferRes, dsRes, poRes, labRes, totalsRes] = await Promise.all([
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'invoice' AND ae.source_id::text = i.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(i.total_amount) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'invoice' AND ae.source_id::text = i.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'invoice' AND ae.source_id::text = i.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(i.total_amount) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'invoice' AND ae.source_id::text = i.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+           FROM invoices i
+           WHERE i.client_id = $1
+             AND TO_CHAR(i.created_at AT TIME ZONE 'America/Bogota', 'YYYY-MM') = $2
+             AND COALESCE(i.document_type, 'FV') = 'FV'
+             AND i.invoice_number NOT LIKE 'DS-%'
+             AND i.status NOT IN ('cancelled', 'annulled', 'anulada')`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'expense' AND ae.source_id::text = e.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(e.amount) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'expense' AND ae.source_id::text = e.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'expense' AND ae.source_id::text = e.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(e.amount) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'expense' AND ae.source_id::text = e.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount,
+             COALESCE(SUM(e.amount) FILTER (WHERE COALESCE(e.puc_code, '') LIKE '5120%'), 0)::numeric AS arriendos_5120,
+             COALESCE(SUM(e.amount) FILTER (WHERE COALESCE(e.puc_code, '') LIKE '5135%'), 0)::numeric AS servicios_5135,
+             COALESCE(SUM(e.amount) FILTER (WHERE COALESCE(e.puc_code, '') LIKE '5110%'), 0)::numeric AS honorarios_5110,
+             COALESCE(SUM(e.amount) FILTER (WHERE COALESCE(e.puc_code, '') LIKE '5105%'), 0)::numeric AS nomina_5105,
+             COALESCE(SUM(e.amount) FILTER (WHERE COALESCE(e.puc_code, '') NOT LIKE '5120%' AND COALESCE(e.puc_code, '') NOT LIKE '5135%' AND COALESCE(e.puc_code, '') NOT LIKE '5110%' AND COALESCE(e.puc_code, '') NOT LIKE '5105%'), 0)::numeric AS otros_gastos
+           FROM monthly_fixed_expenses e
+           WHERE e.client_id = $1
+             AND COALESCE(e.status, 'active') != 'annulled'
+             AND COALESCE(e.external_source, '') != 'support_document'
+             AND TO_CHAR(COALESCE(e.expense_date, e.created_at::date), 'YYYY-MM') = $2`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE status = 'draft')::int AS draft_count,
+             COUNT(*) FILTER (WHERE status IN ('closed', 'completed', 'transmitting') AND EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'payroll_run' AND ae.source_id::text = pr.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(total_devengado) FILTER (WHERE status IN ('closed', 'completed', 'transmitting') AND EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'payroll_run' AND ae.source_id::text = pr.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE status IN ('closed', 'completed', 'transmitting') AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'payroll_run' AND ae.source_id::text = pr.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(total_devengado) FILTER (WHERE status IN ('closed', 'completed', 'transmitting') AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'payroll_run' AND ae.source_id::text = pr.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+           FROM payroll_runs pr
+           WHERE pr.client_id = $1 AND pr.period_month_year = $2 AND pr.status != 'annulled'`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'treasury_transfer' AND ae.source_id::text = tt.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(tt.amount) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'treasury_transfer' AND ae.source_id::text = tt.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'treasury_transfer' AND ae.source_id::text = tt.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(tt.amount) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'treasury_transfer' AND ae.source_id::text = tt.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+           FROM treasury_transfers tt
+           WHERE tt.client_id = $1 AND tt.status = 'active' AND tt.period_month_year = $2`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(sd.subtotal) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(sd.subtotal) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+           FROM support_documents sd
+           WHERE sd.client_id = $1 AND COALESCE(sd.status, 'active') != 'annulled' AND TO_CHAR(sd.issue_date, 'YYYY-MM') = $2`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'purchase_order' AND ae.source_id::text = po.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(po.total_amount) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'purchase_order' AND ae.source_id::text = po.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'purchase_order' AND ae.source_id::text = po.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(po.total_amount) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'purchase_order' AND ae.source_id::text = po.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+           FROM purchase_orders po
+           WHERE po.client_id = $1 AND LOWER(po.status) IN ('recibido', 'received') AND TO_CHAR(COALESCE(po.received_at, po.created_at)::date, 'YYYY-MM') = $2`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'lab_job' AND ae.source_id::text = lj.id::text AND ae.status = 'posted'))::int AS posted_count,
+             COALESCE(SUM(lj.lab_cost) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'lab_job' AND ae.source_id::text = lj.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'lab_job' AND ae.source_id::text = lj.id::text AND ae.status = 'posted'))::int AS pending_count,
+             COALESCE(SUM(lj.lab_cost) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'lab_job' AND ae.source_id::text = lj.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+           FROM lab_jobs lj
+           WHERE lj.client_id = $1 AND COALESCE(lj.lab_cost, 0) > 0 AND COALESCE(lj.status, '') != 'cancelled' AND TO_CHAR(lj.created_at::date, 'YYYY-MM') = $2`,
+          [clientId, period]
+        ),
+        pool.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN LEFT(l.puc_code, 1) = '4' THEN l.credit - l.debit ELSE 0 END), 0)::numeric AS total_income,
+             COALESCE(SUM(CASE WHEN LEFT(l.puc_code, 1) IN ('5', '6', '7') THEN l.debit - l.credit ELSE 0 END), 0)::numeric AS total_costs_expenses
+           FROM accounting_entry_lines l
+           JOIN accounting_entries e ON l.entry_id = e.id
+           WHERE e.client_id = $1 AND e.status = 'posted' AND e.period_month_year = $2`,
+          [clientId, period]
+        ),
+      ]);
+
+      const totalIncome = Number(totalsRes.rows[0]?.total_income || 0);
+      const totalCostsExpenses = Number(totalsRes.rows[0]?.total_costs_expenses || 0);
+      const expRow = expRes.rows[0] || {};
+      const prRow = payrollRes.rows[0] || {};
+      const invRow = invRes.rows[0] || {};
+      const trRow = transferRes.rows[0] || {};
+      const dsRow = dsRes.rows[0] || {};
+      const poRow = poRes.rows[0] || {};
+      const labRow = labRes.rows[0] || {};
+
+      const totalPendingCount =
+        Number(invRow.pending_count || 0) +
+        Number(expRow.pending_count || 0) +
+        Number(prRow.pending_count || 0) +
+        Number(trRow.pending_count || 0) +
+        Number(dsRow.pending_count || 0) +
+        Number(poRow.pending_count || 0) +
+        Number(labRow.pending_count || 0);
+
+      res.json({
+        success: true,
+        period,
+        totals: {
+          income: totalIncome,
+          costsAndExpenses: totalCostsExpenses,
+          netResult: Math.round((totalIncome - totalCostsExpenses) * 100) / 100,
+        },
+        totalPendingCount,
+        draftPayrollCount: Number(prRow.draft_count || 0),
+        modules: {
+          invoices: { postedCount: Number(invRow.posted_count || 0), postedAmount: Number(invRow.posted_amount || 0), pendingCount: Number(invRow.pending_count || 0), pendingAmount: Number(invRow.pending_amount || 0) },
+          expenses: {
+            postedCount: Number(expRow.posted_count || 0),
+            postedAmount: Number(expRow.posted_amount || 0),
+            pendingCount: Number(expRow.pending_count || 0),
+            pendingAmount: Number(expRow.pending_amount || 0),
+            breakdown: {
+              arriendos_5120: Number(expRow.arriendos_5120 || 0),
+              servicios_5135: Number(expRow.servicios_5135 || 0),
+              honorarios_5110: Number(expRow.honorarios_5110 || 0),
+              nomina_5105: Number(expRow.nomina_5105 || 0),
+              otros: Number(expRow.otros_gastos || 0),
+            },
+          },
+          payroll: { draftCount: Number(prRow.draft_count || 0), postedCount: Number(prRow.posted_count || 0), postedAmount: Number(prRow.posted_amount || 0), pendingCount: Number(prRow.pending_count || 0), pendingAmount: Number(prRow.pending_amount || 0) },
+          treasuryTransfers: { postedCount: Number(trRow.posted_count || 0), postedAmount: Number(trRow.posted_amount || 0), pendingCount: Number(trRow.pending_count || 0), pendingAmount: Number(trRow.pending_amount || 0) },
+          supportDocuments: { postedCount: Number(dsRow.posted_count || 0), postedAmount: Number(dsRow.posted_amount || 0), pendingCount: Number(dsRow.pending_count || 0), pendingAmount: Number(dsRow.pending_amount || 0) },
+          purchaseOrders: { postedCount: Number(poRow.posted_count || 0), postedAmount: Number(poRow.posted_amount || 0), pendingCount: Number(poRow.pending_count || 0), pendingAmount: Number(poRow.pending_amount || 0) },
+          labJobs: { postedCount: Number(labRow.posted_count || 0), postedAmount: Number(labRow.posted_amount || 0), pendingCount: Number(labRow.pending_count || 0), pendingAmount: Number(labRow.pending_amount || 0) },
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   app.post('/api/clients/:clientId/accounting/period-locks', authenticateToken as any, authorizeClientAccess as any, requirePlanFeature('period_locks', 'Cierres y Bloqueos de Períodos (Plan Escala)'), async (req: Request, res: Response) => {
     try {
       const clientId = String(req.params.clientId);
@@ -317,11 +499,24 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
   app.post('/api/clients/:clientId/treasury-transfers', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const clientId = String(req.params.clientId);
-      const { amount, bank_account_id, transfer_date, reference, notes, shift_id } = req.body;
+      const {
+        amount,
+        bank_account_id,
+        source_bank_account_id,
+        transfer_type,
+        cash_target_puc,
+        transfer_date,
+        reference,
+        notes,
+        shift_id,
+      } = req.body;
       const parsedAmount = parseFloat(amount);
+      const flowType = ['caja_a_banco', 'banco_a_banco', 'banco_a_caja'].includes(String(transfer_type || ''))
+        ? String(transfer_type)
+        : 'caja_a_banco';
 
-      if (!bank_account_id || isNaN(parsedAmount) || parsedAmount <= 0) {
-        return res.status(400).json({ success: false, error: 'Cuenta bancaria destino y monto positivo son obligatorios.' });
+      if (isNaN(parsedAmount) || parsedAmount <= 0) {
+        return res.status(400).json({ success: false, error: 'El monto debe ser positivo y mayor a cero.' });
       }
 
       const effDate = transfer_date && /^\d{4}-\d{2}-\d{2}/.test(String(transfer_date))
@@ -333,57 +528,118 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
         return res.status(409).json({ success: false, error: `El período contable ${periodMY} está cerrado.` });
       }
 
-      const bankRes = await pool.query(
-        `SELECT * FROM business_bank_accounts WHERE id = $1 AND client_id = $2 AND is_active = true`,
-        [bank_account_id, clientId]
-      );
-      if (bankRes.rows.length === 0) {
-        return res.status(404).json({ success: false, error: 'Cuenta bancaria destino no encontrada.' });
-      }
-      const bank = bankRes.rows[0];
-      const bankPuc = bank.puc_code || await ensureBankSubaccountForBank({
-        clientId,
-        bankAccountId: bank.id,
-        bankName: bank.bank_name,
-        accountType: bank.account_type,
-        accountNumber: bank.account_number,
-      });
-      if (!bank.puc_code) {
-        await pool.query(`UPDATE business_bank_accounts SET puc_code = $1 WHERE id = $2`, [bankPuc, bank.id]);
-      }
-
-      let effectiveShiftId = shift_id || null;
-      if (!effectiveShiftId) {
-        const openShift = await pool.query(
-          `SELECT id FROM cash_shifts WHERE client_id = $1 AND status = 'open' ORDER BY start_time DESC LIMIT 1`,
-          [clientId]
+      const resolveBank = async (id: string, roleLabel: string) => {
+        const bRes = await pool.query(
+          `SELECT * FROM business_bank_accounts WHERE id = $1 AND client_id = $2 AND is_active = true`,
+          [id, clientId]
         );
-        if (openShift.rows.length > 0) {
-          effectiveShiftId = openShift.rows[0].id;
+        if (bRes.rows.length === 0) throw new Error(`Cuenta bancaria ${roleLabel} no encontrada.`);
+        const b = bRes.rows[0];
+        const bPuc =
+          b.puc_code ||
+          (await ensureBankSubaccountForBank({
+            clientId,
+            bankAccountId: b.id,
+            bankName: b.bank_name,
+            accountType: b.account_type,
+            accountNumber: b.account_number,
+          }));
+        if (!b.puc_code) {
+          await pool.query(`UPDATE business_bank_accounts SET puc_code = $1 WHERE id = $2`, [bPuc, b.id]);
         }
+        return { bank: b, puc: bPuc };
+      };
+
+      let sourceTypeDb = 'caja_general';
+      let sourcePuc = '110505';
+      let sourceBankIdDb: string | null = null;
+      let destBankIdDb: string | null = null;
+      let destPuc = '112005';
+      let destinationLabel = '';
+      let description = '';
+      let debitNote = '';
+      let creditNote = '';
+      let effectiveShiftId: string | null = null;
+
+      if (flowType === 'caja_a_banco') {
+        if (!bank_account_id) {
+          return res.status(400).json({ success: false, error: 'Cuenta bancaria destino es obligatoria.' });
+        }
+        const dest = await resolveBank(String(bank_account_id), 'destino');
+        sourceTypeDb = 'caja_a_banco';
+        sourcePuc = '110505';
+        destBankIdDb = dest.bank.id;
+        destPuc = dest.puc;
+        destinationLabel = `${dest.bank.bank_name} (${dest.bank.account_number})`;
+        description = `Consignación / Traslado a ${destinationLabel}${reference ? ` Ref: ${reference}` : ''}`;
+        debitNote = 'Ingreso traslado desde Caja General';
+        creditNote = 'Salida efectivo consignado a banco';
+
+        effectiveShiftId = shift_id || null;
+        if (!effectiveShiftId) {
+          const openShift = await pool.query(
+            `SELECT id FROM cash_shifts WHERE client_id = $1 AND status = 'open' ORDER BY start_time DESC LIMIT 1`,
+            [clientId]
+          );
+          if (openShift.rows.length > 0) effectiveShiftId = openShift.rows[0].id;
+        }
+      } else if (flowType === 'banco_a_banco') {
+        if (!source_bank_account_id || !bank_account_id) {
+          return res.status(400).json({ success: false, error: 'Debes seleccionar cuenta bancaria origen y destino.' });
+        }
+        if (String(source_bank_account_id) === String(bank_account_id)) {
+          return res.status(400).json({ success: false, error: 'La cuenta origen y destino no pueden ser la misma.' });
+        }
+        const src = await resolveBank(String(source_bank_account_id), 'origen');
+        const dest = await resolveBank(String(bank_account_id), 'destino');
+        sourceTypeDb = 'banco_a_banco';
+        sourceBankIdDb = src.bank.id;
+        sourcePuc = src.puc;
+        destBankIdDb = dest.bank.id;
+        destPuc = dest.puc;
+        destinationLabel = `${dest.bank.bank_name} (${dest.bank.account_number})`;
+        description = `Transferencia ${src.bank.bank_name} → ${destinationLabel}${reference ? ` Ref: ${reference}` : ''}`;
+        debitNote = `Ingreso transferencia desde ${src.bank.bank_name}`;
+        creditNote = `Salida transferencia hacia ${dest.bank.bank_name}`;
+      } else {
+        // banco_a_caja
+        if (!source_bank_account_id) {
+          return res.status(400).json({ success: false, error: 'Debes seleccionar la cuenta bancaria origen.' });
+        }
+        const src = await resolveBank(String(source_bank_account_id), 'origen');
+        const targetCash = cash_target_puc === '110510' ? '110510' : '110505';
+        sourceTypeDb = 'banco_a_caja';
+        sourceBankIdDb = src.bank.id;
+        sourcePuc = src.puc;
+        destBankIdDb = null;
+        destPuc = targetCash;
+        destinationLabel = targetCash === '110510' ? 'Caja Menor (110510)' : 'Caja General (110505)';
+        description = `Retiro Bancario ${src.bank.bank_name} → ${destinationLabel}${reference ? ` Ref: ${reference}` : ''}`;
+        debitNote = `Ingreso efectivo a ${destinationLabel}`;
+        creditNote = `Retiro desde ${src.bank.bank_name}`;
       }
 
       const reqUser = (req as any).user;
       const createdById = String(reqUser?.userId || reqUser?.employeeId || reqUser?.id || '').slice(0, 100) || null;
       const createdBy = reqUser?.full_name || reqUser?.name || reqUser?.username || 'Cajero/Admin';
-      const destinationLabel = `${bank.bank_name} (${bank.account_number})`;
 
       const ins = await pool.query(
         `INSERT INTO treasury_transfers (
            client_id, transfer_date, period_month_year, source_type, source_puc_code,
-           destination_bank_account_id, destination_puc_code, destination_label,
+           source_bank_account_id, destination_bank_account_id, destination_puc_code, destination_label,
            amount, reference_number, notes, shift_id, status,
            created_by_user_id, created_by_user_name
-         ) VALUES ($1, $2::date, $3, 'caja_general', '110505', $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12)
+         ) VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active', $14, $15)
          RETURNING *, reference_number as reference, destination_bank_account_id as bank_account_id, created_by_user_name as created_by`,
         [
-          clientId, effDate, periodMY, bank_account_id, bankPuc, destinationLabel,
+          clientId, effDate, periodMY, sourceTypeDb, sourcePuc,
+          sourceBankIdDb, destBankIdDb, destPuc, destinationLabel,
           parsedAmount, reference || null, notes || null, effectiveShiftId, createdById, createdBy
         ]
       );
       const transfer = ins.rows[0];
 
-      if (effectiveShiftId) {
+      if (flowType === 'caja_a_banco' && effectiveShiftId) {
         await pool.query(
           `UPDATE cash_shifts SET cash_transfers = COALESCE(cash_transfers, 0) + $1 WHERE id = $2 AND client_id = $3`,
           [parsedAmount, effectiveShiftId, clientId]
@@ -395,21 +651,11 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
         entryDate: effDate,
         sourceType: 'treasury_transfer',
         sourceId: transfer.id,
-        description: `Consignación / Traslado a ${bank.bank_name} (${bank.account_number})${reference ? ` Ref: ${reference}` : ''}`,
+        description,
         createdBy,
         lines: [
-          {
-            puc_code: bankPuc,
-            line_notes: 'Ingreso traslado desde Caja General',
-            debit: parsedAmount,
-            credit: 0,
-          },
-          {
-            puc_code: '110505',
-            line_notes: 'Salida efectivo consignado a banco',
-            debit: 0,
-            credit: parsedAmount,
-          },
+          { puc_code: destPuc, line_notes: debitNote, debit: parsedAmount, credit: 0 },
+          { puc_code: sourcePuc, line_notes: creditNote, debit: 0, credit: parsedAmount },
         ],
       });
 
@@ -421,15 +667,15 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
       await logReqAudit(
         req,
         clientId,
-        'TRASLADO_CAJA_A_BANCO',
+        'TRASLADO_TESORERIA',
         'Contabilidad',
-        `Consignación a ${bank.bank_name} por $${parsedAmount.toLocaleString('es-CO')} COP (descontado de arqueo sin contar como gasto).`,
-        { amount: parsedAmount, bank_account_id, bankPuc, effectiveShiftId },
+        `${description} por $${parsedAmount.toLocaleString('es-CO')} COP.`,
+        { amount: parsedAmount, flowType, sourcePuc, destPuc, sourceBankIdDb, destBankIdDb, effectiveShiftId },
         'treasury_transfer',
         transfer.id
       );
 
-      res.json({ success: true, transfer: { ...transfer, accounting_entry_id: entryId, bank_name: bank.bank_name } });
+      res.json({ success: true, transfer: { ...transfer, accounting_entry_id: entryId, bank_name: destinationLabel } });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -573,6 +819,9 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
       const createdBy = reqUser?.full_name || reqUser?.name || reqUser?.username || 'admin';
       const resolvedPuc = puc_code || '511030';
       const cleanPayMethod = (payment_method || 'contado').toLowerCase().trim();
+      const isPayableCredit = cleanPayMethod === 'credito' || cleanPayMethod === 'por_pagar';
+      const initialPaymentStatus = isPayableCredit ? 'por_pagar' : 'pagado';
+      const initialPaidAmount = isPayableCredit ? 0 : totalAmount;
       const dianConcept = resolvedPuc.startsWith('6135') ? '5007' : resolvedPuc.startsWith('5135') || resolvedPuc.startsWith('5145') || resolvedPuc.startsWith('5195') ? '5004' : '5002';
 
       const ins = await pool.query(
@@ -582,6 +831,7 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
            concept, description, issue_date, puc_code, dian_concept_code,
            subtotal_amount, withholding_rate, withholding_amount, ica_rate, ica_amount,
            net_payable_amount, total_amount, payment_method, bank_account_id,
+           payment_status, paid_amount, paid_at,
            status, dian_status, created_by
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7,
@@ -589,7 +839,8 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
            $12, $13, $14::date, $15, $16,
            $17, $18, $19, $20, $21,
            $22, $22, $23, $24,
-           'registered', 'pending', $25
+           $25, $26, CASE WHEN $25 = 'pagado' THEN CURRENT_TIMESTAMP ELSE NULL END,
+           'registered', 'pending', $27
          ) RETURNING *,
              provider_doc_type as provider_document_type,
              provider_doc_number as provider_document,
@@ -602,12 +853,15 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
           provider_phone || null, provider_email || null, provider_address || null, municipality_code || '11001',
           String(concept).trim(), description || null, effDate, resolvedPuc, dianConcept,
           parsedSubtotal, wRate, wAmt, iRate, iAmt,
-          totalAmount, cleanPayMethod, bank_account_id || null, createdBy
+          totalAmount, cleanPayMethod, bank_account_id || null,
+          initialPaymentStatus, initialPaidAmount, createdBy
         ]
       );
       const doc = ins.rows[0];
 
-      let creditAccount = cleanPayMethod === 'credito' || cleanPayMethod === 'por_pagar' ? '233525' : '110505';
+      let creditAccount = isPayableCredit
+        ? (resolvedPuc.startsWith('5110') ? '233525' : resolvedPuc.startsWith('5120') ? '233540' : resolvedPuc.startsWith('5135') ? '233550' : '233595')
+        : '110505';
       if (cleanPayMethod === 'transferencia' && bank_account_id) {
         const bRes = await pool.query(`SELECT puc_code FROM business_bank_accounts WHERE id = $1 AND client_id = $2`, [bank_account_id, clientId]);
         creditAccount = bRes.rows[0]?.puc_code || '111005';
@@ -618,6 +872,13 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
       const cleanDocNum = String(provider_document).trim();
       const cleanName = String(provider_name).trim();
       const cleanDocType = provider_document_type || 'CC';
+      const withholdingPuc = resolvedPuc.startsWith('5110')
+        ? '236515'
+        : resolvedPuc.startsWith('5135') || resolvedPuc.startsWith('5145')
+          ? '236525'
+          : resolvedPuc.startsWith('5120')
+            ? '236530'
+            : '236540';
 
       const lines: JournalLineInput[] = [
         {
@@ -633,7 +894,7 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
       ];
       if (wAmt > 0) {
         lines.push({
-          puc_code: '236515',
+          puc_code: withholdingPuc,
           line_notes: `Retefuente ${wRate}% DS ${documentNumber}`,
           debit: 0,
           credit: wAmt,
@@ -720,6 +981,18 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
       const doc = exRes.rows[0];
       if (doc.status === 'annulled') {
         return res.status(400).json({ success: false, error: 'Este Documento Soporte ya fue anulado.' });
+      }
+      if (doc.dian_status === 'accepted' || (Boolean(doc.cuds) && doc.dian_status !== 'sandbox')) {
+        return res.status(409).json({
+          success: false,
+          error: 'No se puede anular/borrar localmente un Documento Soporte aceptado ante la DIAN (CUDS). Debes emitir una Nota de Ajuste electrónica al Documento Soporte.',
+        });
+      }
+      if (Number(doc.paid_amount || 0) > 0 && String(doc.payment_method || '').toLowerCase().includes('por_pagar')) {
+        return res.status(409).json({
+          success: false,
+          error: 'No se puede anular un Documento Soporte con abonos o pagos CxP aplicados. Revierte primero el pago en Tesorería.',
+        });
       }
       if (await isPeriodLocked(clientId, doc.ym)) {
         return res.status(409).json({ success: false, error: `El período ${doc.ym} está cerrado.` });

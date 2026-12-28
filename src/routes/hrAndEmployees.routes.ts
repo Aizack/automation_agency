@@ -96,6 +96,7 @@ import {
   transmitPendingPayrollRunItems,
   transmitPayrollAdjustmentNote,
 } from '../services/payrollColombiaService';
+import { recordPayrollPaymentEntry } from '../services/accountingAutomationService';
 
 export function registerHrAndEmployeesRoutes(app: Express) {
 // --- SAAS ERP: CRUD DE ROLES DE EMPLEADOS ---
@@ -1326,8 +1327,45 @@ app.post('/api/clients/:clientId/payroll/runs/:runId/close', authenticateToken a
     const userName = String((req as any).user?.username || (req as any).user?.full_name || 'Admin');
 
     const result = await closeAndPostPayrollRun(clientId, runId, userName);
-    await logReqAudit(req as any, clientId, 'CERRAR_NOMINA', 'Contabilidad', `Cierre y causación contable PUC 5105 Nómina ${result.run?.period_month_year}`, { runId, accountingEntryId: result.accountingEntry?.id }, 'payroll_run', runId);
+    await logReqAudit(req as any, clientId, 'CERRAR_NOMINA', 'Contabilidad', `Cierre y causación contable NIIF 5105 Nómina ${result.run?.period_month_year}`, { runId, accountingEntryId: result.accountingEntry?.id }, 'payroll_run', runId);
     res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/clients/:clientId/payroll/runs/:runId/pay', authenticateToken as any, authorizeClientAccess as any, requireAnyPlanFeature(['payroll_full', 'payroll_cune_dian'], 'Nómina Colombia / CUNE (Plan Escala o Add-on)'), async (req: Request, res: Response) => {
+  try {
+    if (!isPayrollAdminOrAccountant(req)) {
+      return res.status(403).json({ success: false, error: 'Solo Administrador o Contabilidad pueden registrar el pago de nómina.' });
+    }
+    const clientId = String(req.params.clientId);
+    const runId = String(req.params.runId);
+    const userName = String((req as any).user?.username || (req as any).user?.full_name || 'Admin');
+    const { payment_method, bank_account_id, payment_date, include_social_security, reference } = req.body || {};
+
+    const group = await resolvePayrollIssuerGroup(clientId);
+    const entry = await recordPayrollPaymentEntry({
+      clientId: group.fiscalClientId,
+      payrollRunId: runId,
+      paymentMethod: String(payment_method || 'transferencia'),
+      bankAccountId: bank_account_id || null,
+      paymentDate: payment_date || undefined,
+      includeSocialSecurity: Boolean(include_social_security),
+      reference: reference ? String(reference).trim() : null,
+      createdBy: userName,
+    });
+    await logReqAudit(
+      req as any,
+      group.fiscalClientId,
+      'PAGAR_NOMINA',
+      'Contabilidad',
+      `Desembolso de nómina contabilizado (${entry?.entry_number || runId})${include_social_security ? ' incluyendo PILA' : ''}.`,
+      { runId, payment_method, bank_account_id, include_social_security, entryId: entry?.id },
+      'payroll_payment',
+      entry?.id || runId
+    );
+    res.json({ success: true, accountingEntry: entry });
   } catch (err: any) {
     res.status(400).json({ success: false, error: err.message });
   }

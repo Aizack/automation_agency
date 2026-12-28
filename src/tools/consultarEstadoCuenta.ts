@@ -1,4 +1,5 @@
 import { ERPBridgeService } from '../services/erpBridgeService';
+import { buildTemporaryInvoicePdfUrl } from '../services/signedDownloadService';
 
 interface ConsultarEstadoCuentaArgs {
   clienteName?: string;
@@ -38,7 +39,8 @@ export const consultarEstadoCuentaTool = {
           }).format(inv.saldoPendiente > 0 ? inv.saldoPendiente : inv.montoTotal);
 
           const statusLabel = inv.estado === 'overdue' ? '🔴 MORA' : inv.estado === 'paid' ? '✅ PAGADA' : '🟡 PENDIENTE';
-          return `🧾 *Factura ${inv.numeroFactura}* - ${inv.cliente}\n  💵 Saldo: ${formattedAmount}\n  📅 Vence: ${formattedDueDate}\n  🏷️ Estado: ${statusLabel}`;
+          const tempPdfUrl = inv.id ? buildTemporaryInvoicePdfUrl(clientId, inv.id, 15 * 60) : '';
+          return `🧾 *Factura ${inv.numeroFactura}* - ${inv.cliente}\n  💵 Saldo: ${formattedAmount}\n  📅 Vence: ${formattedDueDate}\n  🏷️ Estado: ${statusLabel}${tempPdfUrl ? `\n  📄 Ver/Descargar (válido 15 min): ${tempPdfUrl}` : ''}`;
         })
         .join('\n\n');
 

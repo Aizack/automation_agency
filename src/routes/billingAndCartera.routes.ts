@@ -33,6 +33,8 @@ import {
   applyCreditNoteWithAccounting,
   ServiceHttpError,
 } from '../services/invoiceLifecycleService';
+import { notifyCustomerDeliveryStatusChange } from '../services/deliveryPushService';
+import { verifyTemporaryDownloadToken } from '../services/signedDownloadService';
 import { resolveSafeInvoiceVariantId } from '../services/productVariantSyncService';
 import { isFinanceWriteRole } from '../config/rolePermissions';
 import {
@@ -2856,6 +2858,13 @@ app.put('/api/clients/:clientId/deliveries/:invoiceId/status', async (req: Reque
       }
     }
 
+    notifyCustomerDeliveryStatusChange({
+      clientId: String(clientId),
+      invoiceId: String(invoiceId),
+      newStatus: String(delivery_status),
+      notes: notes || null,
+    }).catch(() => {});
+
     res.json({ success: true, message: `Estado de entrega actualizado correctamente a '${delivery_status}'.` });
   } catch (err: any) {
     console.error("Error updating delivery status:", err);
@@ -3151,9 +3160,52 @@ app.patch('/api/clients/:clientId/invoices/:invoiceId/delivery', authenticateTok
       }
     }
 
+    if (deliveryStatus) {
+      notifyCustomerDeliveryStatusChange({
+        clientId: String(clientId),
+        invoiceId: String(invoiceId),
+        newStatus: String(deliveryStatus),
+        notes: finalRescheduleNotes,
+      }).catch(() => {});
+    }
+
     res.json({ success: true, message: 'Información de despacho actualizada con éxito.', data: result.rows[0] });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Descarga/vista segura con token HMAC temporal (TTL 15 min) para entregas por WhatsApp
+app.get('/api/public/temp-invoice-pdf/:token', async (req: Request, res: Response) => {
+  try {
+    const payload = verifyTemporaryDownloadToken(String(req.params.token || ''));
+    if (!payload || payload.resourceType !== 'invoice_pdf') {
+      return res.status(401).send('Enlace expirado o inválido. Solicita nuevamente tu factura por WhatsApp.');
+    }
+
+    const invRes = await pool.query(
+      `SELECT external_pdf_url FROM invoices WHERE client_id = $1 AND id = $2 LIMIT 1`,
+      [payload.clientId, payload.resourceId]
+    );
+    if (invRes.rows.length === 0) {
+      return res.status(404).send('Factura no encontrada.');
+    }
+
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const extPdf = String(invRes.rows[0]?.external_pdf_url || '').trim();
+    if (extPdf && /^https?:\/\//i.test(extPdf)) {
+      return res.redirect(302, extPdf);
+    }
+
+    const printData = await getInvoicePrintData(payload.clientId, payload.resourceId);
+    if (!printData) {
+      return res.status(404).send('No se pudo generar la representación gráfica de la factura.');
+    }
+    const html = generatePOSThermalTicketHTML(printData);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  } catch (err: any) {
+    return res.status(500).send(`Error sirviendo documento temporal: ${err?.message || 'Error interno'}`);
   }
 });
 

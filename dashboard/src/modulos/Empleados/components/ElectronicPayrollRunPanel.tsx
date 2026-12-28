@@ -15,9 +15,16 @@ export const ElectronicPayrollRunPanel: React.FC<ElectronicPayrollRunPanelProps>
   const [issuerInfo, setIssuerInfo] = useState<any>(null);
   const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number; fiscalMode: string; dianStatus: string; expiresAt: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyAction, setBusyAction] = useState<'preliquidate' | 'close' | 'transmit' | null>(null);
+  const [busyAction, setBusyAction] = useState<'preliquidate' | 'close' | 'transmit' | 'pay' | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [bankAccounts, setBankAccounts] = useState<Array<{ id: string; bank_name: string; account_number: string; puc_code?: string }>>([]);
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [payMethod, setPayMethod] = useState<'transferencia' | 'efectivo'>('transferencia');
+  const [payBankId, setPayBankId] = useState('');
+  const [payDate, setPayDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: getClientTimeZone() }).format(new Date()));
+  const [payIncludePila, setPayIncludePila] = useState(false);
+  const [payRef, setPayRef] = useState('');
 
   const loadRuns = async () => {
     try {
@@ -38,6 +45,15 @@ export const ElectronicPayrollRunPanel: React.FC<ElectronicPayrollRunPanelProps>
 
   useEffect(() => {
     loadRuns();
+    fetch(`/api/clients/${clientId}/bank-accounts`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.success && Array.isArray(j.accounts)) {
+          setBankAccounts(j.accounts);
+          if (j.accounts[0]?.id) setPayBankId(j.accounts[0].id);
+        }
+      })
+      .catch(() => {});
   }, [clientId]);
 
   const activeRun = runs.find((r) => r.period_month_year === period) || runs[0] || null;
@@ -71,7 +87,7 @@ export const ElectronicPayrollRunPanel: React.FC<ElectronicPayrollRunPanelProps>
   };
 
   const handleCloseAndPost = async (runId: string) => {
-    if (!confirm('¿Cerrar nómina del período y generar el asiento contable en PUC 5105 / 2505 / 2370 / 2610?')) return;
+    if (!confirm('¿Cerrar nómina del período y generar el asiento contable en NIIF 5105 / 2505 / 2370 / 2610?')) return;
     try {
       setBusyAction('close');
       setErrorMsg(null);
@@ -84,15 +100,54 @@ export const ElectronicPayrollRunPanel: React.FC<ElectronicPayrollRunPanelProps>
       if (!json.success) {
         setErrorMsg(json.error || 'Error cerrando y contabilizando nómina.');
       } else {
+        if (json.accounting_error) {
+          setErrorMsg(json.accounting_error);
+        }
         setStatusMsg(
           json.accountingEntry?.entry_number
-            ? `Nómina cerrada y contabilizada con Comprobante ${json.accountingEntry.entry_number}. Lista para transmitir CUNE.`
-            : 'Nómina cerrada correctamente. Lista para transmitir CUNE.'
+            ? `Nómina cerrada y contabilizada con Comprobante ${json.accountingEntry.entry_number}. Lista para pago bancario y transmisión CUNE.`
+            : 'Nómina cerrada correctamente. Verifica el asiento contable en Contabilidad.'
         );
         await loadRuns();
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Error de conexión cerrando nómina.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handlePayPayroll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shownRun) return;
+    try {
+      setBusyAction('pay');
+      setErrorMsg(null);
+      setStatusMsg(null);
+      const res = await fetch(`/api/clients/${clientId}/payroll/runs/${shownRun.id}/pay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payment_method: payMethod,
+          bank_account_id: payMethod === 'transferencia' ? payBankId || null : null,
+          payment_date: payDate,
+          include_social_security: payIncludePila,
+          reference: payRef.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setErrorMsg(json.error || 'No se pudo registrar el pago de nómina.');
+      } else {
+        setStatusMsg(
+          `Pago de nómina contabilizado (${json.accountingEntry?.entry_number || 'OK'}) en NIIF 250505${payIncludePila ? ' + PILA 2370/2380' : ''}.`
+        );
+        setShowPayModal(false);
+        setPayRef('');
+        await loadRuns();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error registrando pago de nómina.');
     } finally {
       setBusyAction(null);
     }
@@ -228,6 +283,28 @@ export const ElectronicPayrollRunPanel: React.FC<ElectronicPayrollRunPanelProps>
               </button>
             )}
 
+            {activeRunMatchesPeriod && activeRunMatchesPeriod.status !== 'draft' && !activeRunMatchesPeriod.accounting_entry_id && (
+              <button
+                type="button"
+                onClick={() => handleCloseAndPost(activeRunMatchesPeriod.id)}
+                disabled={busyAction !== null}
+                className="px-4 py-2 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider cursor-pointer border-0"
+              >
+                {busyAction === 'close' ? 'Contabilizando...' : '⟳ Re-contabilizar en NIIF 5105'}
+              </button>
+            )}
+
+            {activeRunMatchesPeriod && activeRunMatchesPeriod.status !== 'draft' && (
+              <button
+                type="button"
+                onClick={() => setShowPayModal(true)}
+                disabled={busyAction !== null}
+                className="px-4 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-mono font-bold uppercase tracking-wider cursor-pointer border-0"
+              >
+                💸 Registrar Pago Bancario / Caja
+              </button>
+            )}
+
             {activeRunMatchesPeriod && activeRunMatchesPeriod.status !== 'draft' && pendingCount > 0 && (
               <button
                 type="button"
@@ -284,6 +361,52 @@ export const ElectronicPayrollRunPanel: React.FC<ElectronicPayrollRunPanelProps>
           <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-mono">
             {errorMsg}
           </div>
+        )}
+
+        {showPayModal && shownRun && (
+          <form onSubmit={handlePayPayroll} className="p-4 bg-[#FAF8F5] border border-[#161616] space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b border-[#E2DFD7] pb-2">
+              <strong className="font-serif text-sm">Registrar Desembolso de Nómina ({shownRun.period_month_year})</strong>
+              <button type="button" onClick={() => setShowPayModal(false)} className="bg-transparent border-0 cursor-pointer font-bold">✕</button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Medio de Pago</label>
+                <select value={payMethod} onChange={(e) => setPayMethod(e.target.value as any)} className="w-full bg-white border border-[#E2DFD7] p-2 font-mono">
+                  <option value="transferencia">Banco / Transferencia</option>
+                  <option value="efectivo">Caja General (110505)</option>
+                </select>
+              </div>
+              {payMethod === 'transferencia' && (
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Cuenta Bancaria</label>
+                  <select value={payBankId} onChange={(e) => setPayBankId(e.target.value)} className="w-full bg-white border border-[#E2DFD7] p-2 font-mono">
+                    {bankAccounts.map((b) => (
+                      <option key={b.id} value={b.id}>{b.bank_name} ****{String(b.account_number || '').slice(-4)} ({b.puc_code || '111005'})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Fecha de Pago</label>
+                <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="w-full bg-white border border-[#E2DFD7] p-2 font-mono" required />
+              </div>
+              <div>
+                <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Referencia / Comprobante</label>
+                <input type="text" value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Ej: ACH-4821" className="w-full bg-white border border-[#E2DFD7] p-2 font-mono" />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-mono cursor-pointer">
+              <input type="checkbox" checked={payIncludePila} onChange={(e) => setPayIncludePila(e.target.checked)} />
+              Incluir pago de Seguridad Social y Parafiscales PILA (NIIF 237005 / 237006 / 237010 / 238030)
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowPayModal(false)} className="px-3 py-1.5 bg-white border border-[#E2DFD7] text-xs font-mono cursor-pointer">Cancelar</button>
+              <button type="submit" disabled={busyAction === 'pay'} className="px-4 py-1.5 bg-[#161616] text-white text-xs font-mono font-bold uppercase cursor-pointer border-0">
+                {busyAction === 'pay' ? 'Contabilizando...' : 'Confirmar Pago NIIF 250505'}
+              </button>
+            </div>
+          </form>
         )}
       </div>
 

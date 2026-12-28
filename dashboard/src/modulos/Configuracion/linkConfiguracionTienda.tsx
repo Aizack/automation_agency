@@ -27,6 +27,10 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
   const [isWithholdingAgent, setIsWithholdingAgent] = useState(false);
   const [municipalityCode, setMunicipalityCode] = useState('11001');
   const [ciiuCode, setCiiuCode] = useState('4773');
+  const [legalRepName, setLegalRepName] = useState('');
+  const [legalRepDoc, setLegalRepDoc] = useState('');
+  const [accountantName, setAccountantName] = useState('');
+  const [accountantTp, setAccountantTp] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logos, setLogos] = useState<Array<{ fileName: string, url: string }>>([]);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -224,6 +228,10 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
           setIsWithholdingAgent(Boolean(json.data.is_withholding_agent));
           setMunicipalityCode(json.data.municipality_code || '11001');
           setCiiuCode(json.data.ciiu_code || '4773');
+          setLegalRepName(json.data.legal_representative_name || '');
+          setLegalRepDoc(json.data.legal_representative_doc || '');
+          setAccountantName(json.data.accountant_name || '');
+          setAccountantTp(json.data.accountant_tp || '');
           setLogoUrl(json.data.logo_url || null);
 
           // Cargar datos MFA
@@ -462,7 +470,11 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
           prices_include_tax: pricesIncludeTax,
           is_withholding_agent: isWithholdingAgent,
           municipality_code: municipalityCode.trim() || '11001',
-          ciiu_code: ciiuCode.trim() || '4773'
+          ciiu_code: ciiuCode.trim() || '4773',
+          legal_representative_name: legalRepName.trim() || null,
+          legal_representative_doc: legalRepDoc.trim() || null,
+          accountant_name: accountantName.trim() || null,
+          accountant_tp: accountantTp.trim() || null
         })
       });
 
@@ -1381,6 +1393,67 @@ export const LinkConfiguracionTienda: React.FC<StoreSettingsProps> = ({ clientId
               <p className="text-[11px] text-[#6B6862]">
                 Este texto se imprimirá en la sección inferior de los recibos de caja (80mm) y facturas en PDF.
               </p>
+            </div>
+
+            <div className="pt-4 border-t border-[#E2DFD7] space-y-3">
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#161616]">
+                  Firmas Legales para Estados Financieros NIIF (PDF)
+                </h4>
+                <p className="text-[11px] text-[#6B6862]">
+                  Estos nombres se imprimirán en el bloque de certificación del Balance General, P&amp;G y Balance de Prueba NIIF.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Representante Legal
+                  </label>
+                  <input
+                    type="text"
+                    value={legalRepName}
+                    onChange={(e) => setLegalRepName(e.target.value)}
+                    placeholder="Nombre completo del representante legal"
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none transition-colors"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Documento Representante Legal
+                  </label>
+                  <input
+                    type="text"
+                    value={legalRepDoc}
+                    onChange={(e) => setLegalRepDoc(e.target.value)}
+                    placeholder="ej. C.C. 1.012.345.678"
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none transition-colors font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Contador Público
+                  </label>
+                  <input
+                    type="text"
+                    value={accountantName}
+                    onChange={(e) => setAccountantName(e.target.value)}
+                    placeholder="Nombre completo del contador público"
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none transition-colors"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#6B6862] block">
+                    Tarjeta Profesional (T.P.)
+                  </label>
+                  <input
+                    type="text"
+                    value={accountantTp}
+                    onChange={(e) => setAccountantTp(e.target.value)}
+                    placeholder="ej. 123456-T"
+                    className="w-full bg-[#FAF8F3] focus:bg-[#FFFFFF] border border-[#E2DFD7] rounded-none px-3.5 py-2.5 text-xs text-[#161616] focus:border-[#161616] outline-none transition-colors font-mono"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

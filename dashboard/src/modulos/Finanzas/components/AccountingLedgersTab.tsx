@@ -127,7 +127,7 @@ export const AccountingLedgersTab: React.FC<AccountingLedgersTabProps> = ({ clie
         { header: 'Comprobante', accessor: (r) => r.numero },
         { header: 'Fecha', accessor: (r) => r.fecha },
         { header: 'Fuente', accessor: (r) => r.fuente },
-        { header: 'PUC', accessor: (r) => r.puc },
+        { header: 'Cód. NIIF', accessor: (r) => r.puc },
         { header: 'Cuenta', accessor: (r) => r.cuenta },
         { header: 'Tercero', accessor: (r) => r.tercero },
         { header: 'NIT/CC', accessor: (r) => r.documento },
@@ -159,7 +159,7 @@ export const AccountingLedgersTab: React.FC<AccountingLedgersTabProps> = ({ clie
               viewMode === 'auxiliary' ? 'bg-[#161616] text-white border-[#161616]' : 'bg-[#FAF8F5] text-[#6B6862] border-[#E2DFD7]'
             }`}
           >
-            Libro Auxiliar PUC
+            Libro Auxiliar NIIF
           </button>
         </div>
 
@@ -267,7 +267,7 @@ export const AccountingLedgersTab: React.FC<AccountingLedgersTabProps> = ({ clie
                         <table className="w-full text-left text-[11px] font-mono">
                           <thead>
                             <tr className="text-[#76746E] border-b border-[#E2DFD7]">
-                              <th className="py-1.5 px-2">PUC</th>
+                              <th className="py-1.5 px-2">Cód. NIIF</th>
                               <th className="py-1.5 px-2">Cuenta Contable</th>
                               <th className="py-1.5 px-2">Tercero</th>
                               <th className="py-1.5 px-2">Detalle</th>
@@ -300,7 +300,7 @@ export const AccountingLedgersTab: React.FC<AccountingLedgersTabProps> = ({ clie
         <div className="bg-white border border-[#E2DFD7] p-5 space-y-4">
           <div className="flex flex-wrap gap-2 items-end">
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Prefijo / Cuenta PUC</label>
+              <label className="block text-[10px] font-mono uppercase text-[#76746E] mb-1">Prefijo / Cuenta NIIF</label>
               <input
                 type="text"
                 value={pucSearch}
@@ -343,7 +343,7 @@ export const AccountingLedgersTab: React.FC<AccountingLedgersTabProps> = ({ clie
                     <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[10px] uppercase text-[#76746E]">
                       <th className="p-2">Fecha</th>
                       <th className="p-2">Comprobante</th>
-                      <th className="p-2">PUC</th>
+                      <th className="p-2">Cód. NIIF</th>
                       <th className="p-2">Tercero / Detalle</th>
                       <th className="p-2 text-right">Débito</th>
                       <th className="p-2 text-right">Crédito</th>

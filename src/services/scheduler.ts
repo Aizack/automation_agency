@@ -278,7 +278,7 @@ export const sendNightlyOwnerSummaries = async (): Promise<void> => {
       if (cl.last_nightly_summary_date === todayStr) continue;
 
       try {
-        const [salesRes, expensesRes, apptsRes, lowStockRes] = await Promise.all([
+        const [salesRes, expensesRes, apptsRes, lowStockRes, shiftsRes] = await Promise.all([
           pool.query(
             `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(total_amount), 0)::numeric AS total
              FROM invoices
@@ -286,21 +286,22 @@ export const sendNightlyOwnerSummaries = async (): Promise<void> => {
                AND COALESCE(document_type, 'FV') = 'FV'
                AND invoice_number NOT LIKE 'DS-%'
                AND status NOT IN ('cancelled', 'annulled', 'anulada')
-               AND TO_CHAR((created_at AT TIME ZONE 'UTC') AT TIME ZONE $2, 'YYYY-MM-DD') = $3`,
+               AND created_at >= ($3::date AT TIME ZONE $2)
+               AND created_at < (($3::date + 1) AT TIME ZONE $2)`,
             [cl.id, tz, todayStr]
           ),
           pool.query(
             `SELECT COALESCE(SUM(amount), 0)::numeric AS total
              FROM monthly_fixed_expenses
              WHERE client_id = $1
-               AND COALESCE(is_annulled, FALSE) = FALSE
+               AND COALESCE(status, 'active') != 'annulled'
                AND expense_date = $2`,
             [cl.id, todayStr]
           ).catch(() => ({ rows: [{ total: 0 }] })),
           pool.query(
             `SELECT COUNT(*)::int AS cnt
              FROM appointments
-             WHERE client_id = $1 AND TO_CHAR(appointment_date, 'YYYY-MM-DD') = $2`,
+             WHERE client_id = $1 AND appointment_date >= ($2::date) AND appointment_date < ($2::date + 1)`,
             [cl.id, todayStr]
           ),
           pool.query(
@@ -309,6 +310,17 @@ export const sendNightlyOwnerSummaries = async (): Promise<void> => {
              WHERE client_id = $1 AND stock <= COALESCE(min_stock, 5)`,
             [cl.id]
           ),
+          pool.query(
+            `SELECT COUNT(*)::int AS shifts_cnt,
+                    COUNT(*) FILTER (WHERE status = 'closed')::int AS closed_cnt,
+                    COALESCE(SUM(cash_transfers), 0)::numeric AS cash_transfers,
+                    COALESCE(SUM(cash_difference), 0)::numeric AS cash_diff
+             FROM cash_shifts
+             WHERE client_id = $1
+               AND start_time >= ($3::date AT TIME ZONE $2)
+               AND start_time < (($3::date + 1) AT TIME ZONE $2)`,
+            [cl.id, tz, todayStr]
+          ).catch(() => ({ rows: [{ shifts_cnt: 0, closed_cnt: 0, cash_transfers: 0, cash_diff: 0 }] })),
         ]);
 
         const cnt = Number(salesRes.rows[0]?.cnt || 0);
@@ -316,11 +328,16 @@ export const sendNightlyOwnerSummaries = async (): Promise<void> => {
         const totalExpenses = Number(expensesRes.rows[0]?.total || 0);
         const apptCnt = Number(apptsRes.rows[0]?.cnt || 0);
         const lowCnt = Number(lowStockRes.rows[0]?.cnt || 0);
+        const shiftsCnt = Number(shiftsRes.rows[0]?.shifts_cnt || 0);
+        const closedCnt = Number(shiftsRes.rows[0]?.closed_cnt || 0);
+        const cashTransfers = Number(shiftsRes.rows[0]?.cash_transfers || 0);
+        const cashDiff = Number(shiftsRes.rows[0]?.cash_diff || 0);
 
         const summaryMsg =
           `🌙 *Cierre Diario Automático — ${cl.name}* (${todayStr})\n\n` +
           `💰 *Ventas hoy:* ${cnt} factura(s) por *${formatCurrency(totalSales)}*\n` +
           `💸 *Gastos registrados hoy:* ${formatCurrency(totalExpenses)}\n` +
+          `🧾 *Arqueo de Caja:* ${closedCnt}/${shiftsCnt} turno(s) cerrado(s) · Consignado: ${formatCurrency(cashTransfers)} · Dif.: ${formatCurrency(cashDiff)}\n` +
           `📅 *Citas atendidas/programadas:* ${apptCnt}\n` +
           `📦 *Productos en alerta de stock bajo:* ${lowCnt}\n\n` +
           `💡 _Puedes consultarme por este chat: "¿cómo va la caja?", "¿qué stock queda?" o "ventas por sede"._`;
@@ -332,7 +349,7 @@ export const sendNightlyOwnerSummaries = async (): Promise<void> => {
             String(cl.name || 'Tu negocio'),
             todayStr,
             `${formatCurrency(totalSales)} (${cnt} fac.)`,
-            `Gastos ${formatCurrency(totalExpenses)} · Citas ${apptCnt} · Stock bajo ${lowCnt}`,
+            `Gastos ${formatCurrency(totalExpenses)} · Turnos ${closedCnt}/${shiftsCnt} (Dif ${formatCurrency(cashDiff)}) · Citas ${apptCnt}`,
           ],
         });
         if (sent.success) {

@@ -182,8 +182,14 @@ export const routeIncomingMessage = async (
         return `Te has puesto en línea. Volverás a recibir alertas de clientes en espera.`;
       }
 
-      // Confirmación SÍ/NO determinista (Costo $0 tokens)
-      const pendingActionRes = await handleOwnerPendingConfirmation(clientId, senderPhone, messageText, agentName);
+      // Confirmación SÍ/NO determinista (Costo $0 tokens) — soporta también clicks de botones QUICK_REPLY / button_reply
+      const normalizedConfirmText =
+        /^(?:owner_approve|owner_confirm|aprobar|confirmar)\b/i.test(cleanMessage)
+          ? 'sí'
+          : /^(?:owner_reject|rechazar)\b/i.test(cleanMessage)
+            ? 'no'
+            : messageText;
+      const pendingActionRes = await handleOwnerPendingConfirmation(clientId, senderPhone, normalizedConfirmText, agentName);
       if (pendingActionRes.handled && pendingActionRes.response) {
         pool.query(
           `INSERT INTO interactions (client_id, sender_phone, message_text, response_text, tokens_input, tokens_output, api_cost)

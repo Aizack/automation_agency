@@ -17,6 +17,11 @@ import {
   recordLoanPaymentEntry,
   recordPayablePaymentEntry,
 } from '../services/accountingAutomationService';
+import {
+  buildBalanceSheet,
+  buildIncomeStatement,
+  buildTrialBalance,
+} from '../services/financialStatementsService';
 
 /**
  * Rutas modulares Fase 2 Contable:
@@ -243,6 +248,23 @@ export function registerAccountingLedgersAndExogenaRoutes(app: Express) {
              WHERE id = $1 AND client_id = $2`,
             [orig.reference_doc_id, clientId, revAmount]
           );
+        } else if (orig.reference_doc_type === 'support_document') {
+          await pool.query(
+            `UPDATE support_documents
+             SET paid_amount = GREATEST(0, COALESCE(paid_amount, 0) - $3),
+                 payment_status = CASE
+                   WHEN GREATEST(0, COALESCE(paid_amount, 0) - $3) >= (COALESCE(NULLIF(total_amount, 0), net_payable_amount) - 1)
+                     THEN 'pagado'
+                   ELSE 'por_pagar'
+                 END,
+                 paid_at = CASE
+                   WHEN GREATEST(0, COALESCE(paid_amount, 0) - $3) >= (COALESCE(NULLIF(total_amount, 0), net_payable_amount) - 1)
+                     THEN paid_at
+                   ELSE NULL
+                 END
+             WHERE id = $1 AND client_id = $2`,
+            [orig.reference_doc_id, clientId, revAmount]
+          );
         }
       }
       await logReqAudit(req, clientId, 'REVERTIR_ASIENTO_CONTABLE', 'Contabilidad', `Asiento ${orig.entry_number} revertido por ${revEntry.entry_number}: ${reason}`, { origId: entryId, revId: revEntry.id }, 'accounting_entry', entryId);
@@ -346,170 +368,55 @@ export function registerAccountingLedgersAndExogenaRoutes(app: Express) {
     }
   });
 
-  // 5. ESTADO DE RESULTADOS (P&G CONTABLE REAL CLASES 4, 6, 5)
+  // 4.5 BALANCE DE PRUEBA NIIF (SALDO ANTERIOR + MOVIMIENTOS + SALDO FINAL)
+  app.get(
+    '/api/clients/:clientId/accounting/trial-balance',
+    authenticateToken as any,
+    authorizeClientAccess as any,
+    requirePlanFeature('accounting_full_puc_diario', 'Balance de Prueba NIIF (Plan Escala)'),
+    async (req: Request, res: Response) => {
+      try {
+        const clientId = String(req.params.clientId);
+        const result = await buildTrialBalance(clientId, {
+          dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+          dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+          includeThirdParties: req.query.includeThirdParties === 'true',
+          level: typeof req.query.level === 'string' ? req.query.level : 'all',
+          pucPrefix: typeof req.query.pucPrefix === 'string' ? req.query.pucPrefix : undefined,
+        });
+        res.json(result);
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err.message });
+      }
+    }
+  );
+
+  // 5. ESTADO DE RESULTADOS (P&G CONTABLE REAL CLASES 4, 5, 6, 7)
   app.get('/api/clients/:clientId/accounting/income-statement', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const clientId = String(req.params.clientId);
-      const nowYm = getTenantLocalYearMonth('America/Bogota');
-      const [curY, curM] = nowYm.split('-').map((n) => parseInt(n, 10));
-      const year = parseInt(req.query.year as string, 10) || curY;
-      const month = req.query.month ? parseInt(req.query.month as string, 10) : null;
-
-      const conds = [`ae.client_id = $1`, `ae.status = 'posted'`];
-      const params: any[] = [clientId];
-      if (month) {
-        params.push(`${year}-${String(month).padStart(2, '0')}`);
-        conds.push(`ae.period_month_year = $${params.length}`);
-      } else {
-        params.push(`${year}-%`);
-        conds.push(`ae.period_month_year LIKE $${params.length}`);
-      }
-
-      const resRows = await pool.query(
-        `SELECT l.puc_code, MAX(l.account_name) as account_name,
-                COALESCE(SUM(l.debit), 0)::numeric as total_debit,
-                COALESCE(SUM(l.credit), 0)::numeric as total_credit
-         FROM accounting_entry_lines l
-         JOIN accounting_entries ae ON l.entry_id = ae.id
-         WHERE ${conds.join(' AND ')}
-           AND LEFT(l.puc_code, 1) IN ('4', '5', '6')
-         GROUP BY l.puc_code
-         ORDER BY l.puc_code ASC`,
-        params
-      );
-
-      let operatingIncome = 0;
-      let salesReturns = 0;
-      let nonOperatingIncome = 0;
-      let costOfSales = 0;
-      let adminExpenses = 0;
-      let salesExpenses = 0;
-      let financialExpenses = 0;
-
-      const lines = resRows.rows.map((r) => {
-        const code = String(r.puc_code);
-        const deb = Number(r.total_debit || 0);
-        const cred = Number(r.total_credit || 0);
-        const net = code.startsWith('4') ? (cred - deb) : (deb - cred);
-
-        if (code.startsWith('4175')) salesReturns += deb - cred;
-        else if (code.startsWith('41')) operatingIncome += cred - deb;
-        else if (code.startsWith('42')) nonOperatingIncome += cred - deb;
-        else if (code.startsWith('6')) costOfSales += deb - cred;
-        else if (code.startsWith('51')) adminExpenses += deb - cred;
-        else if (code.startsWith('52')) salesExpenses += deb - cred;
-        else if (code.startsWith('53')) financialExpenses += deb - cred;
-
-        return { puc_code: code, account_name: r.account_name, net_balance: Math.round(net * 100) / 100 };
+      const result = await buildIncomeStatement(clientId, {
+        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
+        year: typeof req.query.year === 'string' ? req.query.year : undefined,
+        month: typeof req.query.month === 'string' ? req.query.month : undefined,
+        comparePrevious: req.query.comparePrevious === 'true',
       });
-
-      const netOperatingRevenue = Math.round((operatingIncome - salesReturns) * 100) / 100;
-      const grossProfit = Math.round((netOperatingRevenue - costOfSales) * 100) / 100;
-      const totalOpExpenses = Math.round((adminExpenses + salesExpenses) * 100) / 100;
-      const operatingProfit = Math.round((grossProfit - totalOpExpenses) * 100) / 100;
-      const netIncomeBeforeTaxes = Math.round((operatingProfit + nonOperatingIncome - financialExpenses) * 100) / 100;
-
-      res.json({
-        success: true,
-        period: month ? `${year}-${String(month).padStart(2, '0')}` : `${year}`,
-        summary: {
-          operatingIncome: Math.round(operatingIncome * 100) / 100,
-          salesReturns: Math.round(salesReturns * 100) / 100,
-          netOperatingRevenue,
-          costOfSales: Math.round(costOfSales * 100) / 100,
-          grossProfit,
-          grossMarginPct: netOperatingRevenue > 0 ? Math.round((grossProfit / netOperatingRevenue) * 1000) / 10 : 0,
-          adminExpenses: Math.round(adminExpenses * 100) / 100,
-          salesExpenses: Math.round(salesExpenses * 100) / 100,
-          totalOpExpenses,
-          operatingProfit,
-          nonOperatingIncome: Math.round(nonOperatingIncome * 100) / 100,
-          financialExpenses: Math.round(financialExpenses * 100) / 100,
-          netIncomeBeforeTaxes,
-          netMarginPct: netOperatingRevenue > 0 ? Math.round((netIncomeBeforeTaxes / netOperatingRevenue) * 1000) / 10 : 0,
-        },
-        accounts: lines,
-      });
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // 6. BALANCE GENERAL (ECUACIÓN PATRIMONIAL CLASES 1, 2, 3)
+  // 6. BALANCE GENERAL (ECUACIÓN PATRIMONIAL CLASES 1, 2, 3 + RESULTADOS)
   app.get('/api/clients/:clientId/accounting/balance-sheet', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const clientId = String(req.params.clientId);
-      const asOfDate = typeof req.query.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(req.query.asOfDate)
-        ? req.query.asOfDate.slice(0, 10)
-        : getTenantLocalDateStr('America/Bogota');
-
-      const resAccs = await pool.query(
-        `SELECT l.puc_code, MAX(l.account_name) as account_name,
-                COALESCE(SUM(l.debit), 0)::numeric as total_debit,
-                COALESCE(SUM(l.credit), 0)::numeric as total_credit
-         FROM accounting_entry_lines l
-         JOIN accounting_entries ae ON l.entry_id = ae.id
-         WHERE ae.client_id = $1 AND ae.status = 'posted' AND ae.entry_date <= $2::date
-         GROUP BY l.puc_code
-         ORDER BY l.puc_code ASC`,
-        [clientId, asOfDate]
-      );
-
-      const assets: any[] = [];
-      const liabilities: any[] = [];
-      const equity: any[] = [];
-      let totalAssets = 0;
-      let totalLiabilities = 0;
-      let totalEquityAccounts = 0;
-      let netProfitYtd = 0;
-
-      for (const r of resAccs.rows) {
-        const code = String(r.puc_code);
-        const deb = Number(r.total_debit || 0);
-        const cred = Number(r.total_credit || 0);
-        if (code.startsWith('1')) {
-          const bal = Math.round((deb - cred) * 100) / 100;
-          if (Math.abs(bal) > 0.01) {
-            assets.push({ puc_code: code, account_name: r.account_name, balance: bal });
-            totalAssets += bal;
-          }
-        } else if (code.startsWith('2')) {
-          const bal = Math.round((cred - deb) * 100) / 100;
-          if (Math.abs(bal) > 0.01) {
-            liabilities.push({ puc_code: code, account_name: r.account_name, balance: bal });
-            totalLiabilities += bal;
-          }
-        } else if (code.startsWith('3')) {
-          const bal = Math.round((cred - deb) * 100) / 100;
-          if (Math.abs(bal) > 0.01) {
-            equity.push({ puc_code: code, account_name: r.account_name, balance: bal });
-            totalEquityAccounts += bal;
-          }
-        } else if (code.startsWith('4')) {
-          netProfitYtd += cred - deb;
-        } else if (code.startsWith('5') || code.startsWith('6')) {
-          netProfitYtd -= deb - cred;
-        }
-      }
-
-      netProfitYtd = Math.round(netProfitYtd * 100) / 100;
-      const totalEquity = Math.round((totalEquityAccounts + netProfitYtd) * 100) / 100;
-
-      res.json({
-        success: true,
-        asOfDate,
-        assets,
-        liabilities,
-        equity,
-        summary: {
-          totalAssets: Math.round(totalAssets * 100) / 100,
-          totalLiabilities: Math.round(totalLiabilities * 100) / 100,
-          totalEquityAccounts: Math.round(totalEquityAccounts * 100) / 100,
-          netProfitAccumulated: netProfitYtd,
-          totalEquity,
-          accountingDifference: Math.round((totalAssets - (totalLiabilities + totalEquity)) * 100) / 100,
-        },
+      const result = await buildBalanceSheet(clientId, {
+        asOfDate: typeof req.query.asOfDate === 'string' ? req.query.asOfDate : undefined,
+        compareAsOfDate: typeof req.query.compareAsOfDate === 'string' ? req.query.compareAsOfDate : undefined,
       });
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -811,8 +718,10 @@ export function registerAccountingLedgersAndExogenaRoutes(app: Express) {
         return res.status(400).json({ success: false, error: 'El monto del pago o abono CxP debe ser mayor a cero.' });
       }
 
-      const normalizedType: 'expense' | 'purchase_order' | 'manual' =
-        payable_type === 'expense' || payable_type === 'purchase_order' ? payable_type : 'manual';
+      const normalizedType: 'expense' | 'purchase_order' | 'support_document' | 'manual' =
+        payable_type === 'expense' || payable_type === 'purchase_order' || payable_type === 'support_document'
+          ? payable_type
+          : 'manual';
 
       const entry = await recordPayablePaymentEntry({
         clientId,

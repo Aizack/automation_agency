@@ -19,6 +19,14 @@ import {
   parseScheduledDateTimeBogota,
   sanitizeTemplateParamText,
 } from '../services/scheduledMessageService';
+import {
+  checkWhatsAppPhoneRateLimit,
+  resetWhatsAppRateLimitForTest,
+} from '../services/whatsappRateLimitService';
+import {
+  signTemporaryDownloadToken,
+  verifyTemporaryDownloadToken,
+} from '../services/signedDownloadService';
 import { phoneMatchesNormalized } from '../services/humanTakeoverContextService';
 import crypto from 'crypto';
 import { TimeoutError, withTimeout } from '../utils/withTimeout';
@@ -303,6 +311,25 @@ async function runEvals() {
       normalizePhoneForSchedule("304 624 7664") === "573046247664" &&
       !sanitizeTemplateParamText("Linea 1\nLinea 2\t\t  extra").includes("\n"),
     "ScheduledQueue: parseo Bogota -05:00, normalización E.164 y sanitización de parámetros Meta"
+  );
+
+  resetWhatsAppRateLimitForTest();
+  let rlBlocked = false;
+  const baseNow = Date.now();
+  for (let i = 0; i < 18; i++) {
+    const r = checkWhatsAppPhoneRateLimit("tenant_test", "573001112233", { now: baseNow + i * 1000 });
+    if (!r.allowed) rlBlocked = true;
+  }
+  const signedTok = signTemporaryDownloadToken({ clientId: "tenant_test", resourceType: "invoice_pdf", resourceId: "inv_123", ttlSeconds: 900 });
+  const verifiedTok = verifyTemporaryDownloadToken(signedTok);
+  const tamperedTok = verifyTemporaryDownloadToken(`${signedTok}x`);
+  assert(
+    rlBlocked &&
+      verifiedTok !== null &&
+      verifiedTok.clientId === "tenant_test" &&
+      verifiedTok.resourceId === "inv_123" &&
+      tamperedTok === null,
+    "WhatsApp RateLimit por teléfono + SignedDownloadToken HMAC con TTL 15m"
   );
   assert(
     !isExplicitHumanTakeoverRequest(

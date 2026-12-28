@@ -6,17 +6,34 @@ import {
   ensureBankSubaccountForBank,
   isPeriodLocked,
   JournalLineInput,
+  recordBankOpeningBalanceEntry,
   reverseEntryForSource,
 } from './accountingService';
 import { resolveExpenseCategoryMeta, seedAccountingAccountsForClient } from '../data/pucColombiaSeed';
 
 async function resolveValidPucCode(clientId: string, candidate: string, fallback: string): Promise<string> {
+  const cntRes = await pool.query(
+    `SELECT COUNT(*)::int AS cnt FROM accounting_accounts WHERE client_id = $1`,
+    [clientId]
+  );
+  if ((cntRes.rows[0]?.cnt || 0) === 0) {
+    await seedAccountingAccountsForClient(clientId);
+  }
   const res = await pool.query(
     `SELECT puc_code, allows_entries FROM accounting_accounts WHERE client_id = $1 AND puc_code = $2 LIMIT 1`,
     [clientId, candidate]
   );
   if (res.rows[0]?.allows_entries) return candidate;
   return fallback;
+}
+
+export function resolveSupportDocWithholdingPuc(expensePucCode: string): string {
+  const code = String(expensePucCode || '').trim();
+  if (code.startsWith('5110')) return '236515';
+  if (code.startsWith('5135') || code.startsWith('5145')) return '236525';
+  if (code.startsWith('5120')) return '236530';
+  if (code.startsWith('5195') || code.startsWith('6135')) return '236540';
+  return '236540';
 }
 
 async function resolveClientFiscalRegime(clientId: string): Promise<string> {
@@ -1018,7 +1035,7 @@ export async function recordLoanPaymentEntry(params: {
  */
 export async function recordPayablePaymentEntry(params: {
   clientId: string;
-  payableType: 'expense' | 'purchase_order' | 'manual';
+  payableType: 'expense' | 'purchase_order' | 'support_document' | 'manual';
   payableId?: string | null;
   payablePucCode?: string;
   amount: number;
@@ -1116,6 +1133,47 @@ export async function recordPayablePaymentEntry(params: {
     thirdDocNum = thirdDocNum || po.document_number || undefined;
     refLabel = po.supplier_invoice_number || po.order_number || 'OC';
     if (!params.payablePucCode) debitPuc = '220505';
+  } else if (params.payableType === 'support_document' && params.payableId) {
+    const dsRes = await pool.query(
+      `SELECT id, document_number, concept, status, payment_status, payment_method,
+              COALESCE(NULLIF(total_amount, 0), net_payable_amount) AS net_total,
+              COALESCE(paid_amount, 0) AS paid_amount,
+              puc_code, provider_name, provider_doc_type, provider_doc_number
+       FROM support_documents WHERE id = $1 AND client_id = $2 LIMIT 1`,
+      [params.payableId, params.clientId]
+    );
+    const ds = dsRes.rows[0];
+    if (!ds) throw new Error('Documento Soporte por pagar no encontrado.');
+    if (String(ds.status || '').toLowerCase() === 'annulled') {
+      throw new Error('No se puede abonar CxP a un Documento Soporte anulado.');
+    }
+    const effDsStatus = String(
+      ds.payment_status ||
+        (['por_pagar', 'credito'].includes(String(ds.payment_method || '').toLowerCase().trim())
+          ? 'por_pagar'
+          : 'pagado')
+    ).toLowerCase();
+    const remainingDs = Math.max(0, Math.round((Number(ds.net_total || 0) - Number(ds.paid_amount || 0)) * 100) / 100);
+    if (effDsStatus !== 'por_pagar' || remainingDs <= 0.01) {
+      throw new Error('Este Documento Soporte no tiene saldo pendiente por pagar.');
+    }
+    if (cleanAmount > remainingDs + 1) {
+      throw new Error(`El pago ($${cleanAmount.toLocaleString('es-CO')}) supera el saldo pendiente del Documento Soporte ($${remainingDs.toLocaleString('es-CO')}).`);
+    }
+    thirdName = thirdName || ds.provider_name || undefined;
+    thirdDocType = ds.provider_doc_type || thirdDocType;
+    thirdDocNum = thirdDocNum || ds.provider_doc_number || undefined;
+    refLabel = `${ds.document_number} - ${ds.concept}`;
+    if (!params.payablePucCode) {
+      const dsPuc = String(ds.puc_code || '');
+      debitPuc = dsPuc.startsWith('5110')
+        ? '233525'
+        : dsPuc.startsWith('5120')
+          ? '233540'
+          : dsPuc.startsWith('5135')
+            ? '233550'
+            : '233595';
+    }
   }
 
   debitPuc = await resolveValidPucCode(params.clientId, debitPuc, params.payableType === 'purchase_order' ? '220505' : '233595');
@@ -1171,6 +1229,30 @@ export async function recordPayablePaymentEntry(params: {
     if (updPoRes.rows.length === 0) {
       throw new Error('Conflicto de concurrencia o saldo insuficiente al aplicar el pago a la orden de compra.');
     }
+  } else if (params.payableType === 'support_document' && params.payableId) {
+    const updDsRes = await pool.query(
+      `UPDATE support_documents
+       SET paid_amount = COALESCE(paid_amount, 0) + $3,
+           payment_status = CASE
+             WHEN (COALESCE(paid_amount, 0) + $3) >= (COALESCE(NULLIF(total_amount, 0), net_payable_amount) - 1)
+               THEN 'pagado'
+             ELSE 'por_pagar'
+           END,
+           paid_at = CASE
+             WHEN (COALESCE(paid_amount, 0) + $3) >= (COALESCE(NULLIF(total_amount, 0), net_payable_amount) - 1)
+               THEN CURRENT_TIMESTAMP
+             ELSE paid_at
+           END
+       WHERE id = $1 AND client_id = $2
+         AND COALESCE(status, 'registered') != 'annulled'
+         AND COALESCE(payment_status, 'por_pagar') = 'por_pagar'
+         AND (COALESCE(paid_amount, 0) + $3) <= (COALESCE(NULLIF(total_amount, 0), net_payable_amount) + 1)
+       RETURNING id`,
+      [params.payableId, params.clientId, cleanAmount]
+    );
+    if (updDsRes.rows.length === 0) {
+      throw new Error('Conflicto de concurrencia o saldo insuficiente al aplicar el pago al Documento Soporte.');
+    }
   }
 
   try {
@@ -1215,6 +1297,15 @@ export async function recordPayablePaymentEntry(params: {
                ELSE 'por_pagar'
              END,
              paid_at = CASE WHEN GREATEST(0, COALESCE(paid_amount, 0) - $3) >= (GREATEST(0, COALESCE(amount, 0) - COALESCE(withholding_amount, 0)) - 1) THEN paid_at ELSE NULL END
+         WHERE id = $1 AND client_id = $2`,
+        [params.payableId, params.clientId, cleanAmount]
+      ).catch(() => {});
+    } else if (params.payableType === 'support_document' && params.payableId) {
+      await pool.query(
+        `UPDATE support_documents
+         SET paid_amount = GREATEST(0, COALESCE(paid_amount, 0) - $3),
+             payment_status = 'por_pagar',
+             paid_at = NULL
          WHERE id = $1 AND client_id = $2`,
         [params.payableId, params.clientId, cleanAmount]
       ).catch(() => {});
@@ -1325,6 +1416,250 @@ export async function recordPayrollAccountingEntry(payrollRunId: string, clientI
     createdBy: createdBy || 'Nómina ERP',
     lines,
   });
+}
+
+/**
+ * Contabiliza el pago real de Nómina (DR 250505 Salarios por pagar / CR Banco o Caja)
+ * y opcionalmente el pago de Seguridad Social y Parafiscales (DR 237005/237006/237010/238030 / CR Banco o Caja).
+ */
+export async function recordPayrollPaymentEntry(params: {
+  clientId: string;
+  payrollRunId: string;
+  paymentMethod: string;
+  bankAccountId?: string | null;
+  paymentDate?: string;
+  includeSocialSecurity?: boolean;
+  reference?: string | null;
+  createdBy?: string | null;
+}) {
+  const runRes = await pool.query(
+    `SELECT * FROM payroll_runs WHERE id = $1 AND client_id = $2 LIMIT 1`,
+    [params.payrollRunId, params.clientId]
+  );
+  if (runRes.rows.length === 0) throw new Error('Corrida de nómina no encontrada.');
+  const run = runRes.rows[0];
+  if (run.status === 'draft' || run.status === 'annulled') {
+    throw new Error('Debes cerrar y causar la nómina antes de registrar su pago.');
+  }
+
+  const effDate = params.paymentDate || getTenantLocalDateStr('America/Bogota');
+  if (await isPeriodLocked(params.clientId, effDate.slice(0, 7))) {
+    throw new Error(`El período contable ${effDate.slice(0, 7)} está cerrado.`);
+  }
+
+  const itemsRes = await pool.query(
+    `SELECT * FROM payroll_run_items WHERE payroll_run_id = $1 AND dian_status != 'excluded_services'`,
+    [params.payrollRunId]
+  );
+  if (itemsRes.rows.length === 0) throw new Error('No hay empleados liquidados en esta nómina.');
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  let totalNetSalaries = 0;
+  let totalEps = 0;
+  let totalArl = 0;
+  let totalParaf = 0;
+  let totalAfp = 0;
+
+  for (const item of itemsRes.rows) {
+    const b = typeof item.breakdown === 'string' ? JSON.parse(item.breakdown || '{}') : item.breakdown || {};
+    const empContrib = b.employer_contributions || {};
+    totalNetSalaries = r2(totalNetSalaries + Number(item.net_payment || 0));
+    totalEps = r2(totalEps + Number(item.health_deduction || 0) + Number(empContrib.health || 0));
+    totalArl = r2(totalArl + Number(empContrib.arl || 0));
+    totalParaf = r2(totalParaf + Number(empContrib.caja_compensacion || 0) + Number(empContrib.sena || 0) + Number(empContrib.icbf || 0));
+    totalAfp = r2(totalAfp + Number(item.pension_deduction || 0) + Number(empContrib.pension || 0));
+  }
+
+  const method = String(params.paymentMethod || 'transferencia').toLowerCase();
+  const creditPuc =
+    method === 'efectivo' || method === 'caja'
+      ? '110505'
+      : await resolveBankPucForPayment(params.clientId, params.bankAccountId);
+
+  const lines: JournalLineInput[] = [];
+  if (totalNetSalaries > 0) {
+    lines.push({
+      puc_code: '250505',
+      debit: totalNetSalaries,
+      credit: 0,
+      line_notes: `Pago salarios netos nómina ${run.period_month_year}`,
+    });
+  }
+
+  let totalOutflow = totalNetSalaries;
+  if (params.includeSocialSecurity) {
+    if (totalEps > 0) {
+      lines.push({ puc_code: '237005', debit: totalEps, credit: 0, line_notes: `Pago PILA EPS ${run.period_month_year}` });
+      totalOutflow = r2(totalOutflow + totalEps);
+    }
+    if (totalArl > 0) {
+      lines.push({ puc_code: '237006', debit: totalArl, credit: 0, line_notes: `Pago PILA ARL ${run.period_month_year}` });
+      totalOutflow = r2(totalOutflow + totalArl);
+    }
+    if (totalParaf > 0) {
+      lines.push({ puc_code: '237010', debit: totalParaf, credit: 0, line_notes: `Pago Parafiscales ${run.period_month_year}` });
+      totalOutflow = r2(totalOutflow + totalParaf);
+    }
+    if (totalAfp > 0) {
+      lines.push({ puc_code: '238030', debit: totalAfp, credit: 0, line_notes: `Pago PILA AFP/FSP ${run.period_month_year}` });
+      totalOutflow = r2(totalOutflow + totalAfp);
+    }
+  }
+
+  if (totalOutflow <= 0) throw new Error('El monto total de pago de nómina es $0.');
+
+  lines.push({
+    puc_code: creditPuc,
+    debit: 0,
+    credit: totalOutflow,
+    line_notes: `Desembolso nómina ${run.period_month_year}${params.reference ? ` Ref: ${params.reference}` : ''}`,
+  });
+
+  const paymentSourceId = crypto.randomUUID();
+  return createJournalEntry({
+    clientId: params.clientId,
+    entryDate: effDate,
+    sourceType: 'payroll_payment',
+    sourceId: paymentSourceId,
+    description: `Pago Nómina ${run.period_month_year}${params.includeSocialSecurity ? ' + PILA' : ''}${params.reference ? ` (${params.reference})` : ''}`,
+    createdBy: params.createdBy || 'Tesorería Nómina',
+    lines,
+  });
+}
+
+export async function recordTreasuryTransferAccountingEntry(transferId: string, clientId: string, createdBy?: string | null) {
+  const res = await pool.query(
+    `SELECT *, TO_CHAR(transfer_date, 'YYYY-MM-DD') AS eff_date FROM treasury_transfers WHERE id = $1 AND client_id = $2 LIMIT 1`,
+    [transferId, clientId]
+  );
+  if (res.rows.length === 0) return null;
+  const tr = res.rows[0];
+  if (tr.status !== 'active') return null;
+
+  const amt = Math.round(Number(tr.amount || 0) * 100) / 100;
+  if (amt <= 0) return null;
+
+  const effDate = tr.eff_date || getTenantLocalDateStr('America/Bogota');
+  if (await isPeriodLocked(clientId, effDate.slice(0, 7))) return null;
+
+  const destPuc = await resolveValidPucCode(clientId, tr.destination_puc_code || '112005', '112005');
+  const srcPuc = await resolveValidPucCode(clientId, tr.source_puc_code || '110505', '110505');
+
+  const entry = await createJournalEntry({
+    clientId,
+    entryDate: effDate,
+    sourceType: 'treasury_transfer',
+    sourceId: tr.id,
+    description: `Traslado Tesorería (${tr.source_type || 'caja_a_banco'}) -> ${tr.destination_label}${tr.reference_number ? ` Ref: ${tr.reference_number}` : ''}`,
+    createdBy: createdBy || tr.created_by_user_name || 'Tesorería ERP',
+    lines: [
+      { puc_code: destPuc, debit: amt, credit: 0, line_notes: `Ingreso traslado: ${tr.destination_label}` },
+      { puc_code: srcPuc, debit: 0, credit: amt, line_notes: `Salida traslado desde ${srcPuc}` },
+    ],
+  });
+  if (entry?.id) {
+    await pool.query(`UPDATE treasury_transfers SET accounting_entry_id = $1 WHERE id = $2`, [entry.id, tr.id]).catch(() => {});
+  }
+  return entry;
+}
+
+export async function recordSupportDocumentAccountingEntry(docId: string, clientId: string, createdBy?: string | null) {
+  const res = await pool.query(
+    `SELECT *, TO_CHAR(issue_date, 'YYYY-MM-DD') AS eff_date FROM support_documents WHERE id = $1 AND client_id = $2 LIMIT 1`,
+    [docId, clientId]
+  );
+  if (res.rows.length === 0) return null;
+  const doc = res.rows[0];
+  if (doc.status === 'annulled') return null;
+
+  const subtotal = Math.round(Number(doc.subtotal || 0) * 100) / 100;
+  if (subtotal <= 0) return null;
+
+  const effDate = doc.eff_date || getTenantLocalDateStr('America/Bogota');
+  if (await isPeriodLocked(clientId, effDate.slice(0, 7))) return null;
+
+  const expensePuc = await resolveValidPucCode(clientId, doc.puc_code || '511030', '511030');
+  const wAmt = Math.round(Number(doc.withholding_amount || 0) * 100) / 100;
+  const iAmt = Math.round(Number(doc.ica_amount || 0) * 100) / 100;
+  const netTotal = Math.round(Math.max(0, subtotal - wAmt - iAmt) * 100) / 100;
+
+  const pm = String(doc.payment_method || 'efectivo').toLowerCase();
+  let creditAccount = '110505';
+  if (pm === 'transferencia' || pm === 'banco' || pm === 'nequi' || pm === 'daviplata') {
+    creditAccount = await resolveBankPucForPayment(clientId, doc.bank_account_id);
+  } else if (pm === 'por_pagar' || pm === 'credito') {
+    creditAccount = expensePuc.startsWith('5110')
+      ? '233525'
+      : expensePuc.startsWith('5120')
+        ? '233540'
+        : expensePuc.startsWith('5135')
+          ? '233550'
+          : '233595';
+  }
+
+  const wPuc = await resolveValidPucCode(clientId, resolveSupportDocWithholdingPuc(expensePuc), '236540');
+
+  const lines: JournalLineInput[] = [
+    {
+      puc_code: expensePuc,
+      debit: subtotal,
+      credit: 0,
+      line_notes: doc.description || `Documento Soporte ${doc.document_number}`,
+      third_party_doc_type: doc.provider_doc_type || 'CC',
+      third_party_doc_number: doc.provider_doc_number || '222222222',
+      third_party_name: doc.provider_name || 'Proveedor',
+      base_amount: subtotal,
+    },
+  ];
+  if (wAmt > 0) {
+    lines.push({
+      puc_code: wPuc,
+      debit: 0,
+      credit: wAmt,
+      line_notes: `Retefuente ${doc.withholding_rate || 0}% DS ${doc.document_number}`,
+      third_party_doc_type: doc.provider_doc_type || 'CC',
+      third_party_doc_number: doc.provider_doc_number || '222222222',
+      third_party_name: doc.provider_name || 'Proveedor',
+      base_amount: subtotal,
+    });
+  }
+  if (iAmt > 0) {
+    lines.push({
+      puc_code: '236805',
+      debit: 0,
+      credit: iAmt,
+      line_notes: `ReteICA ${doc.ica_rate || 0}x1000 DS ${doc.document_number}`,
+      third_party_doc_type: doc.provider_doc_type || 'CC',
+      third_party_doc_number: doc.provider_doc_number || '222222222',
+      third_party_name: doc.provider_name || 'Proveedor',
+      base_amount: subtotal,
+    });
+  }
+  if (netTotal > 0) {
+    lines.push({
+      puc_code: creditAccount,
+      debit: 0,
+      credit: netTotal,
+      line_notes: `Neto DS ${doc.document_number}`,
+      third_party_doc_type: doc.provider_doc_type || 'CC',
+      third_party_doc_number: doc.provider_doc_number || '222222222',
+      third_party_name: doc.provider_name || 'Proveedor',
+    });
+  }
+
+  const entry = await createJournalEntry({
+    clientId,
+    entryDate: effDate,
+    sourceType: 'support_document',
+    sourceId: doc.id,
+    description: `Documento Soporte ${doc.document_number} - ${doc.provider_name}`,
+    createdBy: createdBy || doc.created_by || 'Documento Soporte ERP',
+    lines,
+  });
+  if (entry?.id) {
+    await pool.query(`UPDATE support_documents SET accounting_entry_id = $1 WHERE id = $2`, [entry.id, doc.id]).catch(() => {});
+  }
+  return entry;
 }
 
 export async function recordAssetPurchaseEntry(investmentId: string, clientId: string, createdBy?: string | null) {
@@ -1443,14 +1778,64 @@ export async function backfillAccountingEntriesForClient(clientId: string, creat
   );
   for (const r of loans.rows) await tryPost(`Loan ${r.bank_name}`, () => recordLoanDisbursementEntry(r.id, clientId, createdBy));
 
-  // 6. Nóminas cerradas sin asiento contable
+  // 6. Nóminas cerradas / en transmisión sin asiento contable
   const payrollRuns = await pool.query(
     `SELECT id, period_month_year FROM payroll_runs
-     WHERE client_id = $1 AND status IN ('closed', 'completed')
+     WHERE client_id = $1 AND status IN ('closed', 'completed', 'transmitting')
        AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'payroll_run' AND ae.source_id::text = payroll_runs.id::text AND ae.status = 'posted')`,
     [clientId]
   );
   for (const r of payrollRuns.rows) await tryPost(`Nómina ${r.period_month_year}`, () => recordPayrollAccountingEntry(r.id, clientId, createdBy));
+
+  // 7. Traslados / Transferencias de Tesorería activos sin asiento contable
+  const transfers = await pool.query(
+    `SELECT id, destination_label FROM treasury_transfers
+     WHERE client_id = $1 AND status = 'active'
+       AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'treasury_transfer' AND ae.source_id::text = treasury_transfers.id::text AND ae.status = 'posted')
+     ORDER BY transfer_date ASC`,
+    [clientId]
+  );
+  for (const r of transfers.rows) await tryPost(`Traslado ${r.destination_label}`, () => recordTreasuryTransferAccountingEntry(r.id, clientId, createdBy));
+
+  // 8. Saldos iniciales de cuentas bancarias > 0 sin asiento de apertura
+  const openingBanks = await pool.query(
+    `SELECT id, bank_name, account_type, account_number, puc_code, initial_balance
+     FROM business_bank_accounts
+     WHERE client_id = $1 AND COALESCE(initial_balance, 0) > 0
+       AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'opening_balance' AND ae.source_id::text = business_bank_accounts.id::text AND ae.status = 'posted')`,
+    [clientId]
+  );
+  for (const b of openingBanks.rows) {
+    await tryPost(`Saldo Inicial ${b.bank_name}`, async () => {
+      const bankPuc =
+        b.puc_code ||
+        (await ensureBankSubaccountForBank({
+          clientId,
+          bankAccountId: b.id,
+          bankName: b.bank_name,
+          accountType: b.account_type,
+          accountNumber: b.account_number,
+        }));
+      return recordBankOpeningBalanceEntry({
+        clientId,
+        bankAccountId: b.id,
+        bankPucCode: bankPuc,
+        bankName: b.bank_name,
+        initialBalance: Number(b.initial_balance || 0),
+        createdBy: createdBy || 'Backfill NIIF',
+      });
+    });
+  }
+
+  // 9. Documentos Soporte activos sin asiento contable
+  const supportDocs = await pool.query(
+    `SELECT id, document_number FROM support_documents
+     WHERE client_id = $1 AND COALESCE(status, 'active') != 'annulled'
+       AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = support_documents.id::text AND ae.status = 'posted')
+     ORDER BY issue_date ASC`,
+    [clientId]
+  );
+  for (const r of supportDocs.rows) await tryPost(`DS ${r.document_number}`, () => recordSupportDocumentAccountingEntry(r.id, clientId, createdBy));
 
   return { posted, skippedLocked, errors: errors.slice(0, 15) };
 }

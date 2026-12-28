@@ -70,7 +70,8 @@ export class ERPBridgeService {
       }
 
       let query = `
-        SELECT i.invoice_number,
+        SELECT i.id,
+               i.invoice_number,
                i.customer_name,
                i.customer_document_number,
                i.customer_phone,
@@ -116,6 +117,7 @@ export class ERPBridgeService {
         success: true,
         count: res.rows.length,
         invoices: res.rows.map((row) => ({
+          id: row.id,
           numeroFactura: row.invoice_number,
           cliente: row.customer_name,
           montoTotal: Number(row.total_amount),

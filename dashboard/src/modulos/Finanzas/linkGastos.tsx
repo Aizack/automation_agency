@@ -26,6 +26,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [accountingWarning, setAccountingWarning] = useState<string | null>(null);
   const [uploadingReceiptId, setUploadingReceiptId] = useState<string | null>(null);
 
   // Determinar rol del usuario actual
@@ -123,7 +124,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
       return;
     }
     if (!expenseCategory) {
-      alert('Selecciona explícitamente la categoría contable PUC del gasto.');
+      alert('Selecciona explícitamente la categoría contable NIIF del gasto.');
       return;
     }
 
@@ -188,7 +189,8 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
         setExpenseType('ocasional');
         setExpenseCategory('');
         setExpensePaymentMethod('transferencia');
-        setSuccessMessage('¡Gasto registrado y clasificado en PUC exitosamente!');
+        setAccountingWarning(json.accounting_warning || null);
+        setSuccessMessage('¡Gasto registrado y clasificado bajo NIIF exitosamente!');
         setTimeout(() => setSuccessMessage(null), 4000);
         if (modalOnlyMode) {
           modalOnlyMode.onCreated?.();
@@ -310,6 +312,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
       const json = await res.json();
       if (json.success) {
         setEditingExpense(null);
+        setAccountingWarning(json.accounting_warning || null);
         setSuccessMessage('¡Gasto actualizado correctamente!');
         setTimeout(() => setSuccessMessage(null), 4000);
         fetchExpenses();
@@ -355,7 +358,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
         { header: 'Fecha', accessor: (e) => e.effective_date || e.expense_date || '' },
         { header: 'Tipo', accessor: (e) => (e.expense_type === 'fijo' ? 'Fijo' : 'Ocasional') },
         { header: 'Categoría', accessor: (e) => e.category_label || getCategoryLabel(e.category) },
-        { header: 'PUC', accessor: (e) => e.puc_code || '' },
+        { header: 'Cód. NIIF', accessor: (e) => e.puc_code || '' },
         { header: 'Concepto', accessor: (e) => e.concept },
         { header: 'Tercero / Proveedor', accessor: (e) => e.supplier_name || '' },
         { header: 'NIT/CC Tercero', accessor: (e) => e.supplier_document || '' },
@@ -528,6 +531,26 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
                 onChange={(e) => setExpenseConcept(e.target.value)}
                 className="w-full bg-[#FAF8F5] border border-[#E2DFD7] focus:bg-white rounded-none p-2.5 text-xs text-[#161616] outline-none focus:border-[#161616] transition-colors font-sans"
               />
+              {/consignaci[oó]n|traslado|transferencia\s+bancaria/i.test(expenseConcept) && (
+                <div className="p-2.5 bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span>
+                    <strong>⚠️ Movimiento entre cuentas propias:</strong> Una consignación o traslado bancario NO es un gasto (NIIF 5195); debe registrarse como <strong>Traslado de Tesorería</strong> para no distorsionar tu utilidad.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsTransferModalOpen(true)}
+                    className="shrink-0 px-2.5 py-1 bg-[#161616] text-white text-[10px] font-mono font-bold uppercase cursor-pointer border-0"
+                  >
+                    Abrir Traslado Bancario →
+                  </button>
+                </div>
+              )}
+              {accountingWarning && (
+                <div className="p-2.5 bg-red-50 border border-red-300 text-red-800 text-[11px] font-mono flex items-center justify-between gap-2">
+                  <span>⚠️ {accountingWarning}</span>
+                  <button type="button" onClick={() => setAccountingWarning(null)} className="text-red-700 font-bold bg-transparent border-0 cursor-pointer">✕</button>
+                </div>
+              )}
             </div>
 
             {/* Método de Pago del Gasto */}
@@ -599,7 +622,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Categoría PUC obligatoria sin preselección */}
               <div className="space-y-1">
-                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Categoría PUC *</label>
+                <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E]">Categoría NIIF *</label>
                 <select
                   required
                   value={expenseCategory}
@@ -638,7 +661,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
 
             {expenseCategory === 'honorarios_medicos' && (
               <div className="bg-amber-50 border border-amber-300 p-2.5 text-[11px] text-amber-900">
-                <strong>💡 Honorarios / Consultas Médicas (PUC 511030 / DIAN 5002):</strong> Si contratas profesional independiente No Responsable de IVA, recuerda ingresar su cédula abajo y emitir su Documento Soporte DIAN para que sea 100% deducible.
+                <strong>💡 Honorarios / Consultas Médicas (NIIF 511030 / DIAN 5002):</strong> Si contratas profesional independiente No Responsable de IVA, recuerda ingresar su cédula abajo y emitir su Documento Soporte DIAN para que sea 100% deducible.
               </div>
             )}
 
@@ -928,7 +951,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
                         </span>
                         {item.puc_code && (
                           <span className="text-[9px] font-mono font-bold text-[#161616] px-1.5 py-0.5 bg-[#EFECE6] border border-[#D4CFC5]">
-                            PUC {item.puc_code}
+                            NIIF {item.puc_code}
                           </span>
                         )}
                         {item.status === 'annulled' && (
@@ -1220,7 +1243,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
               {/* Tercero, Factura y Campos Fiscales PUC / Retefuente / Banco */}
               <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-3 space-y-2.5">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#76746E] block">
-                  Tercero, PUC & Retenciones Fiscales
+                  Tercero, NIIF &amp; Retenciones Fiscales
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
@@ -1256,7 +1279,7 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   <div>
-                    <label className="block text-[9px] font-mono uppercase text-[#76746E] mb-0.5">Código PUC</label>
+                    <label className="block text-[9px] font-mono uppercase text-[#76746E] mb-0.5">Código NIIF</label>
                     <input
                       type="text"
                       disabled={!isAdminUser}

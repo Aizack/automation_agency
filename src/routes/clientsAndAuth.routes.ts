@@ -821,7 +821,8 @@ app.put('/api/clients/:clientId/profile-settings', authenticateToken as any, aut
     const { clientId } = req.params;
     const {
       name, nit, address, phone_number, email, invoice_footer, category, person_type,
-      tax_regime, default_tax_rate, prices_include_tax, is_withholding_agent, municipality_code, ciiu_code
+      tax_regime, default_tax_rate, prices_include_tax, is_withholding_agent, municipality_code, ciiu_code,
+      legal_representative_name, legal_representative_doc, accountant_name, accountant_tp
     } = req.body;
 
     await pool.query(`
@@ -840,8 +841,12 @@ app.put('/api/clients/:clientId/profile-settings', authenticateToken as any, aut
           prices_include_tax = COALESCE($11, prices_include_tax),
           is_withholding_agent = COALESCE($12, is_withholding_agent),
           municipality_code = COALESCE($13, municipality_code),
-          ciiu_code = COALESCE($14, ciiu_code)
-      WHERE id = $15
+          ciiu_code = COALESCE($14, ciiu_code),
+          legal_representative_name = $15,
+          legal_representative_doc = $16,
+          accountant_name = $17,
+          accountant_tp = $18
+      WHERE id = $19
     `, [
       name || null, 
       nit || null, 
@@ -857,6 +862,10 @@ app.put('/api/clients/:clientId/profile-settings', authenticateToken as any, aut
       is_withholding_agent !== undefined ? Boolean(is_withholding_agent) : null,
       municipality_code || null,
       ciiu_code || null,
+      legal_representative_name ? String(legal_representative_name).trim() : null,
+      legal_representative_doc ? String(legal_representative_doc).trim() : null,
+      accountant_name ? String(accountant_name).trim() : null,
+      accountant_tp ? String(accountant_tp).trim() : null,
       clientId
     ]);
 

@@ -4,6 +4,8 @@ import { getClientTimeZone } from '../../../utils/dateTime';
 
 interface AccountingPucTreeAndLocksTabProps {
   clientId: string;
+  month?: number;
+  year?: number;
 }
 
 const getLocalDateStr = () =>
@@ -60,14 +62,19 @@ interface VoucherLine {
   line_notes: string;
 }
 
-export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTabProps> = ({ clientId }) => {
+export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTabProps> = ({ clientId, month, year }) => {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [locks, setLocks] = useState<any[]>([]);
   const [classFilter, setClassFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [isChildSharedNit, setIsChildSharedNit] = useState(false);
+  const [periodMode, setPeriodMode] = useState<'month' | 'all'>('month');
   const [expandedCodes, setExpandedCodes] = useState<Set<string>>(() => new Set());
   const [showInactive, setShowInactive] = useState(true);
+  const [lockPreview, setLockPreview] = useState<any | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
 
   // Nueva cuenta PUC
   const [newCode, setNewCode] = useState('');
@@ -107,30 +114,81 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
   ]);
 
   // Cierre período (hora local tenant Colombia, sin UTC)
-  const [lockPeriod, setLockPeriod] = useState(() => getLocalDateStr().slice(0, 7));
+  const selectedPeriodYm =
+    year && month ? `${year}-${String(month).padStart(2, '0')}` : getLocalDateStr().slice(0, 7);
+  const [lockPeriod, setLockPeriod] = useState(() => selectedPeriodYm);
+
+  useEffect(() => {
+    if (year && month) {
+      setLockPeriod(`${year}-${String(month).padStart(2, '0')}`);
+    }
+  }, [year, month]);
 
   const formatCOP = (val: number) =>
     new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(val || 0);
 
+  const loadLockPreview = async (periodToLoad: string) => {
+    try {
+      setLoadingPreview(true);
+      const res = await fetch(`/api/clients/${clientId}/accounting/period-locks/preview?period=${encodeURIComponent(periodToLoad)}`);
+      const json = await res.json();
+      if (json.success) setLockPreview(json);
+    } catch {
+      setLockPreview(null);
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
   const loadAll = async () => {
     try {
       setLoading(true);
+      const periodQuery = periodMode === 'month' ? `&period=${encodeURIComponent(selectedPeriodYm)}` : '';
       const [accRes, lockRes] = await Promise.all([
-        fetch(`/api/clients/${clientId}/accounting/accounts?include_inactive=true`),
+        fetch(`/api/clients/${clientId}/accounting/accounts?include_inactive=true${periodQuery}`),
         fetch(`/api/clients/${clientId}/accounting/period-locks`),
       ]);
       const accJson = await accRes.json();
       const lockJson = await lockRes.json();
-      if (accJson.success) setAccounts(accJson.accounts || []);
+      if (accJson.success) {
+        setAccounts(accJson.accounts || []);
+        setIsChildSharedNit(Boolean(accJson.isChildSharedNit));
+      }
       if (lockJson.success) setLocks(lockJson.locks || []);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSyncBackfill = async () => {
+    try {
+      setSyncing(true);
+      const res = await fetch(`/api/clients/${clientId}/accounting/backfill`, { method: 'POST' });
+      const json = await res.json();
+      if (json.success) {
+        const posted = Number(json.posted || 0);
+        const skipped = Number(json.skippedLocked || 0);
+        alert(
+          `Sincronización NIIF completada: ${posted} asiento(s) contabilizado(s)${skipped > 0 ? `, ${skipped} omitido(s) por período cerrado` : ''}.`
+        );
+        await Promise.all([loadAll(), loadLockPreview(lockPeriod)]);
+      } else {
+        alert(json.error || 'No se pudo sincronizar movimientos NIIF.');
+      }
+    } catch {
+      alert('Error de conexión sincronizando movimientos NIIF.');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   useEffect(() => {
     loadAll();
-  }, [clientId]);
+  }, [clientId, periodMode, selectedPeriodYm]);
+
+  useEffect(() => {
+    loadLockPreview(lockPeriod);
+  }, [clientId, lockPeriod]);
 
   const visibleBaseAccounts = useMemo(
     () => (showInactive ? accounts : accounts.filter((a) => a.is_active !== false)),
@@ -376,7 +434,7 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
         });
       }
     } else {
-      alert(json.error || 'No se pudo crear la subcuenta PUC.');
+      alert(json.error || 'No se pudo crear la subcuenta NIIF.');
     }
   };
 
@@ -424,7 +482,7 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
         setEditingAccount(null);
         loadAll();
       } else {
-        alert(json.error || 'No se pudo actualizar la cuenta PUC.');
+        alert(json.error || 'No se pudo actualizar la cuenta NIIF.');
       }
     } finally {
       setSavingEdit(false);
@@ -525,11 +583,82 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
               ))
             )}
           </div>
+
+          {/* Previsualización y Conciliación Real del Período a Cerrar */}
+          <div className="border-t border-[#E2DFD7] pt-3 space-y-2 text-[11px] font-mono">
+            <div className="flex items-center justify-between">
+              <span className="font-bold uppercase text-[#161616]">Conciliación previa ({lockPeriod})</span>
+              {lockPreview && (lockPreview.totalPendingCount > 0 || lockPreview.draftPayrollCount > 0) && (
+                <button
+                  type="button"
+                  onClick={handleSyncBackfill}
+                  disabled={syncing}
+                  className="px-2.5 py-1 bg-[#161616] text-white text-[10px] font-bold uppercase cursor-pointer border-0 disabled:opacity-50"
+                >
+                  {syncing ? 'Sincronizando...' : '⟳ Sincronizar pendientes del mes'}
+                </button>
+              )}
+            </div>
+            {loadingPreview ? (
+              <p className="text-[#76746E]">Calculando resumen del período...</p>
+            ) : lockPreview ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-2">
+                    <div className="text-[9px] text-[#76746E] uppercase">Ingresos (Cl. 4)</div>
+                    <div className="font-bold text-emerald-700">{formatCOP(lockPreview.totals?.income || 0)}</div>
+                  </div>
+                  <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-2">
+                    <div className="text-[9px] text-[#76746E] uppercase">Costos/Gastos (5-7)</div>
+                    <div className="font-bold text-[#D9381E]">{formatCOP(lockPreview.totals?.costsAndExpenses || 0)}</div>
+                  </div>
+                  <div className="bg-[#FAF8F5] border border-[#E2DFD7] p-2">
+                    <div className="text-[9px] text-[#76746E] uppercase">Resultado Mes</div>
+                    <div className={`font-bold ${(lockPreview.totals?.netResult || 0) >= 0 ? 'text-emerald-700' : 'text-[#D9381E]'}`}>
+                      {formatCOP(lockPreview.totals?.netResult || 0)}
+                    </div>
+                  </div>
+                </div>
+                {(lockPreview.totalPendingCount > 0 || lockPreview.draftPayrollCount > 0) && (
+                  <div className="p-2 bg-amber-50 border border-amber-300 text-amber-900">
+                    ⚠️ Atención antes de cerrar:
+                    {lockPreview.totalPendingCount > 0 && ` ${lockPreview.totalPendingCount} movimiento(s) sin asiento contable.`}
+                    {lockPreview.draftPayrollCount > 0 && ` ${lockPreview.draftPayrollCount} nómina(s) electrónica(s) en borrador (draft).`}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="p-1.5 bg-[#FAF8F5] border border-[#EFECE6]">
+                    FV: <strong>{lockPreview.modules?.invoices?.postedCount || 0}</strong> ok / <strong className={lockPreview.modules?.invoices?.pendingCount ? 'text-[#D9381E]' : ''}>{lockPreview.modules?.invoices?.pendingCount || 0}</strong> pend.
+                  </div>
+                  <div className="p-1.5 bg-[#FAF8F5] border border-[#EFECE6]">
+                    Gastos: <strong>{lockPreview.modules?.expenses?.postedCount || 0}</strong> ok / <strong className={lockPreview.modules?.expenses?.pendingCount ? 'text-[#D9381E]' : ''}>{lockPreview.modules?.expenses?.pendingCount || 0}</strong> pend.
+                  </div>
+                  <div className="p-1.5 bg-[#FAF8F5] border border-[#EFECE6]">
+                    Traslados: <strong>{lockPreview.modules?.treasuryTransfers?.postedCount || 0}</strong> ok / <strong className={lockPreview.modules?.treasuryTransfers?.pendingCount ? 'text-[#D9381E]' : ''}>{lockPreview.modules?.treasuryTransfers?.pendingCount || 0}</strong> pend.
+                  </div>
+                  <div className="p-1.5 bg-[#FAF8F5] border border-[#EFECE6]">
+                    Nómina: <strong>{lockPreview.modules?.payroll?.postedCount || 0}</strong> ok / <strong>{lockPreview.modules?.payroll?.draftCount || 0}</strong> draft
+                  </div>
+                  <div className="p-1.5 bg-[#FAF8F5] border border-[#EFECE6]">
+                    Doc. Soporte: <strong>{lockPreview.modules?.supportDocuments?.postedCount || 0}</strong> ok / <strong className={lockPreview.modules?.supportDocuments?.pendingCount ? 'text-[#D9381E]' : ''}>{lockPreview.modules?.supportDocuments?.pendingCount || 0}</strong> pend.
+                  </div>
+                  <div className="p-1.5 bg-[#FAF8F5] border border-[#EFECE6]">
+                    OC/Lab: <strong>{(lockPreview.modules?.purchaseOrders?.postedCount || 0) + (lockPreview.modules?.labJobs?.postedCount || 0)}</strong> ok / <strong>{(lockPreview.modules?.purchaseOrders?.pendingCount || 0) + (lockPreview.modules?.labJobs?.pendingCount || 0)}</strong> pend.
+                  </div>
+                </div>
+                {lockPreview.modules?.expenses?.breakdown && (
+                  <div className="text-[10px] text-[#6B6862] bg-[#FAF8F5] border border-[#EFECE6] p-2">
+                    <strong>Desglose Gastos del mes:</strong> Arriendos (5120): {formatCOP(lockPreview.modules.expenses.breakdown.arriendos_5120)} · Servicios (5135): {formatCOP(lockPreview.modules.expenses.breakdown.servicios_5135)} · Honorarios (5110): {formatCOP(lockPreview.modules.expenses.breakdown.honorarios_5110)} · Nómina Gastos (5105): {formatCOP(lockPreview.modules.expenses.breakdown.nomina_5105)} · Otros: {formatCOP(lockPreview.modules.expenses.breakdown.otros)}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div className="bg-white border border-[#E2DFD7] p-5 space-y-3">
           <div className="flex justify-between items-center border-b border-[#E2DFD7] pb-2">
-            <h3 className="font-serif font-bold text-base">Crear Auxiliar PUC & Comprobante Manual</h3>
+            <h3 className="font-serif font-bold text-base">Crear Auxiliar NIIF &amp; Comprobante Manual</h3>
             <button
               type="button"
               onClick={() => setShowVoucherModal(true)}
@@ -542,7 +671,7 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <input
                 type="text"
-                placeholder="PUC (ej 51950501)"
+                placeholder="Cód. NIIF (ej 51950501)"
                 value={newCode}
                 onChange={(e) => setNewCode(e.target.value)}
                 className="border border-[#E2DFD7] p-2 font-mono"
@@ -660,6 +789,30 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex border border-[#E2DFD7] bg-[#FAF8F5] text-[11px] font-mono">
+              <button
+                type="button"
+                onClick={() => setPeriodMode('month')}
+                className={`px-2.5 py-1.5 font-bold cursor-pointer border-0 ${periodMode === 'month' ? 'bg-[#161616] text-white' : 'bg-transparent text-[#6B6862]'}`}
+              >
+                Mes ({selectedPeriodYm})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriodMode('all')}
+                className={`px-2.5 py-1.5 font-bold cursor-pointer border-0 ${periodMode === 'all' ? 'bg-[#161616] text-white' : 'bg-transparent text-[#6B6862]'}`}
+              >
+                Acumulado Histórico
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleSyncBackfill}
+              disabled={syncing}
+              className="px-2.5 py-1.5 text-[11px] font-mono font-bold bg-emerald-700 hover:bg-emerald-800 text-white border-0 cursor-pointer disabled:opacity-50"
+            >
+              {syncing ? 'Sincronizando...' : '⟳ Sincronizar Movimientos NIIF'}
+            </button>
             <button
               type="button"
               onClick={handleExpandCollapseAll}
@@ -682,16 +835,22 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
           </div>
         </div>
 
+        {isChildSharedNit && (
+          <div className="p-2.5 bg-blue-50 border border-blue-200 text-blue-900 text-[11px] font-mono">
+            ℹ️ <strong>Multi-sede con NIT compartido (Cuenta NIIF 5105):</strong> La nómina electrónica consolidada del NIT se causa automáticamente en la sede matriz.
+          </div>
+        )}
+
         {loading ? (
-          <p className="text-xs font-mono text-[#76746E] py-8 text-center">Cargando catálogo PUC NIIF...</p>
+          <p className="text-xs font-mono text-[#76746E] py-8 text-center">Cargando catálogo NIIF Colombia...</p>
         ) : visibleRows.length === 0 ? (
-          <p className="text-xs font-mono text-[#76746E] py-8 text-center">No hay cuentas PUC que coincidan con el filtro.</p>
+          <p className="text-xs font-mono text-[#76746E] py-8 text-center">No hay cuentas NIIF que coincidan con el filtro.</p>
         ) : (
           <div className="max-h-[520px] overflow-y-auto overflow-x-auto">
             <table className="w-full text-left text-xs font-mono border-collapse">
               <thead>
                 <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[10px] uppercase text-[#76746E] sticky top-0 z-10">
-                  <th className="p-2">Código PUC</th>
+                  <th className="p-2">Código NIIF</th>
                   <th className="p-2">Cuenta / NIIF</th>
                   <th className="p-2">Nat.</th>
                   <th className="p-2">Uso de cuenta</th>
@@ -793,7 +952,7 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
           <form onSubmit={handleSaveEditAccount} className="bg-[#FAF8F3] border border-[#161616] p-6 w-full max-w-lg space-y-3 text-xs max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-[#E2DFD7] pb-2">
               <h4 className="font-serif font-bold text-base">
-                Editar Cuenta PUC <span className="font-mono text-[#D9381E]">{editingAccount.puc_code}</span>
+                Editar Cuenta NIIF <span className="font-mono text-[#D9381E]">{editingAccount.puc_code}</span>
               </h4>
               <button type="button" onClick={() => setEditingAccount(null)} className="cursor-pointer bg-transparent border-0">✕</button>
             </div>
@@ -930,7 +1089,7 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
             </div>
             <div className="space-y-2">
               <div className="hidden sm:grid grid-cols-12 gap-2 text-[10px] font-mono uppercase text-[#76746E] px-1">
-                <span className="col-span-2">Cuenta PUC</span>
+                <span className="col-span-2">Cuenta NIIF</span>
                 <span className="col-span-2">NIT / CC Tercero</span>
                 <span className="col-span-2">Nombre Tercero</span>
                 <span className="col-span-2">Detalle Línea</span>
@@ -942,7 +1101,7 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
                   <input
                     type="text"
                     list="puc-imputable-list"
-                    placeholder="Buscar PUC..."
+                    placeholder="Buscar NIIF..."
                     value={line.puc_code}
                     onChange={(e) => {
                       const c = [...vLines];

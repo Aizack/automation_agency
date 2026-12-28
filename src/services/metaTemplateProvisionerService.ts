@@ -10,6 +10,7 @@ export interface MetaTemplateBlueprint {
   exampleValues: string[];
   footerText: string;
   purpose: string;
+  buttons?: Array<{ type: 'QUICK_REPLY'; text: string }>;
 }
 
 export const TENANT_UTILITY_TEMPLATES: MetaTemplateBlueprint[] = [
@@ -52,6 +53,40 @@ export const TENANT_UTILITY_TEMPLATES: MetaTemplateBlueprint[] = [
     exampleValues: ['Diaz Lab', 'Revisar estados financieros, balance de prueba y documento de soporte a las 10:30 AM'],
     footerText: 'Frant ERP · Recordatorio programado',
     purpose: 'Envío proactivo de recordatorios programados fuera de la ventana de 24h',
+  },
+  {
+    name: 'frant_dian_rejection_alert',
+    category: 'UTILITY',
+    language: 'es',
+    bodyText:
+      'Alerta DIAN en {{1}}: el documento {{2}} fue rechazado por validación electrónica. Motivo: {{3}}. Revisa el ERP para corregirlo y retransmitirlo.',
+    exampleValues: ['Óptica Central', 'Factura Electrónica FE-1052', 'NIT del adquiriente sin dígito de verificación'],
+    footerText: 'Frant ERP · Monitoreo DIAN en tiempo real',
+    purpose: 'Alerta inmediata al dueño ante rechazo DIAN (FE/NC/DS)',
+  },
+  {
+    name: 'frant_delivery_status_update',
+    category: 'UTILITY',
+    language: 'es',
+    bodyText:
+      'Hola {{1}}, actualización de tu pedido en {{2}} ({{3}}): {{4}}. Responde a este mensaje si tienes alguna consulta.',
+    exampleValues: ['María López', 'Óptica Central', 'FV-1048', 'En camino — Tu pedido ya salió rumbo a tu dirección'],
+    footerText: 'Frant ERP · Seguimiento de entregas',
+    purpose: 'Notificación push automática de tracking de domicilios',
+  },
+  {
+    name: 'frant_owner_quick_approval',
+    category: 'UTILITY',
+    language: 'es',
+    bodyText:
+      'Solicitud administrativa en {{1}}: {{2}}. Confirma si deseas aprobar o rechazar esta acción usando los botones.',
+    exampleValues: ['Óptica Central', 'Ajuste de inventario solicitado por Soporte IA en referencia RB-3025'],
+    footerText: 'Frant ERP · Modo Dueño Acción Rápida',
+    purpose: 'Aprobación interactiva en 1 toque para el dueño (botones QUICK_REPLY)',
+    buttons: [
+      { type: 'QUICK_REPLY', text: 'Aprobar' },
+      { type: 'QUICK_REPLY', text: 'Rechazar' },
+    ],
   },
 ];
 
@@ -187,6 +222,9 @@ export async function ensureWabaTemplatesForCreds(
               type: 'FOOTER',
               text: spec.footerText,
             },
+            ...(spec.buttons && spec.buttons.length > 0
+              ? [{ type: 'BUTTONS', buttons: spec.buttons }]
+              : []),
           ],
         }),
       });

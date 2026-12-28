@@ -734,6 +734,23 @@ export class MetaWhatsAppService {
         return;
       }
 
+      // 1.0 Rate limiting por número de teléfono (anti-flood / protección de costos IA)
+      const { checkWhatsAppPhoneRateLimit } = await import('./whatsappRateLimitService');
+      const rl = checkWhatsAppPhoneRateLimit(tenantId, senderPhone);
+      if (!rl.allowed) {
+        console.warn(`[Meta Webhook] 🛡️ Rate limit (${rl.reason}) activado para ${tenantId}:${senderPhone} (${rl.retryAfterSeconds}s)`);
+        if (rl.shouldNotify) {
+          await this.sendMetaTextMessage(
+            phoneNumberId,
+            senderPhone,
+            `⏳ Has enviado muchos mensajes muy rápido. Por favor espera ${rl.retryAfterSeconds} segundos antes de continuar.`,
+            metaToken,
+            msg.id
+          );
+        }
+        return;
+      }
+
       // 1.a Captura no bloqueante de atribución Click-to-WhatsApp (referral.ctwa_clid)
       if (msg.referral?.ctwa_clid) {
         try {
@@ -907,7 +924,7 @@ export class MetaWhatsAppService {
           msg.interactive?.button_reply?.title ||
           msg.interactive?.list_reply?.title ||
           msg.interactive?.nfm_reply?.body;
-        if (btnId && /^btn_/i.test(String(btnId))) {
+        if (btnId && /^(?:btn_|owner_approve|owner_reject|owner_confirm)/i.test(String(btnId))) {
           return { text: String(btnId) };
         }
         return title ? { text: String(title) } : { directReply: MEDIA_REPLIES.other, logMessageText: '[Interacción sin texto]' };
@@ -964,6 +981,7 @@ export class MetaWhatsAppService {
         }
 
         // 2. Descargar imagen de Meta y guardarla vía storageService (R2 o /uploads local) para que sea visible en el panel
+        let ocrSummary = '';
         if (mediaId) {
           try {
             const imgMedia = await this.downloadMetaMedia(mediaId, accessToken, 10 * 1024 * 1024);
@@ -987,6 +1005,12 @@ export class MetaWhatsAppService {
                   `UPDATE invoices SET payment_receipt_url = $1, updated_at = NOW() WHERE id = $2`,
                   [publicImageUrl, pendingInvoice.id]
                 );
+                // OCR asistido por Gemini Vision (extrae banco, monto y referencia para acelerar la validación humana)
+                const { analyzePaymentReceiptImage } = await import('./receiptOcrService');
+                const ocr = await analyzePaymentReceiptImage(imgMedia.buffer, mime, Number(pendingInvoice.total_amount || 0));
+                if (ocr?.analyzed) {
+                  ocrSummary = ocr.summary;
+                }
               }
             }
           } catch (dlErr: any) {
@@ -994,8 +1018,10 @@ export class MetaWhatsAppService {
           }
         }
 
+        const ownerCaption = [caption, ocrSummary ? `[OCR Comprobante] ${ocrSummary}` : ''].filter(Boolean).join('\n');
+
         // 3. Reenviar la imagen real al dueño en segundo plano; nunca se confirma un pago automáticamente
-        notifyOwnerAboutImage(tenantId, senderPhone, caption || undefined, {
+        notifyOwnerAboutImage(tenantId, senderPhone, ownerCaption || undefined, {
           phoneNumberId,
           accessToken,
           mediaId,
@@ -1006,8 +1032,9 @@ export class MetaWhatsAppService {
 
         const directReply = pendingInvoice
           ? `📸 *¡Comprobante de Pago Recibido!*\n\n` +
-            `Hemos asociado tu soporte a la *Factura #${pendingInvoice.invoice_number}* por valor de *$${parseFloat(pendingInvoice.total_amount).toLocaleString('es-CO')}*.\n\n` +
-            `Nuestro equipo verificará tu pago en breve.`
+            `Hemos asociado tu soporte a la *Factura #${pendingInvoice.invoice_number}* por valor de *$${parseFloat(pendingInvoice.total_amount).toLocaleString('es-CO')}*.` +
+            (ocrSummary ? `\n🔎 _Lectura preliminar:_ ${ocrSummary}` : '') +
+            `\n\nNuestro equipo verificará tu pago en breve.`
           : MEDIA_REPLIES.image;
 
         const imgTag = publicImageUrl ? `[IMG:${publicImageUrl}]` : '[Imagen recibida]';

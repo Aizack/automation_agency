@@ -2149,6 +2149,10 @@ export const initDatabase = async () => {
             ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS accounting_entry_id UUID;
             ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS external_xml_url TEXT;
             ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS qr_code_url TEXT;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(14,2) DEFAULT 0;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20) DEFAULT 'pagado';
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP;
+            ALTER TABLE support_documents ADD COLUMN IF NOT EXISTS official_dian_number VARCHAR(60);
 
             CREATE TABLE IF NOT EXISTS treasury_transfers (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2180,6 +2184,7 @@ export const initDatabase = async () => {
             ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS annulled_reason TEXT;
             ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS annulled_by VARCHAR(150);
             ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS annulled_at TIMESTAMP;
+            ALTER TABLE treasury_transfers ADD COLUMN IF NOT EXISTS source_bank_account_id UUID NULL;
 
             CREATE TABLE IF NOT EXISTS payment_gateways (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2420,6 +2425,12 @@ export const initDatabase = async () => {
             ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_payment_link TEXT;
             ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_payment_notes TEXT;
             ALTER TABLE clients ADD COLUMN IF NOT EXISTS wa_login_flow_id VARCHAR(100);
+
+            -- Firmas legales y contables para Estados Financieros NIIF (PDF)
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS legal_representative_name VARCHAR(150);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS legal_representative_doc VARCHAR(50);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS accountant_name VARCHAR(150);
+            ALTER TABLE clients ADD COLUMN IF NOT EXISTS accountant_tp VARCHAR(50);
         `);
 
         // Seed idempotente del catálogo PUC (196 nodos) y backfill no destructivo (DS-% y categorías heredadas)

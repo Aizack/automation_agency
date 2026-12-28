@@ -6,6 +6,7 @@ import { AccountingLedgersTab } from './components/AccountingLedgersTab';
 import { AccountingTaxExogenaTab } from './components/AccountingTaxExogenaTab';
 import { AccountingTreasuryBalanceTab } from './components/AccountingTreasuryBalanceTab';
 import { AccountingPucTreeAndLocksTab } from './components/AccountingPucTreeAndLocksTab';
+import { AccountingFinancialStatementsTab } from './components/AccountingFinancialStatementsTab';
 import { PaywallUpgradeBanner } from '../../components/PaywallUpgradeBanner';
 
 export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
@@ -30,7 +31,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
   const [activeTableTab, setActiveTableTab] = useState<'incomes' | 'expenses'>('incomes');
   const [tableSearch, setTableSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [activeSubTab, setActiveSubTab] = useState<'resumen' | 'libros' | 'impuestos' | 'balance' | 'puc'>('resumen');
+  const [activeSubTab, setActiveSubTab] = useState<'resumen' | 'libros' | 'impuestos' | 'balance' | 'puc' | 'estados'>('resumen');
   const [incomeStatement, setIncomeStatement] = useState<{
     operatingIncome: number;
     salesReturns: number;
@@ -272,7 +273,8 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
           { id: 'libros', label: '2. Libro Diario & Auxiliar' },
           { id: 'impuestos', label: '3. Impuestos & Exógena DIAN' },
           { id: 'balance', label: '4. Balance, Bancos & Pasarelas' },
-          { id: 'puc', label: '5. Árbol PUC & Cierres' },
+          { id: 'puc', label: '5. Catálogo NIIF & Cierres' },
+          { id: 'estados', label: '6. Estados Financieros NIIF' },
         ] as const).map((tab) => (
           <button
             key={tab.id}
@@ -544,7 +546,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
                       <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[#76746E] font-mono uppercase text-[10px] font-bold tracking-wider">
                         <th className="py-2.5 px-3">Fecha</th>
                         <th className="py-2.5 px-3">Tipo</th>
-                        <th className="py-2.5 px-3">Categoría / PUC</th>
+                        <th className="py-2.5 px-3">Categoría / NIIF</th>
                         <th className="py-2.5 px-3">Concepto</th>
                         <th className="py-2.5 px-3">Método</th>
                         <th className="py-2.5 px-3">Responsable</th>
@@ -578,7 +580,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
                                 {exp.category_label || getCategoryLabel(exp.category)}
                               </span>
                               {exp.puc_code && (
-                                <span className="text-[9px] font-mono text-[#76746E]">PUC {exp.puc_code}</span>
+                                <span className="text-[9px] font-mono text-[#76746E]">NIIF {exp.puc_code}</span>
                               )}
                             </td>
                             <td className="py-3 px-3 font-serif font-bold text-[#161616]">
@@ -757,7 +759,7 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
           <AccountingLedgersTab clientId={clientId} month={selectedMonth} year={selectedYear} />
         ) : (
           <PaywallUpgradeBanner
-            title="Libro Diario y Auxiliar PUC Completo"
+            title="Libro Diario y Auxiliar NIIF Completo"
             description="Registra comprobantes manuales, consulta libros oficiales por tercero y revisa asientos detallados desde el Plan Escala."
             requiredPlanLabel="Escala"
             currentPlanLabel={currentPlanLabel}
@@ -777,15 +779,34 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
         )
       )}
       {activeSubTab === 'balance' && (
-        <AccountingTreasuryBalanceTab clientId={clientId} />
+        <AccountingTreasuryBalanceTab
+          clientId={clientId}
+          onOpenFinancialStatements={() => setActiveSubTab('estados')}
+        />
       )}
       {activeSubTab === 'puc' && (
         (canFullPuc || canPeriodLocks) ? (
-          <AccountingPucTreeAndLocksTab clientId={clientId} />
+          <AccountingPucTreeAndLocksTab clientId={clientId} month={selectedMonth} year={selectedYear} />
         ) : (
           <PaywallUpgradeBanner
-            title="Árbol PUC Jerárquico y Cierres de Período"
+            title="Catálogo NIIF Jerárquico y Cierres de Período"
             description="Administra el Plan Único de Cuentas NIIF completo y bloquea períodos contables cerrados desde el Plan Escala."
+            requiredPlanLabel="Escala"
+            currentPlanLabel={currentPlanLabel}
+          />
+        )
+      )}
+      {activeSubTab === 'estados' && (
+        canFullPuc ? (
+          <AccountingFinancialStatementsTab
+            clientId={clientId}
+            initialYear={selectedYear}
+            initialMonth={selectedMonth}
+          />
+        ) : (
+          <PaywallUpgradeBanner
+            title="Estados Financieros NIIF y Descargas Oficiales"
+            description="Genera y descarga en Excel y PDF firmado tu Balance de Prueba NIIF, Estado de Resultados (P&G) y Balance General desde el Plan Escala."
             requiredPlanLabel="Escala"
             currentPlanLabel={currentPlanLabel}
           />

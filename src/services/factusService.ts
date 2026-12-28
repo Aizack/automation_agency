@@ -321,10 +321,50 @@ export async function emitFactusInvoice(
   }
 }
 
+export async function resolveFactusSupportDocRangeId(clientId: string): Promise<number | null> {
+  const cfg = await resolveFactusConfigForClient(clientId);
+  if (cfg.supportDocRangeId && Number(cfg.supportDocRangeId) > 0) {
+    return Number(cfg.supportDocRangeId);
+  }
+  try {
+    const token = await getFactusAccessToken(clientId);
+    const res = await fetch(`${cfg.apiUrl}/v1/numbering-ranges?filter[is_active]=1`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+    const json: any = await res.json().catch(() => ({}));
+    const list: any[] = Array.isArray(json?.data?.data) ? json.data.data : Array.isArray(json?.data) ? json.data : [];
+    const dsRange = list.find((r) => {
+      const docName = String(r?.document || r?.name || '').toLowerCase();
+      const prefix = String(r?.prefix || '').toUpperCase();
+      return (
+        (docName.includes('soporte') || docName.includes('support') || prefix.startsWith('DS')) &&
+        !docName.includes('ajuste') &&
+        !docName.includes('factura') &&
+        r?.is_active !== 0 &&
+        r?.is_active !== false
+      );
+    });
+    return dsRange?.id ? Number(dsRange.id) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function emitFactusSupportDocument(
   clientId: string,
   payload: Record<string, any>
-): Promise<{ success: boolean; status: 'accepted' | 'sandbox' | 'rejected'; cuds?: string; qr?: string; externalId?: string; pdfUrl?: string; xmlUrl?: string; data?: any; error?: string }> {
+): Promise<{
+  success: boolean;
+  status: 'accepted' | 'sandbox' | 'rejected';
+  cuds?: string;
+  qr?: string;
+  externalId?: string;
+  officialNumber?: string;
+  pdfUrl?: string;
+  xmlUrl?: string;
+  data?: any;
+  error?: string;
+}> {
   try {
     const cfg = await resolveFactusConfigForClient(clientId);
     const token = await getFactusAccessToken(clientId);
@@ -341,23 +381,33 @@ export async function emitFactusSupportDocument(
 
     const json: any = await res.json().catch(() => ({}));
     if (!res.ok) {
+      const rawErrors = json?.data?.errors || json?.errors;
+      let detailStr = '';
+      if (rawErrors && typeof rawErrors === 'object') {
+        detailStr = Object.entries(rawErrors)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+          .join(' | ');
+      }
+      const errMsg = [json?.message, detailStr].filter(Boolean).join(' — ') || `Factus Documento Soporte rechazado (${res.status})`;
       return {
         success: false,
         status: 'rejected',
-        error: json?.message || `Factus Documento Soporte rechazado (${res.status})`,
+        error: errMsg,
         data: json,
       };
     }
 
     const isSandbox = cfg.apiUrl.includes('sandbox') || cfg.fiscalMode === 'sandbox';
     const doc = json?.data?.support_document || json?.data || {};
-    const docNum = doc.number || payload.reference_code;
+    const officialNumber = doc.number ? String(doc.number) : undefined;
+    const docNum = officialNumber || payload.reference_code;
     return {
       success: true,
       status: isSandbox ? 'sandbox' : 'accepted',
       cuds: doc.cuds || json?.cuds || '',
       qr: doc.qr || json?.qr || '',
       externalId: doc.id ? String(doc.id) : '',
+      officialNumber,
       pdfUrl: doc.public_url || doc.pdf_url || '',
       xmlUrl: doc.xml_url || (docNum ? `${cfg.apiUrl}/v1/support-documents/download-xml/${encodeURIComponent(String(docNum))}` : ''),
       data: json,

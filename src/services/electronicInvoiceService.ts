@@ -15,6 +15,7 @@ import {
   testAlegraConnection,
 } from './alegraService';
 import { emitSiigoInvoice, SiigoCredentials, testSiigoConnection } from './siigoService';
+import { notifyOwnerDianRejection } from './dianAlertService';
 import { getEffectiveTenantPlan, resolveFiscalRootId } from './subscriptionService';
 import { getTenantLocalDateStr } from '../utils/dateTime';
 
@@ -338,6 +339,13 @@ export const processElectronicInvoice = async (
 
       if (!alegraRes.success) {
         await pool.query(`UPDATE invoices SET electronic_status = 'rejected', updated_at = NOW() WHERE id = $1`, [invoiceId]);
+        notifyOwnerDianRejection({
+          clientId,
+          documentType: 'FE',
+          documentNumber: inv.invoice_number,
+          provider: 'alegra',
+          errorDetail: alegraRes.error || 'Alegra rechazó o no pudo timbrar la factura.',
+        }).catch(() => {});
         return {
           success: false,
           electronicStatus: 'rejected',
@@ -377,6 +385,13 @@ export const processElectronicInvoice = async (
 
       if (!siigoRes.success) {
         await pool.query(`UPDATE invoices SET electronic_status = 'rejected', updated_at = NOW() WHERE id = $1`, [invoiceId]);
+        notifyOwnerDianRejection({
+          clientId,
+          documentType: 'FE',
+          documentNumber: inv.invoice_number,
+          provider: 'siigo',
+          errorDetail: siigoRes.error || 'Siigo rechazó o no pudo timbrar la factura.',
+        }).catch(() => {});
         return {
           success: false,
           electronicStatus: 'rejected',
@@ -437,6 +452,13 @@ export const processElectronicInvoice = async (
           `UPDATE invoices SET electronic_status = 'rejected', fe_provider_used = 'factus', updated_at = NOW() WHERE id = $1`,
           [invoiceId]
         );
+        notifyOwnerDianRejection({
+          clientId,
+          documentType: 'FE',
+          documentNumber: inv.invoice_number,
+          provider: 'factus',
+          errorDetail: factusRes.error || 'Factus no validó el documento ante la DIAN.',
+        }).catch(() => {});
         return {
           success: false,
           electronicStatus: 'rejected',

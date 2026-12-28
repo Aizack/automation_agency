@@ -1,7 +1,20 @@
 import { pool } from '../database/postgres';
 import { isFinanceWriteRole } from '../config/rolePermissions';
 import { checkElectronicInvoicePermission } from './electronicInvoiceService';
-import { emitFactusSupportDocument, resolveFactusConfigForClient } from './factusService';
+import { emitFactusSupportDocument, resolveFactusSupportDocRangeId } from './factusService';
+import { notifyOwnerDianRejection } from './dianAlertService';
+
+function calculateDianNitDv(nitRaw: string): string {
+  const digits = String(nitRaw || '').replace(/\D/g, '');
+  if (!digits) return '0';
+  const weights = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
+  let sum = 0;
+  for (let i = 0; i < digits.length && i < weights.length; i++) {
+    sum += Number(digits[digits.length - 1 - i]) * weights[i];
+  }
+  const rem = sum % 11;
+  return String(rem > 1 ? 11 - rem : rem);
+}
 
 export interface TransmitSupportDocResult {
   success: boolean;
@@ -45,6 +58,9 @@ function buildFactusSupportDocPayload(
 ): Record<string, unknown> {
   const docNumClean = String(doc.provider_doc_number || '').replace(/\D/g, '') || '222222222222';
   const docTypeUpper = String(doc.provider_doc_type || 'CC').toUpperCase();
+  const computedDv = docTypeUpper === 'NIT'
+    ? (doc.provider_dv && String(doc.provider_dv).trim() !== '' ? String(doc.provider_dv).trim() : calculateDianNitDv(docNumClean))
+    : undefined;
   const subtotalNum = Number(doc.subtotal_amount || 0);
   const wRate = Number(doc.withholding_rate || 0);
   const wAmt = Number(doc.withholding_amount || 0);
@@ -57,14 +73,14 @@ function buildFactusSupportDocPayload(
     provider: {
       identification_document_id: docTypeUpper === 'NIT' ? '6' : docTypeUpper === 'CE' ? '5' : '3',
       identification: docNumClean,
-      ...(doc.provider_dv ? { dv: String(doc.provider_dv) } : {}),
+      ...(computedDv !== undefined ? { dv: computedDv } : {}),
       trade_name: doc.provider_name,
       names: doc.provider_name,
       address: doc.provider_address || 'Colombia',
       email: doc.provider_email || 'sin_correo@proveedor.co',
       phone: doc.provider_phone || '3000000000',
       country_id: '45',
-      municipality_id: doc.municipality_code || '980',
+      municipality_id: doc.municipality_code || '11001',
     },
     items: [
       {
@@ -130,12 +146,26 @@ export async function transmitSupportDocumentToDian(params: {
   }
 
   const fiscalClientId = permCheck.fiscalClientId || clientId;
-  const factusCfg = await resolveFactusConfigForClient(fiscalClientId);
-  const payload = buildFactusSupportDocPayload(doc, factusCfg.supportDocRangeId);
+  const supportDocRangeId = await resolveFactusSupportDocRangeId(fiscalClientId);
+  if (!supportDocRangeId) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: 'No hay un rango de numeración activo de Documento Soporte configurado en Factus para este NIT. Configura el rango DS (sin mezclarlo con FV) en Facturación Electrónica.',
+    };
+  }
+  const payload = buildFactusSupportDocPayload(doc, supportDocRangeId);
   const factusRes = await emitFactusSupportDocument(fiscalClientId, payload);
 
   if (!factusRes.success) {
     await pool.query(`UPDATE support_documents SET dian_status = 'rejected' WHERE id = $1`, [docId]);
+    notifyOwnerDianRejection({
+      clientId: fiscalClientId,
+      documentType: 'DS',
+      documentNumber: doc.document_number,
+      provider: 'factus',
+      errorDetail: factusRes.error || 'Factus rechazó la transmisión del Documento Soporte.',
+    }).catch(() => {});
     return {
       success: false,
       statusCode: 400,
@@ -153,8 +183,9 @@ export async function transmitSupportDocumentToDian(params: {
          external_xml_url = $4,
          qr_code_url = $5,
          dian_status = $6,
+         official_dian_number = COALESCE($7, official_dian_number),
          status = CASE WHEN $6 IN ('accepted', 'sandbox') THEN $6 ELSE status END
-     WHERE id = $7`,
+     WHERE id = $8`,
     [
       factusRes.cuds || null,
       factusRes.externalId || null,
@@ -162,6 +193,7 @@ export async function transmitSupportDocumentToDian(params: {
       factusRes.xmlUrl || null,
       factusRes.qr || null,
       nextStatus,
+      factusRes.officialNumber || null,
       docId,
     ]
   );

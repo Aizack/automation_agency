@@ -617,6 +617,19 @@ export async function closeAndPostPayrollRun(
     throw new Error('La nómina fue anulada.');
   }
   if (run.status !== 'draft') {
+    // Permitir re-contabilizar corridas closed/transmitting que quedaron sin asiento contable
+    if ((run.status === 'closed' || run.status === 'transmitting' || run.status === 'completed') && !run.accounting_entry_id) {
+      if (await isPeriodLocked(group.fiscalClientId, run.period_month_year)) {
+        throw new Error(`El período contable ${run.period_month_year} está cerrado. Desbloquéalo para contabilizar la nómina.`);
+      }
+      const retryEntry = await recordPayrollAccountingEntry(runId, group.fiscalClientId, closedBy);
+      if (!retryEntry?.id) {
+        throw new Error('No se pudo generar el asiento contable de la nómina (verifica empleados liquidados y período).');
+      }
+      await pool.query(`UPDATE payroll_runs SET accounting_entry_id = $1 WHERE id = $2`, [retryEntry.id, runId]);
+      const updatedRes = await pool.query(`SELECT * FROM payroll_runs WHERE id = $1`, [runId]);
+      return { run: updatedRes.rows[0], accountingEntry: retryEntry, alreadyClosed: true, repostedAccounting: true };
+    }
     return { run, alreadyClosed: true };
   }
 
@@ -631,17 +644,29 @@ export async function closeAndPostPayrollRun(
     [closedBy, runId]
   );
 
-  const entry = await recordPayrollAccountingEntry(runId, group.fiscalClientId, closedBy).catch((err) => {
-    console.warn('[Payroll Close] Aviso contabilizando PUC 5105:', err?.message);
-    return null;
-  });
+  let entry: any = null;
+  let accounting_error: string | undefined;
+  try {
+    entry = await recordPayrollAccountingEntry(runId, group.fiscalClientId, closedBy);
+    if (!entry?.id) {
+      accounting_error = 'La nómina se cerró, pero no se generó asiento contable en NIIF 5105 (sin ítems elegibles o período cerrado).';
+    }
+  } catch (err: any) {
+    accounting_error = `Error contabilizando nómina en NIIF 5105: ${err?.message || 'Error interno'}`;
+    console.error('[Payroll Close] Error contabilizando NIIF 5105:', err?.message);
+  }
 
   if (entry?.id) {
     await pool.query(`UPDATE payroll_runs SET accounting_entry_id = $1 WHERE id = $2`, [entry.id, runId]);
   }
 
   const updatedRes = await pool.query(`SELECT * FROM payroll_runs WHERE id = $1`, [runId]);
-  return { run: updatedRes.rows[0], accountingEntry: entry, alreadyClosed: false };
+  return {
+    run: updatedRes.rows[0],
+    accountingEntry: entry,
+    alreadyClosed: false,
+    ...(accounting_error ? { accounting_error } : {}),
+  };
 }
 
 function buildFactusPayrollPayload(run: any, item: any, clientRow: any, cfg: any, adjustmentType?: 'reemplazo' | 'eliminacion') {
