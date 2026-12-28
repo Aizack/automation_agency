@@ -168,8 +168,10 @@ export const AccountingPucTreeAndLocksTab: React.FC<AccountingPucTreeAndLocksTab
       if (json.success) {
         const posted = Number(json.posted || 0);
         const skipped = Number(json.skippedLocked || 0);
+        const errs: string[] = Array.isArray(json.errors) ? json.errors : [];
+        const errBlock = errs.length > 0 ? `\n\n⚠️ Errores detectados (${errs.length}):\n• ${errs.join('\n• ')}` : '';
         alert(
-          `Sincronización NIIF completada: ${posted} asiento(s) contabilizado(s)${skipped > 0 ? `, ${skipped} omitido(s) por período cerrado` : ''}.`
+          `Sincronización NIIF completada: ${posted} asiento(s) contabilizado(s)${skipped > 0 ? `, ${skipped} omitido(s) por período cerrado` : ''}.${errBlock}`
         );
         await Promise.all([loadAll(), loadLockPreview(lockPeriod)]);
       } else {

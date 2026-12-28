@@ -7,6 +7,7 @@ import {
   printIncomeStatementPdf,
   printTrialBalancePdf,
 } from '../utils/niifPdfExport';
+import { ReconciliationBridgeCard, type ReconciliationBridgeData } from './ReconciliationBridgeCard';
 
 interface AccountingFinancialStatementsTabProps {
   clientId: string;
@@ -55,6 +56,61 @@ export const AccountingFinancialStatementsTab: React.FC<AccountingFinancialState
   const [bsLoading, setBsLoading] = useState(false);
 
   const [packBusy, setPackBusy] = useState(false);
+  const [bridgeData, setBridgeData] = useState<ReconciliationBridgeData | null>(null);
+  const [bridgeLoading, setBridgeLoading] = useState(false);
+  const [syncingBridge, setSyncingBridge] = useState(false);
+
+  const getActiveBridgeRange = (): { from: string; to: string } => {
+    if (activeReport === 'income') {
+      if (isMonth === 'all') return { from: `${isYear}-01-01`, to: `${isYear}-12-31` };
+      const m = Number(isMonth) || 1;
+      const lastDay = new Date(isYear, m, 0).getDate();
+      const mm = String(m).padStart(2, '0');
+      return { from: `${isYear}-${mm}-01`, to: `${isYear}-${mm}-${String(lastDay).padStart(2, '0')}` };
+    }
+    if (activeReport === 'balance') {
+      return { from: `${bsAsOf.slice(0, 7)}-01`, to: bsAsOf };
+    }
+    return { from: tbFrom, to: tbTo };
+  };
+
+  const loadBridge = async () => {
+    try {
+      setBridgeLoading(true);
+      const { from, to } = getActiveBridgeRange();
+      const res = await fetch(
+        `/api/clients/${clientId}/accounting/reconciliation-bridge?dateFrom=${encodeURIComponent(from)}&dateTo=${encodeURIComponent(to)}`
+      );
+      const json = await res.json();
+      if (json.success) setBridgeData(json);
+    } finally {
+      setBridgeLoading(false);
+    }
+  };
+
+  const handleSyncBackfillFromStatements = async () => {
+    try {
+      setSyncingBridge(true);
+      const res = await fetch(`/api/clients/${clientId}/accounting/backfill`, { method: 'POST' });
+      const json = await res.json();
+      if (json.success) {
+        const posted = Number(json.posted || 0);
+        const skipped = Number(json.skippedLocked || 0);
+        const errs: string[] = Array.isArray(json.errors) ? json.errors : [];
+        const errBlock = errs.length > 0 ? `\n\n⚠️ Errores detectados (${errs.length}):\n• ${errs.join('\n• ')}` : '';
+        alert(
+          `Sincronización NIIF completada: ${posted} asiento(s) contabilizado(s)${skipped > 0 ? `, ${skipped} omitido(s) por período cerrado` : ''}.${errBlock}`
+        );
+        await Promise.all([loadBridge(), loadTrialBalance(), loadIncomeStatement(), loadBalanceSheet()]);
+      } else {
+        alert(json.error || 'No se pudo sincronizar movimientos NIIF.');
+      }
+    } catch {
+      alert('Error de conexión sincronizando movimientos NIIF.');
+    } finally {
+      setSyncingBridge(false);
+    }
+  };
 
   const loadTrialBalance = async () => {
     try {
@@ -111,6 +167,10 @@ export const AccountingFinancialStatementsTab: React.FC<AccountingFinancialState
   useEffect(() => {
     loadBalanceSheet();
   }, [clientId, bsAsOf]);
+
+  useEffect(() => {
+    loadBridge();
+  }, [clientId, activeReport, tbFrom, tbTo, isYear, isMonth, bsAsOf]);
 
   const handleExportTrialExcel = () => {
     if (!tbData?.rows) return;
@@ -223,6 +283,14 @@ export const AccountingFinancialStatementsTab: React.FC<AccountingFinancialState
 
   return (
     <div className="space-y-5">
+      {/* Tarjeta puente de conciliación POS / Gastos vs NIIF + sincronización directa */}
+      <ReconciliationBridgeCard
+        data={bridgeData}
+        loading={bridgeLoading}
+        syncing={syncingBridge}
+        onSyncBackfill={handleSyncBackfillFromStatements}
+      />
+
       {/* Encabezado y descarga multi-hoja */}
       <div className="bg-white border border-[#E2DFD7] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">

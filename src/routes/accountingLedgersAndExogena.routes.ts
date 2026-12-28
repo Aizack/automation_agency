@@ -20,6 +20,7 @@ import {
 import {
   buildBalanceSheet,
   buildIncomeStatement,
+  buildReconciliationBridge,
   buildTrialBalance,
 } from '../services/financialStatementsService';
 
@@ -415,6 +416,20 @@ export function registerAccountingLedgersAndExogenaRoutes(app: Express) {
       const result = await buildBalanceSheet(clientId, {
         asOfDate: typeof req.query.asOfDate === 'string' ? req.query.asOfDate : undefined,
         compareAsOfDate: typeof req.query.compareAsOfDate === 'string' ? req.query.compareAsOfDate : undefined,
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 6.5 PUENTE DE CONCILIACIÓN POS/GASTOS vs NIIF + CONTEO DE PENDIENTES
+  app.get('/api/clients/:clientId/accounting/reconciliation-bridge', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const result = await buildReconciliationBridge(clientId, {
+        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
+        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
       });
       res.json(result);
     } catch (err: any) {

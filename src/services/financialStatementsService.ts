@@ -1,5 +1,6 @@
 import { pool } from '../database/postgres';
 import { getTenantLocalDateStr, getTenantLocalYearMonth } from '../utils/dateTime';
+import { getAccountingCashSummary } from './accountingCashFlowService';
 
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -563,5 +564,147 @@ export async function buildBalanceSheet(
     company,
     ...snapshot,
     ...(comparison ? { comparison } : {}),
+  };
+}
+
+/**
+ * Puente de conciliación entre tablas operativas (POS Facturado, POS Recaudado Caja, Gastos Tabla)
+ * y registros contables NIIF (Ingresos 41 netos de 4175, Gastos 51/52 + 53 + IVA descontable 240802),
+ * más conteo real de documentos pendientes por sincronizar en el rango consultado.
+ */
+export async function buildReconciliationBridge(
+  clientId: string,
+  opts: { dateFrom?: string; dateTo?: string }
+) {
+  const today = getTenantLocalDateStr('America/Bogota');
+  const dateFrom =
+    opts.dateFrom && /^\d{4}-\d{2}-\d{2}/.test(opts.dateFrom) ? opts.dateFrom.slice(0, 10) : `${today.slice(0, 7)}-01`;
+  const dateTo =
+    opts.dateTo && /^\d{4}-\d{2}-\d{2}/.test(opts.dateTo) ? opts.dateTo.slice(0, 10) : today;
+
+  const dateFromTs = `${dateFrom} 00:00:00`;
+  const dateToTs = `${dateTo} 23:59:59`;
+
+  const [cashSummary, niifRes, tableExpRes, pendingRes] = await Promise.all([
+    getAccountingCashSummary({ clientId, dateFromStr: dateFromTs, dateToStr: dateToTs }),
+    pool.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN l.puc_code LIKE '41%' AND l.puc_code NOT LIKE '4175%' THEN (l.credit - l.debit) ELSE 0 END), 0)::numeric AS niif_41_gross,
+         COALESCE(SUM(CASE WHEN l.puc_code LIKE '4175%' THEN (l.debit - l.credit) ELSE 0 END), 0)::numeric AS niif_4175_returns,
+         COALESCE(SUM(CASE WHEN l.puc_code LIKE '51%' OR l.puc_code LIKE '52%' THEN (l.debit - l.credit) ELSE 0 END), 0)::numeric AS niif_51_52,
+         COALESCE(SUM(CASE WHEN l.puc_code LIKE '53%' THEN (l.debit - l.credit) ELSE 0 END), 0)::numeric AS niif_53,
+         COALESCE(SUM(CASE WHEN l.puc_code = '240802' AND ae.source_type IN ('expense', 'support_document') THEN (l.debit - l.credit) ELSE 0 END), 0)::numeric AS niif_iva_240802
+       FROM accounting_entry_lines l
+       JOIN accounting_entries ae ON ae.id = l.entry_id
+       WHERE ae.client_id = $1
+         AND ae.status = 'posted'
+         AND ae.entry_date >= $2::date
+         AND ae.entry_date <= $3::date`,
+      [clientId, dateFrom, dateTo]
+    ),
+    pool.query(
+      `SELECT COALESCE(SUM(amount), 0)::numeric AS total_table_expenses
+       FROM monthly_fixed_expenses
+       WHERE client_id = $1
+         AND COALESCE(status, 'active') != 'annulled'
+         AND COALESCE(external_source, '') != 'support_document'
+         AND COALESCE(expense_date, created_at::date) >= $2::date
+         AND COALESCE(expense_date, created_at::date) <= $3::date`,
+      [clientId, dateFrom, dateTo]
+    ),
+    pool.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM invoices i
+          LEFT JOIN clients c ON c.id = i.client_id
+          WHERE i.client_id = $1
+            AND COALESCE(i.document_type, 'FV') = 'FV'
+            AND i.invoice_number NOT LIKE 'DS-%'
+            AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
+            AND ((i.created_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC')) AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'))::date BETWEEN $2::date AND $3::date
+            AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'invoice' AND ae.source_id::text = i.id::text AND ae.status = 'posted')
+         ) AS pending_invoices,
+         (SELECT COUNT(*)::int FROM monthly_fixed_expenses m
+          WHERE m.client_id = $1
+            AND COALESCE(m.status, 'active') != 'annulled'
+            AND COALESCE(m.external_source, '') != 'support_document'
+            AND COALESCE(m.expense_date, m.created_at::date) BETWEEN $2::date AND $3::date
+            AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'expense' AND ae.source_id::text = m.id::text AND ae.status = 'posted')
+         ) AS pending_expenses,
+         (SELECT COUNT(*)::int FROM treasury_transfers tt
+          WHERE tt.client_id = $1
+            AND tt.status = 'active'
+            AND tt.transfer_date::date BETWEEN $2::date AND $3::date
+            AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'treasury_transfer' AND ae.source_id::text = tt.id::text AND ae.status = 'posted')
+         ) AS pending_transfers,
+         (SELECT COUNT(*)::int FROM support_documents sd
+          WHERE sd.client_id = $1
+            AND COALESCE(sd.status, 'active') != 'annulled'
+            AND sd.issue_date::date BETWEEN $2::date AND $3::date
+            AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')
+         ) AS pending_support_docs,
+         (SELECT COUNT(*)::int FROM purchase_orders po
+          WHERE po.client_id = $1
+            AND LOWER(po.status) IN ('recibido', 'received')
+            AND COALESCE(po.received_at, po.created_at)::date BETWEEN $2::date AND $3::date
+            AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'purchase_order' AND ae.source_id::text = po.id::text AND ae.status = 'posted')
+         ) AS pending_purchases,
+         (SELECT COUNT(*)::int FROM payroll_runs pr
+          WHERE pr.client_id = $1
+            AND pr.status IN ('closed', 'completed', 'transmitting')
+            AND pr.period_month_year >= LEFT($2, 7) AND pr.period_month_year <= LEFT($3, 7)
+            AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'payroll_run' AND ae.source_id::text = pr.id::text AND ae.status = 'posted')
+         ) AS pending_payrolls`,
+      [clientId, dateFrom, dateTo]
+    ),
+  ]);
+
+  const nr = niifRes.rows[0] || {};
+  const niifIncome41 = r2(Number(nr.niif_41_gross || 0) - Number(nr.niif_4175_returns || 0));
+  const niifOp5152 = r2(Number(nr.niif_51_52 || 0));
+  const niifFin53 = r2(Number(nr.niif_53 || 0));
+  const niifIva240802 = r2(Number(nr.niif_iva_240802 || 0));
+  const niifExpensesTotal = r2(niifOp5152 + niifFin53 + niifIva240802);
+
+  const tableExpenses = r2(Number(tableExpRes.rows[0]?.total_table_expenses || 0));
+
+  const pr = pendingRes.rows[0] || {};
+  const pendingBreakdown = {
+    invoices: Number(pr.pending_invoices || 0),
+    expenses: Number(pr.pending_expenses || 0),
+    transfers: Number(pr.pending_transfers || 0),
+    supportDocs: Number(pr.pending_support_docs || 0),
+    purchases: Number(pr.pending_purchases || 0),
+    payrolls: Number(pr.pending_payrolls || 0),
+  };
+  const pendingTotal =
+    pendingBreakdown.invoices +
+    pendingBreakdown.expenses +
+    pendingBreakdown.transfers +
+    pendingBreakdown.supportDocs +
+    pendingBreakdown.purchases +
+    pendingBreakdown.payrolls;
+
+  return {
+    success: true,
+    dateFrom,
+    dateTo,
+    revenue: {
+      posBilled: r2(cashSummary.total_billed_revenue),
+      posCollected: r2(cashSummary.total_revenue),
+      niifIncome41,
+      diffBilledVsNiif: r2(cashSummary.total_billed_revenue - niifIncome41),
+    },
+    expenses: {
+      tableExpenses,
+      niifOp5152,
+      niifFin53,
+      niifIva240802,
+      niifTotalWithIva: niifExpensesTotal,
+      diffTableVsNiif: r2(tableExpenses - niifExpensesTotal),
+    },
+    pending: {
+      total: pendingTotal,
+      breakdown: pendingBreakdown,
+    },
   };
 }

@@ -74,7 +74,9 @@ export const AccountingLedgersTab: React.FC<AccountingLedgersTabProps> = ({ clie
       const res = await fetch(`/api/clients/${clientId}/accounting/backfill`, { method: 'POST' });
       const json = await res.json();
       if (json.success) {
-        alert(`✅ Sincronización completada: ${json.posted} comprobante(s) generado(s), ${json.skippedLocked || 0} omitido(s) por período cerrado.`);
+        const errs: string[] = Array.isArray(json.errors) ? json.errors : [];
+        const errBlock = errs.length > 0 ? `\n\n⚠️ Errores detectados (${errs.length}):\n• ${errs.join('\n• ')}` : '';
+        alert(`✅ Sincronización completada: ${json.posted} comprobante(s) generado(s), ${json.skippedLocked || 0} omitido(s) por período cerrado.${errBlock}`);
         fetchEntries();
       } else {
         alert(json.error || 'Error ejecutando backfill.');

@@ -24,6 +24,11 @@ function normalizeChannelKey(rawMethod: string | null | undefined, fallback = 'e
   return PAYMENT_METHOD_ALIASES[m] || m;
 }
 
+const LOCAL_INV_CREATED_EXPR =
+  `((i.created_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC')) AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'))`;
+const LOCAL_INST_PAID_EXPR =
+  `((COALESCE(ii.paid_at, i.created_at) AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC')) AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'))`;
+
 export interface AccountingCashSummaryResult {
   total_revenue: number;
   total_billed_revenue: number;
@@ -50,9 +55,10 @@ export async function getAccountingCashSummary(params: {
               COUNT(*)::int AS count,
               COALESCE(SUM(GREATEST(0, i.total_amount - COALESCE(i.credit_note_total, 0))), 0)::numeric AS total
        FROM invoices i
+       LEFT JOIN clients c ON c.id = i.client_id
        WHERE i.client_id = $1
-         AND i.created_at >= $2
-         AND i.created_at <= $3
+         AND ${LOCAL_INV_CREATED_EXPR} >= $2::timestamp
+         AND ${LOCAL_INV_CREATED_EXPR} <= $3::timestamp
          AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
          AND COALESCE(i.document_type, 'FV') = 'FV'
          AND i.invoice_number NOT LIKE 'DS-%'
@@ -72,6 +78,7 @@ export async function getAccountingCashSummary(params: {
               COALESCE(SUM(ii.paid_amount), 0)::numeric AS total
        FROM invoice_installments ii
        JOIN invoices i ON i.id = ii.invoice_id
+       LEFT JOIN clients c ON c.id = i.client_id
        WHERE i.client_id = $1
          AND COALESCE(i.document_type, 'FV') = 'FV'
          AND i.invoice_number NOT LIKE 'DS-%'
@@ -79,8 +86,8 @@ export async function getAccountingCashSummary(params: {
          AND LOWER(COALESCE(i.payment_method, 'efectivo')) IN ${CREDIT_METHODS_SQL}
          AND ii.status IN ('paid', 'partially_paid')
          AND COALESCE(ii.paid_amount, 0) > 0
-         AND COALESCE(ii.paid_at, i.created_at) >= $2::timestamp
-         AND COALESCE(ii.paid_at, i.created_at) <= $3::timestamp
+         AND ${LOCAL_INST_PAID_EXPR} >= $2::timestamp
+         AND ${LOCAL_INST_PAID_EXPR} <= $3::timestamp
        GROUP BY LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'efectivo'))`,
       [clientId, dateFromStr, dateToStr]
     ),
@@ -102,9 +109,10 @@ export async function getAccountingCashSummary(params: {
                 END
               ), 0)::numeric AS credit_pending
        FROM invoices i
+       LEFT JOIN clients c ON c.id = i.client_id
        WHERE i.client_id = $1
-         AND i.created_at >= $2
-         AND i.created_at <= $3
+         AND ${LOCAL_INV_CREATED_EXPR} >= $2::timestamp
+         AND ${LOCAL_INV_CREATED_EXPR} <= $3::timestamp
          AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
          AND COALESCE(i.document_type, 'FV') = 'FV'
          AND i.invoice_number NOT LIKE 'DS-%'`,
@@ -170,13 +178,14 @@ export async function getAccountingCashDailyTrend(params: {
             COALESCE(SUM(amt), 0)::numeric AS revenue,
             COALESCE(SUM(cnt), 0)::int AS count
      FROM (
-       SELECT TO_CHAR(i.created_at, 'YYYY-MM-DD') AS day_key,
+       SELECT TO_CHAR(${LOCAL_INV_CREATED_EXPR}, 'YYYY-MM-DD') AS day_key,
               GREATEST(0, i.total_amount - COALESCE(i.credit_note_total, 0)) AS amt,
               1 AS cnt
        FROM invoices i
+       LEFT JOIN clients c ON c.id = i.client_id
        WHERE i.client_id = $1
-         AND i.created_at >= $2
-         AND i.created_at <= $3
+         AND ${LOCAL_INV_CREATED_EXPR} >= $2::timestamp
+         AND ${LOCAL_INV_CREATED_EXPR} <= $3::timestamp
          AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
          AND COALESCE(i.document_type, 'FV') = 'FV'
          AND i.invoice_number NOT LIKE 'DS-%'
@@ -188,11 +197,12 @@ export async function getAccountingCashDailyTrend(params: {
            )
          )
        UNION ALL
-       SELECT TO_CHAR(COALESCE(ii.paid_at, i.created_at), 'YYYY-MM-DD') AS day_key,
+       SELECT TO_CHAR(${LOCAL_INST_PAID_EXPR}, 'YYYY-MM-DD') AS day_key,
               ii.paid_amount AS amt,
               1 AS cnt
        FROM invoice_installments ii
        JOIN invoices i ON i.id = ii.invoice_id
+       LEFT JOIN clients c ON c.id = i.client_id
        WHERE i.client_id = $1
          AND COALESCE(i.document_type, 'FV') = 'FV'
          AND i.invoice_number NOT LIKE 'DS-%'
@@ -200,8 +210,8 @@ export async function getAccountingCashDailyTrend(params: {
          AND LOWER(COALESCE(i.payment_method, 'efectivo')) IN ${CREDIT_METHODS_SQL}
          AND ii.status IN ('paid', 'partially_paid')
          AND COALESCE(ii.paid_amount, 0) > 0
-         AND COALESCE(ii.paid_at, i.created_at) >= $2::timestamp
-         AND COALESCE(ii.paid_at, i.created_at) <= $3::timestamp
+         AND ${LOCAL_INST_PAID_EXPR} >= $2::timestamp
+         AND ${LOCAL_INST_PAID_EXPR} <= $3::timestamp
      ) movements
      GROUP BY day_key
      ORDER BY day_key ASC`,
@@ -249,10 +259,11 @@ export async function getAccountingInvoicesWithCollected(params: {
               ELSE 0
             END AS collected_amount
      FROM invoices i
+     LEFT JOIN clients c ON c.id = i.client_id
      LEFT JOIN employees e ON i.seller_employee_id = e.id
      WHERE i.client_id = $1
-       AND i.created_at >= $2
-       AND i.created_at <= $3
+       AND ${LOCAL_INV_CREATED_EXPR} >= $2::timestamp
+       AND ${LOCAL_INV_CREATED_EXPR} <= $3::timestamp
        AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
        AND COALESCE(i.document_type, 'FV') = 'FV'
        AND i.invoice_number NOT LIKE 'DS-%'

@@ -315,9 +315,9 @@ export function registerAccountingPeriodsAndDocsRoutes(app: Express) {
         pool.query(
           `SELECT
              COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted'))::int AS posted_count,
-             COALESCE(SUM(sd.subtotal) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
+             COALESCE(SUM(COALESCE(sd.subtotal_amount, 0)) FILTER (WHERE EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')), 0)::numeric AS posted_amount,
              COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted'))::int AS pending_count,
-             COALESCE(SUM(sd.subtotal) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
+             COALESCE(SUM(COALESCE(sd.subtotal_amount, 0)) FILTER (WHERE NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'support_document' AND ae.source_id::text = sd.id::text AND ae.status = 'posted')), 0)::numeric AS pending_amount
            FROM support_documents sd
            WHERE sd.client_id = $1 AND COALESCE(sd.status, 'active') != 'annulled' AND TO_CHAR(sd.issue_date, 'YYYY-MM') = $2`,
           [clientId, period]

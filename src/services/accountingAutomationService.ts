@@ -124,7 +124,12 @@ export async function hasActiveExpensePayablePayments(
 /**
  * Evento #1: Factura de Venta FV (contado, transferencia, pasarela o crédito) + Costo de Ventas e Inventario.
  */
-export async function recordInvoiceAccountingEntry(invoiceId: string, clientId: string, createdBy?: string | null) {
+export async function recordInvoiceAccountingEntry(
+  invoiceId: string,
+  clientId: string,
+  createdBy?: string | null,
+  options?: { deferLaterInstallments?: boolean }
+) {
   const invRes = await pool.query(
     `SELECT i.*,
             TO_CHAR(
@@ -164,12 +169,30 @@ export async function recordInvoiceAccountingEntry(invoiceId: string, clientId: 
     [invoiceId]
   );
 
-  const instRes = await pool.query(
-    `SELECT COALESCE(SUM(paid_amount), 0)::numeric as paid_sum
-     FROM invoice_installments
-     WHERE invoice_id = $1 AND status NOT IN ('cancelled', 'annulled', 'anulada')`,
-    [invoiceId]
-  );
+  const instRes = options?.deferLaterInstallments
+    ? await pool.query(
+        `SELECT COALESCE(SUM(ii.paid_amount), 0)::numeric as paid_sum
+         FROM invoice_installments ii
+         LEFT JOIN clients c ON c.id = $2
+         WHERE ii.invoice_id = $1
+           AND ii.status NOT IN ('cancelled', 'annulled', 'anulada')
+           AND COALESCE(ii.paid_amount, 0) > 0
+           AND (
+             ii.paid_at IS NULL
+             OR TO_CHAR(
+                  (ii.paid_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC'))
+                  AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'),
+                  'YYYY-MM-DD'
+                ) <= $3
+           )`,
+        [invoiceId, clientId, entryDate]
+      )
+    : await pool.query(
+        `SELECT COALESCE(SUM(paid_amount), 0)::numeric as paid_sum
+         FROM invoice_installments
+         WHERE invoice_id = $1 AND status NOT IN ('cancelled', 'annulled', 'anulada')`,
+        [invoiceId]
+      );
   const instPaid = Math.round(Number(instRes.rows[0]?.paid_sum || 0) * 100) / 100;
 
   const payMethod = String(inv.payment_method || 'efectivo').toLowerCase().trim();
@@ -1572,7 +1595,7 @@ export async function recordSupportDocumentAccountingEntry(docId: string, client
   const doc = res.rows[0];
   if (doc.status === 'annulled') return null;
 
-  const subtotal = Math.round(Number(doc.subtotal || 0) * 100) / 100;
+  const subtotal = Math.round(Number(doc.subtotal_amount ?? doc.subtotal ?? 0) * 100) / 100;
   if (subtotal <= 0) return null;
 
   const effDate = doc.eff_date || getTenantLocalDateStr('America/Bogota');
@@ -1729,7 +1752,79 @@ export async function backfillAccountingEntriesForClient(clientId: string, creat
      ORDER BY created_at ASC`,
     [clientId]
   );
-  for (const r of invs.rows) await tryPost(`FV ${r.invoice_number}`, () => recordInvoiceAccountingEntry(r.id, clientId, createdBy));
+  for (const r of invs.rows) {
+    await tryPost(`FV ${r.invoice_number}`, () =>
+      recordInvoiceAccountingEntry(r.id, clientId, createdBy, { deferLaterInstallments: true })
+    );
+  }
+
+  // 1b. Abonos históricos de cartera (invoice_installments) pagados en fecha posterior a la emisión de la factura
+  const laterInsts = await pool.query(
+    `SELECT ii.id, ii.invoice_id, ii.paid_amount,
+            COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'efectivo') AS payment_method,
+            ii.bank_account_id,
+            i.invoice_number,
+            TO_CHAR(
+              (ii.paid_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC'))
+              AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'),
+              'YYYY-MM-DD'
+            ) AS paid_date_str
+     FROM invoice_installments ii
+     JOIN invoices i ON i.id = ii.invoice_id
+     LEFT JOIN clients c ON c.id = i.client_id
+     WHERE i.client_id = $1
+       AND COALESCE(i.document_type, 'FV') = 'FV'
+       AND i.invoice_number NOT LIKE 'DS-%'
+       AND i.status NOT IN ('cancelled', 'annulled', 'anulada')
+       AND LOWER(COALESCE(i.payment_method, 'efectivo')) IN ('credito', 'crédito', 'cuotas', 'por_cuotas')
+       AND ii.status IN ('paid', 'partially_paid')
+       AND COALESCE(ii.paid_amount, 0) > 0
+       AND ii.paid_at IS NOT NULL
+       AND TO_CHAR(
+             (ii.paid_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC'))
+             AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'),
+             'YYYY-MM-DD'
+           ) > TO_CHAR(
+             (i.created_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC'))
+             AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'),
+             'YYYY-MM-DD'
+           )
+       AND EXISTS (
+         SELECT 1 FROM accounting_entries ae_inv
+         JOIN accounting_entry_lines ael_inv ON ael_inv.entry_id = ae_inv.id
+         WHERE ae_inv.client_id = $1
+           AND ae_inv.source_type = 'invoice'
+           AND ae_inv.source_id::text = i.id::text
+           AND ae_inv.status = 'posted'
+           AND ael_inv.puc_code = '130505'
+           AND ael_inv.debit > 0
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM accounting_entries ae
+         WHERE ae.client_id = $1
+           AND ae.source_type = 'installment_payment'
+           AND ae.source_id::text = ii.id::text
+           AND ae.status = 'posted'
+       )
+     ORDER BY ii.paid_at ASC`,
+    [clientId]
+  );
+  for (const inst of laterInsts.rows) {
+    const rawM = String(inst.payment_method || 'efectivo').toLowerCase().trim();
+    const safeMethod = ['credito', 'crédito', 'cuotas', 'por_cuotas', ''].includes(rawM) ? 'efectivo' : rawM;
+    await tryPost(`Abono FV ${inst.invoice_number}`, () =>
+      recordInstallmentPaymentEntry({
+        clientId,
+        invoiceId: inst.invoice_id,
+        sourceId: inst.id,
+        amount: Number(inst.paid_amount || 0),
+        paymentMethod: safeMethod,
+        bankAccountId: inst.bank_account_id || null,
+        paymentDate: inst.paid_date_str,
+        createdBy: createdBy || 'Backfill NIIF',
+      })
+    );
+  }
 
   // 2. Gastos activos sin asiento (omitiendo external_source = 'support_document')
   const exps = await pool.query(
@@ -1797,12 +1892,18 @@ export async function backfillAccountingEntriesForClient(clientId: string, creat
   );
   for (const r of transfers.rows) await tryPost(`Traslado ${r.destination_label}`, () => recordTreasuryTransferAccountingEntry(r.id, clientId, createdBy));
 
-  // 8. Saldos iniciales de cuentas bancarias > 0 sin asiento de apertura
+  // 8. Saldos iniciales de cuentas bancarias > 0 sin asiento de apertura (usando fecha histórica created_at en America/Bogota)
   const openingBanks = await pool.query(
-    `SELECT id, bank_name, account_type, account_number, puc_code, initial_balance
-     FROM business_bank_accounts
-     WHERE client_id = $1 AND COALESCE(initial_balance, 0) > 0
-       AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'opening_balance' AND ae.source_id::text = business_bank_accounts.id::text AND ae.status = 'posted')`,
+    `SELECT b.id, b.bank_name, b.account_type, b.account_number, b.puc_code, b.initial_balance,
+            TO_CHAR(
+              (b.created_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC'))
+              AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'),
+              'YYYY-MM-DD'
+            ) AS opening_date_str
+     FROM business_bank_accounts b
+     LEFT JOIN clients c ON c.id = b.client_id
+     WHERE b.client_id = $1 AND COALESCE(b.initial_balance, 0) > 0
+       AND NOT EXISTS (SELECT 1 FROM accounting_entries ae WHERE ae.client_id = $1 AND ae.source_type = 'opening_balance' AND ae.source_id::text = b.id::text AND ae.status = 'posted')`,
     [clientId]
   );
   for (const b of openingBanks.rows) {
@@ -1822,6 +1923,7 @@ export async function backfillAccountingEntriesForClient(clientId: string, creat
         bankPucCode: bankPuc,
         bankName: b.bank_name,
         initialBalance: Number(b.initial_balance || 0),
+        entryDate: b.opening_date_str || null,
         createdBy: createdBy || 'Backfill NIIF',
       });
     });

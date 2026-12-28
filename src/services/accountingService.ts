@@ -327,6 +327,7 @@ export async function recordBankOpeningBalanceEntry(params: {
   bankPucCode: string;
   bankName: string;
   initialBalance: number;
+  entryDate?: string | null;
   createdBy?: string | null;
 }) {
   if (params.initialBalance <= 0) return null;
@@ -338,10 +339,13 @@ export async function recordBankOpeningBalanceEntry(params: {
   );
   if (existing.rows.length > 0) return existing.rows[0];
 
-  const today = getTenantLocalDateStr();
+  const effDate =
+    params.entryDate && /^\d{4}-\d{2}-\d{2}/.test(params.entryDate)
+      ? params.entryDate.slice(0, 10)
+      : getTenantLocalDateStr('America/Bogota');
   return createJournalEntry({
     clientId: params.clientId,
-    entryDate: today,
+    entryDate: effDate,
     sourceType: 'opening_balance',
     sourceId: params.bankAccountId,
     description: `Saldo inicial apertura cuenta bancaria ${params.bankName}`,
