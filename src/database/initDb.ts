@@ -2610,6 +2610,38 @@ export const initDatabase = async () => {
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_wa_form_subs_form ON whatsapp_form_submissions (form_id, created_at DESC);`);
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_wa_form_subs_client ON whatsapp_form_submissions (client_id, created_at DESC);`);
 
+        // Lista negra de remitentes en Webhooks de WhatsApp (anti-spam / bloqueo de raíz)
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS whatsapp_blocked_senders (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL DEFAULT '*',
+                sender_identifier VARCHAR(120) NOT NULL,
+                reason TEXT DEFAULT 'Remitente bloqueado',
+                is_active BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (client_id, sender_identifier)
+            );
+        `);
+        await pool.query(`
+            INSERT INTO whatsapp_blocked_senders (client_id, sender_identifier, reason, is_active)
+            VALUES ('*', 'CO.1178707468197291', 'Remitente no autorizado / Spam al Super-Admin', TRUE)
+            ON CONFLICT (client_id, sender_identifier) DO UPDATE
+              SET is_active = TRUE, reason = EXCLUDED.reason;
+        `);
+        await pool.query(`
+            UPDATE ai_change_requests
+            SET status = 'rejected',
+                rejection_reason = 'Remitente no autorizado / Bloqueado',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE status = 'pending'
+              AND (
+                UPPER(REPLACE(COALESCE(requested_by_id, ''), '+', '')) LIKE '%CO.1178707468197291%'
+                OR UPPER(REPLACE(COALESCE(requested_by_name, ''), '+', '')) LIKE '%CO.1178707468197291%'
+                OR UPPER(REPLACE(COALESCE(customer_name, ''), '+', '')) LIKE '%CO.1178707468197291%'
+                OR UPPER(REPLACE(COALESCE(summary, ''), '+', '')) LIKE '%CO.1178707468197291%'
+              );
+        `).catch(() => {});
+
         console.log("[DB Init] ✅ Tablas de Finanzas, Inversión, Préstamos, Tickets, Variantes y Comisiones inicializadas.");
         console.log("[DB Init] 🎉 ¡Inicialización completada con éxito!");
 

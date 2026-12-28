@@ -3,6 +3,7 @@ import { routeIncomingMessage } from '../core/router';
 import { consumeWaCustomerImages } from './tenantPaymentMethodsService';
 import { handleOwnerLoginFlowSubmission } from './whatsappOwnerFlowService';
 import { handleCustomWhatsappFlowReply } from './whatsappFormsService';
+import { isBlockedSender } from './whatsappDenylistService';
 import { getClientById, updateClient } from '../database/clientsCrud';
 import { fetchWithTimeout, withTimeout } from '../utils/withTimeout';
 
@@ -634,6 +635,11 @@ export class MetaWhatsAppService {
               continue;
             }
 
+            if (await isBlockedSender(senderPhone)) {
+              console.warn(`[Meta Webhook] 🚫 Remitente en lista negra ignorado de raíz: ${senderPhone} (PhoneID: ${phoneNumberId})`);
+              continue;
+            }
+
             console.log(`[Meta Webhook] 📩 Mensaje (${msg.type}) recibido de ${senderPhone} para PhoneID: ${phoneNumberId} (Tel: ${displayPhoneNumber})${msg.type === 'text' ? `: "${msg.text.body}"` : ''}`);
 
             const queueKey = `${phoneNumberId || displayPhoneNumber || 'default'}:${senderPhone}`;
@@ -993,8 +999,9 @@ export class MetaWhatsAppService {
           console.warn('[Meta Image] Error consultando facturas pendientes:', invErr?.message);
         }
 
-        // 2. Descargar imagen de Meta y guardarla vía storageService (R2 o /uploads local) para que sea visible en el panel
+        // 2. Descargar imagen de Meta, clasificar si es comprobante/factura con Gemini Vision y guardarla vía storageService
         let ocrSummary = '';
+        let ocrResult: Awaited<ReturnType<typeof import('./receiptOcrService').analyzePaymentReceiptImage>> = null;
         if (mediaId) {
           try {
             const imgMedia = await this.downloadMetaMedia(mediaId, accessToken, 10 * 1024 * 1024);
@@ -1002,28 +1009,37 @@ export class MetaWhatsAppService {
               const { uploadTenantFile } = await import('./storageService');
               const mime = imgMedia.mimeType || msg.image?.mime_type || 'image/jpeg';
               const ext = mime.includes('png') ? '.png' : mime.includes('webp') ? '.webp' : '.jpg';
-              const prefix = pendingInvoice ? `receipt_${pendingInvoice.id}` : `wa_img_${senderPhone.replace(/[^0-9a-zA-Z]/g, '')}`;
+
+              // Clasificar SIEMPRE la imagen antes de decidir si notificar al dueño (evita spam por fotos de productos/memes)
+              const { analyzePaymentReceiptImage } = await import('./receiptOcrService');
+              ocrResult = await analyzePaymentReceiptImage(
+                imgMedia.buffer,
+                mime,
+                pendingInvoice ? Number(pendingInvoice.total_amount || 0) : null
+              );
+              if (ocrResult?.analyzed && ocrResult.is_payment_or_invoice_document) {
+                ocrSummary = ocrResult.summary;
+              }
+
+              const isReceiptOrInvoice = Boolean(ocrResult?.is_payment_or_invoice_document);
+              const prefix = pendingInvoice && isReceiptOrInvoice
+                ? `receipt_${pendingInvoice.id}`
+                : `wa_img_${senderPhone.replace(/[^0-9a-zA-Z]/g, '')}`;
               const fileName = `${prefix}_${Date.now()}${ext}`;
 
               publicImageUrl = await uploadTenantFile(
                 tenantId,
-                pendingInvoice ? 'receipts' : 'media',
+                pendingInvoice && isReceiptOrInvoice ? 'receipts' : 'media',
                 fileName,
                 imgMedia.buffer,
                 mime
               );
 
-              if (pendingInvoice) {
+              if (pendingInvoice && (isReceiptOrInvoice || !ocrResult?.analyzed)) {
                 await pool.query(
                   `UPDATE invoices SET payment_receipt_url = $1, updated_at = NOW() WHERE id = $2`,
                   [publicImageUrl, pendingInvoice.id]
                 );
-                // OCR asistido por Gemini Vision (extrae banco, monto y referencia para acelerar la validación humana)
-                const { analyzePaymentReceiptImage } = await import('./receiptOcrService');
-                const ocr = await analyzePaymentReceiptImage(imgMedia.buffer, mime, Number(pendingInvoice.total_amount || 0));
-                if (ocr?.analyzed) {
-                  ocrSummary = ocr.summary;
-                }
               }
             }
           } catch (dlErr: any) {
@@ -1031,24 +1047,37 @@ export class MetaWhatsAppService {
           }
         }
 
-        const ownerCaption = [caption, ocrSummary ? `[OCR Comprobante] ${ocrSummary}` : ''].filter(Boolean).join('\n');
+        const shouldNotifyOwner = Boolean(
+          ocrResult?.is_payment_or_invoice_document ||
+          (pendingInvoice && !ocrResult?.analyzed)
+        );
 
-        // 3. Reenviar la imagen real al dueño en segundo plano; nunca se confirma un pago automáticamente
-        notifyOwnerAboutImage(tenantId, senderPhone, ownerCaption || undefined, {
-          phoneNumberId,
-          accessToken,
-          mediaId,
-          imageUrl: publicImageUrl || undefined,
-          invoiceNumber: pendingInvoice?.invoice_number,
-          invoiceAmount: pendingInvoice?.total_amount
-        }).catch(() => {});
+        const ownerCaption = [caption, ocrSummary ? `[OCR Documento] ${ocrSummary}` : ''].filter(Boolean).join('\n');
 
-        const directReply = pendingInvoice
-          ? `📸 *¡Comprobante de Pago Recibido!*\n\n` +
-            `Hemos asociado tu soporte a la *Factura #${pendingInvoice.invoice_number}* por valor de *$${parseFloat(pendingInvoice.total_amount).toLocaleString('es-CO')}*.` +
-            (ocrSummary ? `\n🔎 _Lectura preliminar:_ ${ocrSummary}` : '') +
-            `\n\nNuestro equipo verificará tu pago en breve.`
-          : MEDIA_REPLIES.image;
+        // 3. Reenviar la imagen al dueño SOLO si fue clasificada como comprobante de pago o factura
+        // (o si hay factura pendiente y no se pudo ejecutar OCR). Fotos generales NO generan alertas al admin.
+        if (shouldNotifyOwner) {
+          notifyOwnerAboutImage(tenantId, senderPhone, ownerCaption || undefined, {
+            phoneNumberId,
+            accessToken,
+            mediaId,
+            imageUrl: publicImageUrl || undefined,
+            invoiceNumber: pendingInvoice?.invoice_number,
+            invoiceAmount: pendingInvoice?.total_amount
+          }).catch(() => {});
+        } else {
+          console.log(`[Meta Image] 🔕 Imagen de ${senderPhone} clasificada como "${ocrResult?.document_type || 'no_documento'}" — omitiendo notificación al dueño.`);
+        }
+
+        const directReply =
+          pendingInvoice && shouldNotifyOwner
+            ? `📸 *¡Comprobante de Pago Recibido!*\n\n` +
+              `Hemos asociado tu soporte a la *Factura #${pendingInvoice.invoice_number}* por valor de *$${parseFloat(pendingInvoice.total_amount).toLocaleString('es-CO')}*.` +
+              (ocrSummary ? `\n🔎 _Lectura preliminar:_ ${ocrSummary}` : '') +
+              `\n\nNuestro equipo verificará tu pago en breve.`
+            : shouldNotifyOwner
+              ? `📸 Recibimos tu documento/comprobante${ocrSummary ? ` (${ocrSummary})` : ''}. Lo revisaremos en breve.`
+              : MEDIA_REPLIES.image;
 
         const imgTag = publicImageUrl ? `[IMG:${publicImageUrl}]` : '[Imagen recibida]';
         const logMessageText = caption ? `${imgTag}\n${caption}` : imgTag;

@@ -209,6 +209,12 @@ export async function notifyOwnerAboutImage(
   options?: OwnerImageNotifyOptions
 ): Promise<void> {
   try {
+    const { isBlockedSender } = await import('./whatsappDenylistService');
+    if (await isBlockedSender(customerPhone, clientId)) {
+      console.warn(`[Media Notify] 🚫 Remitente bloqueado (${customerPhone}) — notificación al dueño cancelada.`);
+      return;
+    }
+
     const res = await pool.query(`SELECT owner_phone FROM clients WHERE id = $1 LIMIT 1`, [clientId]);
     const ownerPhone = String(res.rows[0]?.owner_phone || '').replace(/[^0-9]/g, '');
     if (!ownerPhone || ownerPhone === String(customerPhone).replace(/[^0-9]/g, '')) return;

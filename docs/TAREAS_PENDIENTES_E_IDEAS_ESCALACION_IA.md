@@ -60,3 +60,15 @@ graph TD
 - [ ] Revisión integral de código y flujos activos.
 - [ ] Selección y priorización de las funciones de escalación vertical con IA.
 - [ ] Pruebas de integración con WhatsApp y Gemini API.
+
+
+---
+
+## Traspaso Humano Despertador ($0 fuera de ventana 24h) + Integración Telegram (Guardado 2026-12-28)
+- **Flujo acordado:**
+  1. Si el asesor tiene ventana de 24h abierta en WhatsApp oficial -> recibe el contexto directo por WhatsApp a `$0`.
+  2. Si lleva >24h sin escribirle al bot -> el traspaso queda en espera y se dispara un **aviso despertador `$0`** con el link directo **`https://wa.me/<numero_negocio>?text=ok`** por:
+     - **Alerta en vivo en el ERP** (`system_alerts`) + Push PWA en App Empleados.
+     - **Correo electrónico** al asesor/dueño.
+     - **Bot oficial de Telegram de Frant** (opcional por asesor, vinculación rápida desde Configuración Agente IA, 100% `$0`, sin ventana de 24h y con botón directo a `wa.me/...?text=ok`).
+  3. Apenas el asesor toca el link y envía `ok` en WhatsApp -> se reabre su ventana de 24h gratis (`$0`) y el bot le entrega al instante el contexto completo del cliente pendiente para contestarle en vivo con `/close` y `/out`.

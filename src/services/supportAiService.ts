@@ -221,6 +221,41 @@ export class SupportAiService {
       return existing.rows[0];
     }
 
+    const { isBlockedSender } = await import('./whatsappDenylistService');
+    const isBlockedRequester =
+      (ctx.userId ? await isBlockedSender(ctx.userId, ctx.clientId) : false) ||
+      (ctx.userName ? await isBlockedSender(ctx.userName, ctx.clientId) : false) ||
+      (params.customerName ? await isBlockedSender(params.customerName, ctx.clientId) : false);
+
+    if (isBlockedRequester) {
+      const blockedIns = await pool.query(
+        `INSERT INTO ai_change_requests (
+           client_id, requested_by_id, requested_by_name, requested_by_role,
+           action_type, entity_type, entity_id, invoice_number, customer_name,
+           summary, reason, before_snapshot, proposed_changes, risk_flags, status, rejection_reason
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14::jsonb, 'rejected', 'Remitente no autorizado / Bloqueado')
+         RETURNING *`,
+        [
+          ctx.clientId,
+          ctx.userId || null,
+          ctx.userName || 'Bloqueado',
+          ctx.userRole || 'employee',
+          params.actionType,
+          params.entityType || 'invoice',
+          params.entityId,
+          params.invoiceNumber,
+          params.customerName,
+          params.summary,
+          params.reason,
+          JSON.stringify(params.beforeSnapshot),
+          proposedJson,
+          JSON.stringify([...(params.riskFlags || []), 'blocked_sender']),
+        ]
+      );
+      return blockedIns.rows[0];
+    }
+
     const ins = await pool.query(
       `INSERT INTO ai_change_requests (
          client_id, requested_by_id, requested_by_name, requested_by_role,
