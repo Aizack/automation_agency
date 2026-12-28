@@ -2,6 +2,7 @@ import { pool } from '../database/postgres';
 import { routeIncomingMessage } from '../core/router';
 import { consumeWaCustomerImages } from './tenantPaymentMethodsService';
 import { handleOwnerLoginFlowSubmission } from './whatsappOwnerFlowService';
+import { handleCustomWhatsappFlowReply } from './whatsappFormsService';
 import { getClientById, updateClient } from '../database/clientsCrud';
 import { fetchWithTimeout, withTimeout } from '../utils/withTimeout';
 
@@ -705,6 +706,18 @@ export class MetaWhatsAppService {
              VALUES ($1, $2, $3, $4, 0, 0, 0)`,
             [flowTenantId, senderPhone, ownerFlowResult.redactedLogText || '[WhatsApp Flow]', ownerFlowResult.directReply]
           ).catch(() => {});
+          return;
+        }
+
+        const customFormResult = await handleCustomWhatsappFlowReply({
+          clientId: flowTenantId,
+          senderPhone,
+          rawResponseJson: String(msg.interactive.nfm_reply.response_json),
+        });
+        if (customFormResult.handled) {
+          if (customFormResult.directReply && flowMetaToken) {
+            await this.sendMetaTextMessage(phoneNumberId, senderPhone, customFormResult.directReply, flowMetaToken, msg.id);
+          }
           return;
         }
       }

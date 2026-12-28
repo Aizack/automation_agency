@@ -34,6 +34,7 @@ import { registerMarketingRoutes } from './routes/marketing.routes';
 import { registerSubscriptionsRoutes } from './routes/subscriptions.routes';
 import { registerTutorialRoutes } from './routes/tutorial.routes';
 import { registerPublicSalesAndDiagnosticoRoutes } from './routes/publicSalesAndDiagnostico.routes';
+import { registerWhatsappFormsRoutes } from './routes/whatsappForms.routes';
 
 export { COUNTRY_PREFIX_MAP };
 
@@ -129,6 +130,7 @@ registerMarketingRoutes(app);
 registerSubscriptionsRoutes(app);
 registerTutorialRoutes(app);
 registerPublicSalesAndDiagnosticoRoutes(app);
+registerWhatsappFormsRoutes(app);
 
 // Fallback para SPA en React (cualquier ruta no-API sirve index.html)
 app.get(/.*/, (req: Request, res: Response, next: NextFunction) => {

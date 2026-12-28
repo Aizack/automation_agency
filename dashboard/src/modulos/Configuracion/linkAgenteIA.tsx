@@ -1,6 +1,7 @@
 ﻿import React, { useState } from 'react';
 import { WaPaymentMethodsCard } from './components/WaPaymentMethodsCard';
 import { WaMetaTemplatesCard } from './components/WaMetaTemplatesCard';
+import { WhatsappFormsManager } from './components/WhatsappFormsManager';
 
 interface AgentContact {
   id: string;
@@ -142,8 +143,8 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
     handleSaveConfig,
   } = props;
 
-  // Panel Principal: 'configuracion' vs 'resultados'
-  const [mainView, setMainView] = useState<'configuracion' | 'resultados'>('resultados');
+  // Panel Principal: 'configuracion' vs 'resultados' vs 'formularios'
+  const [mainView, setMainView] = useState<'configuracion' | 'resultados' | 'formularios'>('resultados');
   
   // Paso dentro de la Configuración Wizard (1 a 5)
   const [configStep, setConfigStep] = useState<number>(1);
@@ -622,9 +623,26 @@ export const LinkAgenteIA: React.FC<SaaSErpAiAgentModuleProps> = (props) => {
               <span className="material-symbols-outlined text-[18px]">settings</span>
               ⚙️ Configuración del Agente
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMainView('formularios')}
+              className={`px-5 py-2.5 rounded-[4px] text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                mainView === 'formularios' 
+                  ? 'bg-[#D9381E] text-white shadow-sm' 
+                  : 'text-[#6B6862] hover:text-[#161616]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">assignment</span>
+              📋 Formularios WhatsApp
+            </button>
           </div>
         </div>
       </div>
+
+      {mainView === 'formularios' && (
+        <WhatsappFormsManager clientId={clientId} storeName={clientData?.name} />
+      )}
 
       {mainView === 'resultados' && (
         <div className="space-y-8 animate-fade-in">

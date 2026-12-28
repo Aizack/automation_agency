@@ -2567,6 +2567,49 @@ export const initDatabase = async () => {
             );
         `);
 
+        // Formularios Híbridos para WhatsApp (Link Móvil + Meta Flow nativo opcional)
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS whatsapp_forms (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                slug VARCHAR(120) NOT NULL UNIQUE,
+                title VARCHAR(160) NOT NULL,
+                description TEXT DEFAULT '',
+                cta_label VARCHAR(60) DEFAULT 'Abrir formulario',
+                success_message TEXT DEFAULT 'Gracias, recibimos tus datos correctamente.',
+                fields_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                ai_trigger_hint TEXT DEFAULT '',
+                is_active BOOLEAN DEFAULT TRUE,
+                sync_to_crm BOOLEAN DEFAULT TRUE,
+                send_organic_wa_confirmation BOOLEAN DEFAULT TRUE,
+                meta_flow_id VARCHAR(120),
+                meta_flow_status VARCHAR(32) DEFAULT 'none',
+                meta_flow_error TEXT,
+                submissions_count INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        `);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_wa_forms_client ON whatsapp_forms (client_id, is_active);`);
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS whatsapp_form_submissions (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                form_id UUID NOT NULL REFERENCES whatsapp_forms(id) ON DELETE CASCADE,
+                client_id VARCHAR(50) NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+                source VARCHAR(32) NOT NULL DEFAULT 'web_link',
+                respondent_phone VARCHAR(40),
+                respondent_name VARCHAR(160),
+                respondent_email VARCHAR(160),
+                answers_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                crm_customer_id TEXT,
+                wa_confirmation_sent BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        `);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_wa_form_subs_form ON whatsapp_form_submissions (form_id, created_at DESC);`);
+        await pool.query(`CREATE INDEX IF NOT EXISTS idx_wa_form_subs_client ON whatsapp_form_submissions (client_id, created_at DESC);`);
+
         console.log("[DB Init] ✅ Tablas de Finanzas, Inversión, Préstamos, Tickets, Variantes y Comisiones inicializadas.");
         console.log("[DB Init] 🎉 ¡Inicialización completada con éxito!");
 

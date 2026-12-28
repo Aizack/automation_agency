@@ -23,6 +23,8 @@ import { reportarPagoTool } from '../tools/reportarPago';
 import { asignarTareaTool } from '../tools/asignarTarea';
 import { programarRecordatorioTool } from '../tools/programarRecordatorio';
 import { enviarPdfPlanesTool } from '../tools/enviarPdfPlanes';
+import { enviarFormularioWhatsappTool } from '../tools/enviarFormularioWhatsapp';
+import { listActiveWhatsappFormsForAi } from '../services/whatsappFormsService';
 import { consultarDomicilioTool } from '../tools/consultarDomicilio';
 import { generarLinkBoldTool } from '../tools/generarLinkBold';
 import { initiateHumanTakeover } from '../services/humanTakeoverContextService';
@@ -355,6 +357,29 @@ export class AIAgent {
       });
     }
 
+    if (this.config.id !== "admin") {
+      try {
+        const activeForms = await listActiveWhatsappFormsForAi(this.config.id);
+        if (activeForms.length > 0) {
+          const formsSummary = activeForms
+            .map((f) => `- slug="${f.slug}" (${f.title})${f.ai_trigger_hint ? `: ${f.ai_trigger_hint}` : ''}`)
+            .join('\n');
+          declarations.push({
+            name: "enviar_formulario_whatsapp",
+            description: `Envía un formulario interactivo oficial del negocio al WhatsApp del cliente actual (si tiene Flow nativo publicado se abre dentro del chat; si no, envía enlace móvil seguro). Formularios activos disponibles:\n${formsSummary}`,
+            parameters: {
+              type: "OBJECT",
+              properties: {
+                slug_o_id: { type: "STRING", description: "El slug exacto del formulario a enviar (ej: uno de los slugs listados arriba)." },
+                mensaje_intro: { type: "STRING", description: "Mensaje corto y natural acompañando el formulario." }
+              },
+              required: ["slug_o_id"]
+            }
+          });
+        }
+      } catch {}
+    }
+
     if (this.config.id === "admin") {
       declarations.push({
         name: "enviar_pdf_planes",
@@ -555,6 +580,8 @@ export class AIAgent {
                 toolResultStr = await programarRecordatorioTool.execute(call.args as any, this.config.id, senderPhone, isVerifiedAdmin);
               } else if (call.name === "enviar_pdf_planes") {
                 toolResultStr = await enviarPdfPlanesTool.execute(call.args as any, this.config.id, senderPhone);
+              } else if (call.name === "enviar_formulario_whatsapp") {
+                toolResultStr = await enviarFormularioWhatsappTool.execute(call.args as any, this.config.id, senderPhone);
               } else if (call.name === "consultar_resumen_negocio") {
                 toolResultStr = await consultarResumenNegocioTool.execute(call.args as any, this.config.id, isVerifiedAdmin);
               } else if (call.name === "listar_solicitudes_ia_pendientes") {
