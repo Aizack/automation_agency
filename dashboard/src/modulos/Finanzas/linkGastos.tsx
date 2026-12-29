@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { authFetch as fetch } from '../../utils/api';
 import { exportDataToExcel } from '../../utils/exportUtils';
 import { TreasuryTransferModal } from './modals/TreasuryTransferModal';
+import { detectExpenseKeywordHint } from './functions/expenseKeywordDetector';
 import {
   EXPENSE_CATEGORY_OPTIONS,
   getCategoryLabel,
@@ -126,6 +127,20 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
     if (!expenseCategory) {
       alert('Selecciona explícitamente la categoría contable NIIF del gasto.');
       return;
+    }
+
+    const submitKeywordHint = detectExpenseKeywordHint(expenseConcept, expenseNotes, expenseCategory);
+    if (submitKeywordHint?.kind === 'transfer_block') {
+      const forceExpense = window.confirm(
+        '⚠️ Detectamos una consignación o traslado bancario en el concepto o notas.\n\n' +
+          'Un movimiento entre cuentas propias NO es un gasto y distorsiona tu balance y utilidad.\n\n' +
+          '• Pulsa CANCELAR para abrir "Traslado Bancario" (Recomendado).\n' +
+          '• Pulsa ACEPTAR solo si estás 100% seguro de que es un gasto real a un tercero.'
+      );
+      if (!forceExpense) {
+        setIsTransferModalOpen(true);
+        return;
+      }
     }
 
     const catMeta = EXPENSE_CATEGORY_OPTIONS.find((c) => c.key === expenseCategory);
@@ -531,20 +546,44 @@ export const LinkGastos: React.FC<ExpensesModuleProps> = ({ clientId, modalOnlyM
                 onChange={(e) => setExpenseConcept(e.target.value)}
                 className="w-full bg-[#FAF8F5] border border-[#E2DFD7] focus:bg-white rounded-none p-2.5 text-xs text-[#161616] outline-none focus:border-[#161616] transition-colors font-sans"
               />
-              {/consignaci[oó]n|traslado|transferencia\s+bancaria/i.test(expenseConcept) && (
-                <div className="p-2.5 bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <span>
-                    <strong>⚠️ Movimiento entre cuentas propias:</strong> Una consignación o traslado bancario NO es un gasto (NIIF 5195); debe registrarse como <strong>Traslado de Tesorería</strong> para no distorsionar tu utilidad.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsTransferModalOpen(true)}
-                    className="shrink-0 px-2.5 py-1 bg-[#161616] text-white text-[10px] font-mono font-bold uppercase cursor-pointer border-0"
-                  >
-                    Abrir Traslado Bancario →
-                  </button>
-                </div>
-              )}
+              {(() => {
+                const hint = detectExpenseKeywordHint(expenseConcept, expenseNotes, expenseCategory);
+                if (!hint) return null;
+                if (hint.kind === 'transfer_block') {
+                  return (
+                    <div className="p-2.5 bg-red-50 border border-red-300 text-red-900 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <span>
+                        <strong>🚫 {hint.title}:</strong> {hint.message}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsTransferModalOpen(true)}
+                        className="shrink-0 px-2.5 py-1.5 bg-[#161616] text-white text-[10px] font-mono font-bold uppercase cursor-pointer border-0"
+                      >
+                        Abrir Traslado Bancario →
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="p-2.5 bg-amber-50 border border-amber-300 text-amber-950 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span>
+                      <strong>💡 {hint.title}:</strong> {hint.message}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpenseCategory(hint.suggestedCategory);
+                        const found = EXPENSE_CATEGORY_OPTIONS.find((c) => c.key === hint.suggestedCategory);
+                        if (found) setExpenseType(found.default_type);
+                      }}
+                      className="shrink-0 px-2.5 py-1.5 bg-[#D9381E] hover:bg-[#B82D16] text-white text-[10px] font-mono font-bold uppercase cursor-pointer border-0"
+                    >
+                      Cambiar a {hint.suggestedLabel}
+                    </button>
+                  </div>
+                );
+              })()}
               {accountingWarning && (
                 <div className="p-2.5 bg-red-50 border border-red-300 text-red-800 text-[11px] font-mono flex items-center justify-between gap-2">
                   <span>⚠️ {accountingWarning}</span>
