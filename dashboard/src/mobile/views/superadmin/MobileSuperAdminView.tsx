@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BottomSheet } from '@astryxdesign/core';
 import { FieldOpsShell } from '../../components/FieldOpsShell';
 import type { FieldOpsDockItem } from '../../components/FieldOpsShell';
 import { SystemAlertsPanel } from '../../../components/SystemAlertsPanel';
@@ -31,7 +32,10 @@ interface MobileSuperAdminViewProps {
   onRefresh: () => void;
   onViewClient?: (clientId: string) => void;
   onToggleStatus: (clientId: string, currentStatus: string) => void;
-  onUpdateBillingAccess?: (clientId: string, payload: { isBillingExempt?: boolean; planTier?: string; billingExemptReason?: string | null }) => void;
+  onUpdateBillingAccess?: (
+    clientId: string,
+    payload: { isBillingExempt?: boolean; planTier?: string; billingExemptReason?: string | null }
+  ) => void;
   updatingBillingId?: string | null;
   onDeleteClient: (clientId: string, clientName: string) => void;
   onOpenCreateModal: () => void;
@@ -55,6 +59,7 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
   const [activeTab, setActiveTab] = useState<'tiendas' | 'alertas' | 'consumo' | 'sistema'>('tiendas');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [manageClient, setManageClient] = useState<SuperAdminClientItem | null>(null);
 
   const filteredClients = clients.filter((c) => {
     const matchesStatus =
@@ -75,6 +80,7 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
   const totalHoursSaved = ((metrics.totalInteractions * 3) / 60).toFixed(1);
   const avgCostPerMsg = (metrics.totalApiCost / (metrics.totalInteractions || 1)).toFixed(6);
 
+  // Dock fijo de 4 tabs con acento azul (#2563EB): Tiendas | Alertas | IA Costo | Sistema
   const dockItems: FieldOpsDockItem[] = [
     {
       id: 'tiendas',
@@ -94,7 +100,7 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
     {
       id: 'consumo',
       icon: 'monitoring',
-      label: 'Consumo IA',
+      label: 'IA Costo',
       active: activeTab === 'consumo',
       onClick: () => setActiveTab('consumo'),
     },
@@ -107,10 +113,14 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
     },
   ];
 
+  const liveManageClient = manageClient
+    ? clients.find((c) => c.id === manageClient.id) || manageClient
+    : null;
+
   return (
     <FieldOpsShell
-      userName="Super Admin • Frant OS"
-      userSubtitle={`Consola Multi-Tenant • ${activeCount}/${clients.length} activas`}
+      userName="Super Admin · Frant OS"
+      userSubtitle={`Flota Multi-Tenant · ${activeCount}/${clients.length} activas`}
       avatarText="SA"
       accentTheme="blue"
       onLogout={onLogout}
@@ -119,7 +129,7 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
         <button
           type="button"
           onClick={onRefresh}
-          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white/90 flex items-center justify-center border-0 cursor-pointer transition"
+          className="mobile-header-glass-btn w-9 h-9 rounded-xl text-white flex items-center justify-center cursor-pointer"
           title="Refrescar datos"
         >
           <span className="material-symbols-outlined text-[18px]">refresh</span>
@@ -140,40 +150,51 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
     >
       {/* TAB 1: FLOTA DE TIENDAS */}
       {activeTab === 'tiendas' && (
-        <div className="space-y-3 pb-14">
-          {/* Buscador */}
-          <div className="bg-white border-[1.5px] border-[#E2DFD7] rounded-xl px-3 py-2.5 flex items-center gap-2">
+        <div className="space-y-3 pb-16">
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="bg-white border border-[#E2DFD7] rounded-xl p-3">
+              <span className="text-[10px] text-[#5F5C55] block">Tiendas Activas</span>
+              <strong className="font-mono text-lg text-[#121417]">
+                {activeCount} / {clients.length}
+              </strong>
+            </div>
+            <div className="bg-white border border-[#E2DFD7] rounded-xl p-3">
+              <span className="text-[10px] text-[#5F5C55] block">Alertas Activas</span>
+              <strong className="font-mono text-lg text-[#2563EB]">{activeAlertsCount}</strong>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E2DFD7] rounded-xl px-3 py-2 flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px] text-[#5F5C55]">search</span>
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar tienda, ID o WhatsApp..."
-              className="w-full bg-transparent border-0 outline-none text-xs font-medium text-[#121417]"
+              className="w-full bg-transparent border-0 outline-none text-base font-medium text-[#121417]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="text-xs text-[#6B7280] bg-transparent border-0 cursor-pointer"
+                className="text-xs text-[#5F5C55] bg-transparent border-0 cursor-pointer"
               >
                 ✕
               </button>
             )}
           </div>
 
-          {/* Filtros Pill */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="grid grid-cols-3 gap-1.5">
             {[
               { id: 'all', label: `Todas (${clients.length})` },
               { id: 'active', label: `Activas (${activeCount})` },
-              { id: 'suspended', label: `Suspendidas (${suspendedCount})` },
+              { id: 'suspended', label: `Pausadas (${suspendedCount})` },
             ].map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setStatusFilter(f.id as any)}
-                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap border cursor-pointer transition ${
+                className={`py-2 px-1 rounded-xl text-[11px] font-bold border cursor-pointer truncate ${
                   statusFilter === f.id
                     ? 'bg-[#121417] text-white border-[#121417]'
                     : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
@@ -199,92 +220,43 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
                 return (
                   <div
                     key={client.id}
-                    className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl p-3.5 shadow-xs space-y-2.5"
+                    className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 shadow-xs space-y-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-full bg-[#EAE7DF] text-[#3F3D38] text-[10px] font-extrabold uppercase">
-                          {client.category || 'ERP'}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                            client.isBillingExempt
-                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                              : 'bg-[#F3F4F6] text-[#374151]'
-                          }`}
-                        >
-                          {client.isBillingExempt ? '👑 VIP Full ∞' : (client.planTier || 'esencial')}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <strong className="text-xs font-extrabold text-[#121417] block truncate">
+                          {client.name}
+                        </strong>
+                        <span className="text-[11px] text-[#5F5C55] block truncate">
+                          {client.category || 'ERP'} ·{' '}
+                          {client.isBillingExempt ? '👑 VIP Full ∞' : client.planTier || 'esencial'}
                         </span>
                       </div>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          isActive
-                            ? 'bg-[#E7F6EC] text-[#15803D]'
-                            : 'bg-[#FEE2E2] text-[#B91C1C]'
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          isActive ? 'mobile-soft-green' : 'mobile-soft-red'
                         }`}
                       >
-                        {isActive ? '● ACTIVA' : '● SUSPENDIDA'}
+                        {isActive ? 'Activa' : 'Suspendida'}
                       </span>
                     </div>
 
-                    <div>
-                      <h3 className="text-sm font-extrabold text-[#121417] leading-snug">
-                        {client.name}
-                      </h3>
-                      <p className="text-[11px] text-[#5F5C55] font-mono mt-0.5 truncate">
-                        {client.phoneNumber || 'Sin teléfono'} • {client.id}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => onViewClient?.(client.id)}
-                        className="py-2 px-3 rounded-xl bg-[#121417] text-white text-[11px] font-extrabold border-0 cursor-pointer flex items-center justify-center gap-1"
+                        className="py-2 rounded-xl bg-[#F2F1ED] text-[#121417] text-[11px] font-bold border border-[#E2DFD7] cursor-pointer"
                       >
-                        <span className="material-symbols-outlined text-[15px]">open_in_new</span>
-                        Entrar al ERP
+                        👁️ Entrar como Admin
                       </button>
                       <button
                         type="button"
-                        onClick={() => onToggleStatus(client.id, client.status)}
-                        className="py-2 px-3 rounded-xl bg-white text-[#121417] border-[1.5px] border-[#D5D1C8] text-[11px] font-extrabold cursor-pointer"
+                        onClick={() => setManageClient(client)}
+                        className="py-2 rounded-xl bg-[#2563EB] text-white text-[11px] font-bold border-0 cursor-pointer"
                       >
-                        {isActive ? 'Suspender' : 'Activar'}
+                        Ajustar Plan
                       </button>
                     </div>
-
-                    {onUpdateBillingAccess && (
-                      <button
-                        type="button"
-                        disabled={updatingBillingId === client.id}
-                        onClick={() =>
-                          onUpdateBillingAccess(client.id, {
-                            isBillingExempt: !client.isBillingExempt,
-                            billingExemptReason: !client.isBillingExempt
-                              ? 'Cortesía Full Indefinida (Sin Cobro)'
-                              : null,
-                          })
-                        }
-                        className={`w-full py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer transition ${
-                          client.isBillingExempt
-                            ? 'bg-amber-50 border-amber-300 text-amber-900'
-                            : 'bg-[#F9FAFB] border-[#D5D1C8] text-[#121417]'
-                        }`}
-                      >
-                        {client.isBillingExempt ? 'Quitar Cortesía VIP Full' : 'Dar Acceso Full Gratis ∞'}
-                      </button>
-                    )}
-
-                    {client.id !== 'admin' && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteClient(client.id, client.name)}
-                        className="w-full py-1.5 rounded-lg bg-transparent text-[#B91C1C] text-[10.5px] font-bold border-0 cursor-pointer hover:bg-[#FEE2E2]/50"
-                      >
-                        Eliminar tienda permanentemente
-                      </button>
-                    )}
                   </div>
                 );
               })}
@@ -293,14 +265,14 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: ALERTAS NOC */}
+      {/* TAB 2: ALERTAS */}
       {activeTab === 'alertas' && (
-        <div className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl p-3 overflow-x-hidden">
+        <div className="mobile-erp-card-scope bg-white border border-[#E2DFD7] rounded-2xl p-3 overflow-x-hidden">
           <SystemAlertsPanel />
         </div>
       )}
 
-      {/* TAB 3: CONSUMO IA & MÉTRICAS */}
+      {/* TAB 3: IA COSTO */}
       {activeTab === 'consumo' && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
@@ -315,7 +287,6 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
                 Prom: ${avgCostPerMsg}/msj
               </span>
             </div>
-
             <div className="bg-[#121417] text-white rounded-2xl p-3.5">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/60 block">
                 Interacciones
@@ -327,18 +298,16 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
                 {totalHoursSaved} hrs ahorradas
               </span>
             </div>
-
-            <div className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl p-3.5">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#5F5C55] block">
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5">
+              <span className="text-[10px] font-extrabold uppercase text-[#5F5C55] block">
                 Tokens Consumidos
               </span>
               <strong className="font-mono text-base font-extrabold text-[#121417] block mt-1">
                 {metrics.totalTokensConsumed.toLocaleString('es-CO')}
               </strong>
             </div>
-
-            <div className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl p-3.5">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#5F5C55] block">
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5">
+              <span className="text-[10px] font-extrabold uppercase text-[#5F5C55] block">
                 Usuarios Únicos
               </span>
               <strong className="font-mono text-base font-extrabold text-[#121417] block mt-1">
@@ -346,90 +315,157 @@ export const MobileSuperAdminView: React.FC<MobileSuperAdminViewProps> = ({
               </strong>
             </div>
           </div>
-
-          <div className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl p-4 space-y-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#5F5C55] block">
-              Resumen de Flota
-            </span>
-            <div className="flex items-center justify-between text-xs py-1.5 border-b border-[#EFECE5]">
-              <span className="text-[#5F5C55]">Tiendas Activas</span>
-              <strong className="font-mono text-[#15803D]">{activeCount}</strong>
-            </div>
-            <div className="flex items-center justify-between text-xs py-1.5 border-b border-[#EFECE5]">
-              <span className="text-[#5F5C55]">Tiendas Suspendidas</span>
-              <strong className="font-mono text-[#B91C1C]">{suspendedCount}</strong>
-            </div>
-            <div className="flex items-center justify-between text-xs py-1.5">
-              <span className="text-[#5F5C55]">Alertas Activas</span>
-              <strong className="font-mono text-[#B45309]">{activeAlertsCount}</strong>
-            </div>
-          </div>
         </div>
       )}
 
-      {/* TAB 4: SISTEMA & ACCESOS */}
+      {/* TAB 4: SISTEMA */}
       {activeTab === 'sistema' && (
-        <div className="space-y-3">
-          <div className="bg-white border-[1.5px] border-[#E2DFD7] rounded-2xl divide-y divide-[#EFECE5]">
-            <button
-              type="button"
-              onClick={() => onViewClient?.('admin')}
-              className="w-full p-4 flex items-center justify-between bg-transparent border-0 cursor-pointer text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#FEE2E2] text-[#D9381E] flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[19px]">storefront</span>
-                </div>
-                <div>
-                  <strong className="text-xs font-extrabold text-[#121417] block">
-                    Mi Tienda (Diaz Lab)
-                  </strong>
-                  <span className="text-[10.5px] text-[#5F5C55]">Abrir ERP y Bot Global</span>
-                </div>
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl divide-y divide-[#EFECE5]">
+          <button
+            type="button"
+            onClick={() => onViewClient?.('admin')}
+            className="w-full p-4 flex items-center justify-between bg-transparent border-0 cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl mobile-soft-red flex items-center justify-center">
+                <span className="material-symbols-outlined text-[19px]">storefront</span>
               </div>
-              <span className="material-symbols-outlined text-[#9CA3AF] text-[18px]">chevron_right</span>
-            </button>
+              <div>
+                <strong className="text-xs font-extrabold text-[#121417] block">Mi Tienda (Diaz Lab)</strong>
+                <span className="text-[10.5px] text-[#5F5C55]">Abrir ERP y Bot Global</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[#9CA3AF] text-[18px]">chevron_right</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={onOpenCreateModal}
-              className="w-full p-4 flex items-center justify-between bg-transparent border-0 cursor-pointer text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#DBEAFE] text-[#1D4ED8] flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[19px]">add_business</span>
-                </div>
-                <div>
-                  <strong className="text-xs font-extrabold text-[#121417] block">
-                    Registrar Nueva Tienda
-                  </strong>
-                  <span className="text-[10.5px] text-[#5F5C55]">Crear tenant y credenciales</span>
-                </div>
+          <button
+            type="button"
+            onClick={onOpenCreateModal}
+            className="w-full p-4 flex items-center justify-between bg-transparent border-0 cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl mobile-soft-blue flex items-center justify-center">
+                <span className="material-symbols-outlined text-[19px]">add_business</span>
               </div>
-              <span className="material-symbols-outlined text-[#9CA3AF] text-[18px]">chevron_right</span>
-            </button>
+              <div>
+                <strong className="text-xs font-extrabold text-[#121417] block">Registrar Nueva Tienda</strong>
+                <span className="text-[10.5px] text-[#5F5C55]">Crear tenant y credenciales</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[#9CA3AF] text-[18px]">chevron_right</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full p-4 flex items-center justify-between bg-transparent border-0 cursor-pointer text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#F2F1ED] text-[#B91C1C] flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[19px]">logout</span>
-                </div>
-                <div>
-                  <strong className="text-xs font-extrabold text-[#B91C1C] block">
-                    Cerrar Sesión Super Admin
-                  </strong>
-                  <span className="text-[10.5px] text-[#5F5C55]">Salir de la consola global</span>
-                </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full p-4 flex items-center justify-between bg-transparent border-0 cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#F2F1ED] text-[#B91C1C] flex items-center justify-center">
+                <span className="material-symbols-outlined text-[19px]">logout</span>
               </div>
-              <span className="material-symbols-outlined text-[#9CA3AF] text-[18px]">chevron_right</span>
-            </button>
-          </div>
+              <div>
+                <strong className="text-xs font-extrabold text-[#B91C1C] block">Cerrar Sesión Super Admin</strong>
+                <span className="text-[10.5px] text-[#5F5C55]">Salir de la consola global</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[#9CA3AF] text-[18px]">chevron_right</span>
+          </button>
         </div>
       )}
+
+      {/* BottomSheet de Gestión de Plan, Exención y Estado */}
+      <BottomSheet
+        isOpen={Boolean(liveManageClient)}
+        onOpenChange={(open) => {
+          if (!open) setManageClient(null);
+        }}
+        label={liveManageClient ? `Gestionar · ${liveManageClient.name}` : 'Gestionar Tienda'}
+        height="72vh"
+      >
+        {liveManageClient && (
+          <div className="p-4 bg-[#FAF8F3] text-[#121417] space-y-3 h-full overflow-y-auto text-xs select-text">
+            <div className="bg-[#F2F1ED] rounded-xl p-3 font-mono text-[11px] text-[#5F5C55]">
+              ID: {liveManageClient.id} · WA: {liveManageClient.phoneNumber || 'Sin teléfono'}
+            </div>
+
+            {onUpdateBillingAccess && (
+              <>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1.5">
+                    Cambiar Tier de Plan
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['esencial', 'crecimiento', 'escala'] as const).map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        disabled={updatingBillingId === liveManageClient.id}
+                        onClick={() => onUpdateBillingAccess(liveManageClient.id, { planTier: tier })}
+                        className={`py-2 rounded-xl font-bold capitalize border cursor-pointer ${
+                          (liveManageClient.planTier || 'esencial') === tier
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                            : 'bg-white text-[#121417] border-[#E2DFD7]'
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={updatingBillingId === liveManageClient.id}
+                  onClick={() =>
+                    onUpdateBillingAccess(liveManageClient.id, {
+                      isBillingExempt: !liveManageClient.isBillingExempt,
+                      billingExemptReason: !liveManageClient.isBillingExempt
+                        ? 'Cortesía Full Indefinida (Sin Cobro)'
+                        : null,
+                    })
+                  }
+                  className={`w-full py-2.5 rounded-xl font-bold border cursor-pointer ${
+                    liveManageClient.isBillingExempt
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-white border-[#E2DFD7] text-[#121417]'
+                  }`}
+                >
+                  {liveManageClient.isBillingExempt
+                    ? 'Quitar Cortesía VIP Full'
+                    : '👑 Dar Acceso Full Gratis ∞'}
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleStatus(liveManageClient.id, liveManageClient.status);
+                setManageClient(null);
+              }}
+              className="w-full py-2.5 rounded-xl bg-[#121417] text-white font-bold border-0 cursor-pointer"
+            >
+              {liveManageClient.status === 'active' ? 'Suspender Tienda' : 'Activar Tienda'}
+            </button>
+
+            {liveManageClient.id !== 'admin' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = liveManageClient.id;
+                  const name = liveManageClient.name;
+                  setManageClient(null);
+                  onDeleteClient(id, name);
+                }}
+                className="w-full py-2.5 rounded-xl bg-red-50 text-[#B91C1C] font-bold border border-red-200 cursor-pointer"
+              >
+                Eliminar tienda permanentemente
+              </button>
+            )}
+          </div>
+        )}
+      </BottomSheet>
     </FieldOpsShell>
   );
 };

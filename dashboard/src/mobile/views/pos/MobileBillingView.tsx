@@ -46,7 +46,7 @@ interface MobileBillingViewProps {
   activeUserName?: string;
 }
 
-type MobileBillingStep = 1 | 2 | 3;
+type MobileBillingStep = 1 | 2 | 3 | 4;
 
 const EMPTY_INVENTORY_ITEM = (): InvoiceItemInput => ({
   productId: '',
@@ -160,6 +160,7 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
   const [historyDetail, setHistoryDetail] = useState<any | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [sendingDianId, setSendingDianId] = useState<string | null>(null);
+  const [dianFeedback, setDianFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadAllData = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -487,6 +488,14 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
         return;
       }
       setStep(3);
+      return;
+    }
+    if (step === 3) {
+      if (deliveryMethod === 'domicilio' && !customerAddress.trim()) {
+        setFormError('Ingresa la dirección de entrega para modalidad Domicilio.');
+        return;
+      }
+      setStep(4);
     }
   };
 
@@ -739,12 +748,13 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
             </div>
           )}
 
-          {/* Barra libre de 3 pasos móviles (sin reseteos automáticos) */}
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Stepper 4 pasos reales en grid-cols-4 (100% visible en 390px, cero cortes) */}
+          <div className="grid grid-cols-4 gap-1">
             {[
-              { n: 1 as MobileBillingStep, label: '1. Cliente' },
-              { n: 2 as MobileBillingStep, label: `2. Ítems (${selectedItems.length})` },
-              { n: 3 as MobileBillingStep, label: '3. Pago' },
+              { n: 1 as MobileBillingStep, label: '1.Cliente' },
+              { n: 2 as MobileBillingStep, label: `2.Ítems(${selectedItems.length})` },
+              { n: 3 as MobileBillingStep, label: '3.Pago' },
+              { n: 4 as MobileBillingStep, label: '4.Emitir' },
             ].map((s) => (
               <button
                 key={s.n}
@@ -753,10 +763,12 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
                   setFormError('');
                   setStep(s.n);
                 }}
-                className={`py-2 px-2 rounded-xl text-[11px] font-extrabold border cursor-pointer transition ${
+                className={`py-2 px-1 rounded-xl text-[11px] font-extrabold border text-center cursor-pointer truncate transition ${
                   step === s.n
                     ? 'bg-[#D9381E] text-white border-[#D9381E] shadow-xs'
-                    : 'bg-white text-[#121417] border-[#E3E1DA]'
+                    : step > s.n
+                    ? 'bg-[#EAE6DF] text-[#121417] border-[#E2DFD7]'
+                    : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
                 }`}
               >
                 {s.label}
@@ -1287,37 +1299,147 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
             </div>
           )}
 
-          {/* Barra fija resumen y acción siguiente / emitir */}
-          <div className="bg-[#121417] text-white rounded-2xl p-4 shadow-md space-y-2.5">
-            <div className="flex items-center justify-between text-xs text-white/75">
-              <span>Subtotal: {formatPrice(totals.subtotalItems)} · Impuestos: {formatPrice(totals.taxAmount)}</span>
-              {totals.cleanFee > 0 && <span>Domicilio: {formatPrice(totals.cleanFee)}</span>}
+          {/* PASO 4: CONFIRMACIÓN & RESUMEN FINAL */}
+          {step === 4 && (
+            <div className="bg-white border-[1.5px] border-[#E3E1DA] rounded-2xl p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-2">
+                <strong className="text-sm font-extrabold text-[#121417]">
+                  4. Confirmación &amp; Resumen Final
+                </strong>
+                <span className="material-symbols-outlined text-[#D9381E] text-[22px]">fact_check</span>
+              </div>
+
+              <div className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-xl p-3 text-xs space-y-1">
+                <span className="font-mono text-[10px] font-bold uppercase text-[#5F5C55] block">
+                  Cliente · #{invoiceNumber}
+                </span>
+                <strong className="text-[#121417] block">{customerName || 'Consumidor Final'}</strong>
+                <span className="font-mono text-[11px] text-[#5F5C55] block">
+                  {customerDocType}: {customerDocNum || '222222222222'}
+                  {customerPhone ? ` · ${customerPhone}` : ''}
+                </span>
+              </div>
+
+              <div className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-xl p-3 text-xs space-y-2">
+                <span className="font-mono text-[10px] font-bold uppercase text-[#5F5C55] block">
+                  Ítems ({selectedItems.length})
+                </span>
+                {selectedItems.length === 0 ? (
+                  <span className="text-[#D9381E] font-bold">Sin ítems agregados. Regresa al Paso 2.</span>
+                ) : (
+                  selectedItems.map((it, idx) => (
+                    <div key={idx} className="flex justify-between items-start gap-2">
+                      <div className="min-w-0">
+                        <strong className="block truncate text-[#121417]">
+                          {it.quantity}x {it.productName || it.productSearch || DEFAULT_LENS_SERVICE_NAME}
+                        </strong>
+                        {it.productType === 'lens' && (
+                          <span className="text-[10.5px] text-[#5F5C55] block">
+                            {[it.lensDesign, it.lensMaterial, it.lensTreatment].filter(Boolean).join(' · ') || 'Servicio de lentes'}
+                          </span>
+                        )}
+                      </div>
+                      <strong className="font-mono text-[#121417] shrink-0">
+                        {formatPrice(getItemSubtotal(it))}
+                      </strong>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-xl p-3 text-xs space-y-1">
+                <span className="font-mono text-[10px] font-bold uppercase text-[#5F5C55] block">
+                  Pago y Logística
+                </span>
+                <div>
+                  <strong>Medio de pago:</strong>{' '}
+                  <span className="uppercase">{paymentMethod.replace('_', ' ')}</span>
+                  {paymentMethod === 'credito' && Number(abono) > 0
+                    ? ` (Abono ${formatPrice(Number(abono))}, ${installmentsCount} cuotas ${installmentFrequency})`
+                    : ''}
+                </div>
+                <div>
+                  <strong>Entrega:</strong>{' '}
+                  {deliveryMethod === 'domicilio'
+                    ? `Domicilio (+${formatPrice(totals.cleanFee)}) · ${customerAddress || 'Sin dirección'}`
+                    : 'Retiro en Local'}
+                </div>
+                {notes.trim() && (
+                  <div className="text-[#5F5C55] italic">Obs: {notes.trim()}</div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-[#E2DFD7] space-y-1 text-xs">
+                <div className="flex justify-between text-[#5F5C55]">
+                  <span>Subtotal ítems</span>
+                  <span className="font-mono">{formatPrice(totals.subtotalItems)}</span>
+                </div>
+                {totals.taxAmount > 0 && (
+                  <div className="flex justify-between text-[#5F5C55]">
+                    <span>Impuestos</span>
+                    <span className="font-mono">{formatPrice(totals.taxAmount)}</span>
+                  </div>
+                )}
+                {totals.cleanFee > 0 && (
+                  <div className="flex justify-between text-[#5F5C55]">
+                    <span>Envío domicilio</span>
+                    <span className="font-mono">{formatPrice(totals.cleanFee)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between pt-1.5 text-sm">
+                  <span className="font-bold text-[#121417]">Total a emitir</span>
+                  <strong className="font-mono text-xl font-extrabold text-[#D9381E]">
+                    {formatPrice(totals.totalAmount)}
+                  </strong>
+                </div>
+              </div>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-white/70">Total Factura</span>
-              <strong className="text-2xl font-mono font-extrabold text-white">
+          )}
+
+          {/* Barra fija encima del dock (Paso X de 4, Total, ←, Paso siguiente / Emitir ✓) */}
+          <div className="fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom))] left-3 right-3 z-30 mobile-pos-sticky-bar text-white rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-mono text-[#D6D2C9] block truncate">
+                Paso {step} de 4 · {selectedItems.length} ítem(s)
+              </span>
+              <strong className="font-mono text-lg font-extrabold text-white block leading-tight tabular-nums">
                 {formatPrice(totals.totalAmount)}
               </strong>
             </div>
 
-            {step < 3 ? (
-              <button
-                type="button"
-                onClick={handleGoNextStep}
-                className="w-full py-3.5 rounded-xl bg-[#D9381E] hover:bg-[#B82E17] text-white font-extrabold text-sm uppercase tracking-wider border-0 cursor-pointer transition"
-              >
-                {step === 1 ? 'Continuar a Ítems →' : 'Continuar a Pago →'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={submitting || readOnly}
-                onClick={handleSubmitInvoice}
-                className="w-full py-3.5 rounded-xl bg-[#15803D] hover:bg-[#116932] text-white font-extrabold text-sm uppercase tracking-wider border-0 cursor-pointer transition disabled:opacity-50"
-              >
-                {submitting ? 'Emitiendo...' : 'Emitir Factura de Venta'}
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {step > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError('');
+                    setStep((prev) => (prev > 1 ? ((prev - 1) as MobileBillingStep) : 1));
+                  }}
+                  className="mobile-header-glass-btn px-3 py-2.5 rounded-xl text-white text-xs font-bold cursor-pointer"
+                  aria-label="Paso anterior"
+                >
+                  ←
+                </button>
+              )}
+              {step < 4 ? (
+                <button
+                  type="button"
+                  onClick={handleGoNextStep}
+                  className="px-4 py-2.5 rounded-xl bg-[#D9381E] hover:bg-[#B82E17] text-white text-xs font-extrabold border-0 cursor-pointer transition"
+                >
+                  Paso {step + 1} →
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={submitting || readOnly}
+                  onClick={handleSubmitInvoice}
+                  className="px-4 py-2.5 rounded-xl bg-[#15803D] hover:bg-[#116932] text-white text-xs font-extrabold border-0 cursor-pointer transition disabled:opacity-50"
+                >
+                  {submitting ? 'Emitiendo...' : 'Emitir ✓'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       ) : (
@@ -1455,6 +1577,18 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
               </div>
             )}
 
+            {dianFeedback && (
+              <div
+                className={`p-2.5 rounded-xl text-xs font-bold border ${
+                  dianFeedback.type === 'success'
+                    ? 'bg-[#ECFDF3] border-[#A6F4C5] text-[#067647]'
+                    : 'bg-[#FEF3F2] border-[#FECDCA] text-[#B42318]'
+                }`}
+              >
+                {dianFeedback.text}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -1483,11 +1617,13 @@ export const MobileBillingView: React.FC<MobileBillingViewProps> = ({
                   disabled={sendingDianId === selectedHistoryInv.id}
                   onClick={async () => {
                     setSendingDianId(selectedHistoryInv.id);
+                    setDianFeedback(null);
                     try {
                       const res = await generateElectronicInvoiceApi(clientId, selectedHistoryInv.id);
-                      if (!res?.success) alert(res?.error || 'Error emitiendo DIAN');
-                      else {
-                        alert('Factura enviada a DIAN');
+                      if (!res?.success) {
+                        setDianFeedback({ type: 'error', text: res?.error || 'Error emitiendo DIAN.' });
+                      } else {
+                        setDianFeedback({ type: 'success', text: 'Factura enviada correctamente a DIAN.' });
                         loadAllData();
                       }
                     } finally {

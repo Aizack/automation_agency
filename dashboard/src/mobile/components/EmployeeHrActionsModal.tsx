@@ -39,6 +39,7 @@ export const EmployeeHrActionsModal: React.FC<EmployeeHrActionsModalProps> = ({
   const [disabilityFileUrl, setDisabilityFileUrl] = useState('');
   const [letterPurpose, setLetterPurpose] = useState('Para trámites bancarios y créditos');
   const [letterContent, setLetterContent] = useState<string | null>(null);
+  const [copiedNotice, setCopiedNotice] = useState(false);
 
   useEffect(() => {
     setActiveTab(initialAction);
@@ -449,12 +450,13 @@ export const EmployeeHrActionsModal: React.FC<EmployeeHrActionsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(letterContent);
-                      alert('Certificado copiado al portapapeles.');
+                      navigator.clipboard.writeText(letterContent).catch(() => {});
+                      setCopiedNotice(true);
+                      setTimeout(() => setCopiedNotice(false), 2500);
                     }}
-                    className="text-[10px] font-bold text-[#D9381E] hover:underline"
+                    className="text-[10px] font-bold text-[#D9381E] hover:underline bg-transparent border-0 cursor-pointer"
                   >
-                    Copiar Texto
+                    {copiedNotice ? '✓ Copiado' : 'Copiar Texto'}
                   </button>
                 </div>
                 {letterContent}

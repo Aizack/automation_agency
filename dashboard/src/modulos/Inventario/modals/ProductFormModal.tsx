@@ -753,9 +753,53 @@ export const SaaSErpProductFormModal: React.FC<SaaSErpProductFormModalProps> = (
                     </button>
                 </div>
 
-                {/* Indicador Stepper de Pasos Wabi-Sabi */}
-                <div className="px-4 py-2.5 bg-[#FAF8F5] border-b border-[#E2DFD7] flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto w-full custom-scrollbar pb-1">
+                {/* Indicador Stepper de Pasos — Grid exacto en móvil (0 cortes) + Editorial en PC */}
+                <div className="px-3 md:px-4 py-2.5 bg-[#FAF8F5] border-b border-[#E2DFD7] shrink-0">
+                    {/* Móvil (< 768px): grid-cols-3 (o grid-cols-2 si es Servicio), sin scroll horizontal */}
+                    <div className={`grid gap-1.5 md:hidden ${productType === 'service' ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                        <button
+                            type="button"
+                            onClick={() => setProductFormStep(1)}
+                            className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold border text-center cursor-pointer truncate transition ${
+                                productFormStep === 1
+                                    ? 'bg-[#D9381E] text-white border-[#D9381E]'
+                                    : productFormStep > 1
+                                    ? 'bg-[#EAE6DF] text-[#121417] border-[#E2DFD7]'
+                                    : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
+                            }`}
+                        >
+                            1. Datos
+                        </button>
+                        {productType === 'product' && (
+                            <button
+                                type="button"
+                                onClick={() => setProductFormStep(2)}
+                                className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold border text-center cursor-pointer truncate transition ${
+                                    productFormStep === 2
+                                        ? 'bg-[#D9381E] text-white border-[#D9381E]'
+                                        : productFormStep > 2
+                                        ? 'bg-[#EAE6DF] text-[#121417] border-[#E2DFD7]'
+                                        : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
+                                }`}
+                            >
+                                2. Stock/Foto
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setProductFormStep(3)}
+                            className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold border text-center cursor-pointer truncate transition ${
+                                productFormStep === 3
+                                    ? 'bg-[#D9381E] text-white border-[#D9381E]'
+                                    : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
+                            }`}
+                        >
+                            {productType === 'service' ? '2. Precios' : '3. Precios'}
+                        </button>
+                    </div>
+
+                    {/* Escritorio (>= 768px) */}
+                    <div className="hidden md:flex items-center gap-3 w-full">
                         <button
                             type="button"
                             onClick={() => setProductFormStep(1)}
@@ -1275,7 +1319,149 @@ export const SaaSErpProductFormModal: React.FC<SaaSErpProductFormModalProps> = (
                                                     </span>
                                                 </div>
 
-                                                <div className="overflow-x-auto">
+                                                {/* Móvil (< 768px): Tarjetas apiladas por variante (cero tabla horizontal) */}
+                                                <div className="space-y-3 md:hidden">
+                                                    {variantList.map((v, idx) => (
+                                                        <div key={idx} className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-xl p-3 space-y-2.5">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <strong className="text-xs font-extrabold text-[#121417]">
+                                                                    Variante #{idx + 1}{v.color ? ` · ${v.color}` : ''}
+                                                                </strong>
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={variantList.length === 1}
+                                                                    onClick={() => setVariantList(variantList.filter((_, i) => i !== idx))}
+                                                                    className="text-xs font-bold text-[#D9381E] bg-transparent border-0 cursor-pointer disabled:opacity-30"
+                                                                >
+                                                                    Quitar
+                                                                </button>
+                                                            </div>
+
+                                                            {useColorVariant && (
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1">Color</label>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            if (openColorDropdownIdx === idx) {
+                                                                                setOpenColorDropdownIdx(null);
+                                                                                setColorDropdownCoords(null);
+                                                                            } else {
+                                                                                const rect = e.currentTarget.getBoundingClientRect();
+                                                                                setColorDropdownCoords({
+                                                                                    top: rect.bottom + 4,
+                                                                                    left: Math.max(12, rect.left),
+                                                                                    width: Math.min(window.innerWidth - 24, Math.max(rect.width, 240))
+                                                                                });
+                                                                                setOpenColorDropdownIdx(idx);
+                                                                            }
+                                                                        }}
+                                                                        className="w-full bg-white border border-[#E2DFD7] rounded-xl p-2.5 text-xs text-[#121417] flex items-center justify-between cursor-pointer"
+                                                                    >
+                                                                        <div className="flex items-center gap-2 overflow-hidden">
+                                                                            <span
+                                                                                className="w-4 h-4 rounded border border-black/20 shrink-0"
+                                                                                style={{ background: getColorPreview(v.color, undefined, availableColorOptions) }}
+                                                                            />
+                                                                            <span className="truncate font-semibold">{v.color || 'Seleccionar Color'}</span>
+                                                                        </div>
+                                                                        <span className="material-symbols-outlined text-[16px] text-[#5F5C55]">expand_more</span>
+                                                                    </button>
+                                                                </div>
+                                                            )}
+
+                                                            {useFormulaVariant && (
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1">Fórmula / Graduación</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={v.formula || ''}
+                                                                        onChange={(e) => {
+                                                                            const updated = [...variantList];
+                                                                            updated[idx].formula = e.target.value;
+                                                                            setVariantList(updated);
+                                                                        }}
+                                                                        placeholder="Ej: -1.75 / +2.00"
+                                                                        className="w-full bg-white border border-[#E2DFD7] rounded-xl px-3 py-2 text-base font-mono font-semibold outline-none"
+                                                                    />
+                                                                </div>
+                                                            )}
+
+                                                            {useDetailVariant && (
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1">Presentación / Medida</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={v.detail || ''}
+                                                                        onChange={(e) => {
+                                                                            const updated = [...variantList];
+                                                                            updated[idx].detail = e.target.value;
+                                                                            setVariantList(updated);
+                                                                        }}
+                                                                        placeholder="Ej: 60 ml, 120 ml..."
+                                                                        className="w-full bg-white border border-[#E2DFD7] rounded-xl px-3 py-2 text-base outline-none"
+                                                                    />
+                                                                </div>
+                                                            )}
+
+                                                            <div>
+                                                                <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1">Código SKU / Barras</label>
+                                                                <input
+                                                                    type="text"
+                                                                    maxLength={8}
+                                                                    value={v.sku || ''}
+                                                                    onChange={(e) => {
+                                                                        const updated = [...variantList];
+                                                                        updated[idx].sku = e.target.value.replace(/[^0-9]/g, '').slice(0, 8);
+                                                                        setVariantList(updated);
+                                                                    }}
+                                                                    placeholder="Auto (8 dígitos)"
+                                                                    className="w-full bg-white border border-[#E2DFD7] rounded-xl px-3 py-2 text-base font-mono uppercase outline-none"
+                                                                />
+                                                            </div>
+
+                                                            <div className="grid grid-cols-2 gap-2">
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1">
+                                                                        {isDraftMode ? 'Cant. a Pedir' : 'Stock Inicial'}
+                                                                    </label>
+                                                                    <input
+                                                                        type="number"
+                                                                        min="0"
+                                                                        disabled={isStockBlocked}
+                                                                        value={v.stock}
+                                                                        onChange={(e) => {
+                                                                            if (isStockBlocked) return;
+                                                                            const updated = [...variantList];
+                                                                            updated[idx].stock = e.target.value === '' ? '' : (parseInt(e.target.value) || 0);
+                                                                            setVariantList(updated);
+                                                                        }}
+                                                                        className={`w-full rounded-xl px-3 py-2 text-base font-mono font-bold outline-none border ${
+                                                                            isStockBlocked ? 'bg-[#F2EFE9] text-[#8F8C84] border-[#D1CCC0]' : 'bg-white text-[#121417] border-[#E2DFD7]'
+                                                                        }`}
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-1">Stock Mínimo</label>
+                                                                    <input
+                                                                        type="number"
+                                                                        min="0"
+                                                                        value={v.min_stock}
+                                                                        onChange={(e) => {
+                                                                            const updated = [...variantList];
+                                                                            updated[idx].min_stock = e.target.value === '' ? '' : (parseInt(e.target.value) || 0);
+                                                                            setVariantList(updated);
+                                                                        }}
+                                                                        className="w-full bg-white border border-[#E2DFD7] rounded-xl px-3 py-2 text-base font-mono font-bold outline-none"
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+
+                                                {/* Escritorio (>= 768px): Tabla original */}
+                                                <div className="hidden md:block overflow-x-auto">
                                                     <table className="w-full text-left text-xs border-collapse">
                                                         <thead>
                                                             <tr className="border-b border-[#E2DFD7] text-[#6B6862] text-[10px] uppercase font-mono">

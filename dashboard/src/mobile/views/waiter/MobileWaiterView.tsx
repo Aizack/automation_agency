@@ -45,11 +45,13 @@ export const MobileWaiterView: React.FC<MobileWaiterViewProps> = ({
   onLogout,
   onGoToEmployeePortal,
 }) => {
+  const [waiterTab, setWaiterTab] = useState<'salon' | 'listos'>('salon');
   const [tables, setTables] = useState<TableItem[]>([]);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [selectedTable, setSelectedTable] = useState<TableItem | null>(null);
   const [isTableSheetOpen, setIsTableSheetOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const previousPendingCount = useRef<number>(-1);
   const previousReadyCount = useRef<number>(-1);
@@ -113,8 +115,11 @@ export const MobileWaiterView: React.FC<MobileWaiterViewProps> = ({
           });
         }
         playAlertSound('success');
+        setBanner({ type: 'success', text: 'Pedido QR confirmado y enviado a cocina.' });
         await fetchTablesAndOrders();
         setIsTableSheetOpen(false);
+      } else {
+        setBanner({ type: 'error', text: data.error || 'No se pudo confirmar el pedido.' });
       }
     } finally {
       setLoading(false);
@@ -139,6 +144,28 @@ export const MobileWaiterView: React.FC<MobileWaiterViewProps> = ({
           });
         }
         playAlertSound('success');
+        setBanner({ type: 'success', text: 'Pedido marcado como servido en mesa.' });
+        await fetchTablesAndOrders();
+        setIsTableSheetOpen(false);
+      } else {
+        setBanner({ type: 'error', text: data.error || 'No se pudo marcar como servido.' });
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFreeTable = async (tableId: string) => {
+    try {
+      setLoading(true);
+      const res = await fetch(`/api/clients/${clientId}/restaurant/tables/${tableId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'free' }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setBanner({ type: 'success', text: 'Mesa liberada correctamente.' });
         await fetchTablesAndOrders();
         setIsTableSheetOpen(false);
       }
@@ -150,8 +177,60 @@ export const MobileWaiterView: React.FC<MobileWaiterViewProps> = ({
   const readyAlerts = orders.filter((o) => o.status === 'ready');
   const pendingQrAlerts = orders.filter((o) => o.status === 'pending');
 
-  const occupiedCount = tables.filter((t) => t.status !== 'free').length;
-  const servedCount = tables.filter((t) => t.status === 'served').length;
+  const getTableVisualState = (t: TableItem) => {
+    const tableOrders = orders.filter(
+      (o) => o.table_id === t.id || String(o.table_number) === String(t.table_number)
+    );
+    const hasReady = tableOrders.some((o) => o.status === 'ready');
+    const hasQrNew = tableOrders.some((o) => o.status === 'pending');
+    const hasCooking = tableOrders.some((o) => o.status === 'in_preparation') || t.status === 'waiting_food';
+    const orderTotal = tableOrders
+      .filter((o) => o.status !== 'cancelled')
+      .reduce(
+        (sum, o) =>
+          sum + o.items.reduce((s, it) => s + Number(it.price || 0) * Number(it.quantity || 1), 0),
+        0
+      );
+
+    if (hasReady) {
+      return {
+        label: 'Listo cocina',
+        borderClass: 'border-l-[#15803D]',
+        badgeClass: 'mobile-soft-green',
+        total: orderTotal,
+      };
+    }
+    if (hasQrNew) {
+      return {
+        label: 'Pedido QR nuevo',
+        borderClass: 'border-l-[#D97706]',
+        badgeClass: 'mobile-soft-amber',
+        total: orderTotal,
+      };
+    }
+    if (hasCooking || t.status === 'occupied' || t.status === 'billing') {
+      return {
+        label: hasCooking ? 'En cocina' : t.status === 'billing' ? 'Pide cuenta' : 'Ocupada',
+        borderClass: 'border-l-[#D9381E]',
+        badgeClass: 'mobile-soft-red',
+        total: orderTotal,
+      };
+    }
+    if (t.status === 'served') {
+      return {
+        label: 'Servida',
+        borderClass: 'border-l-[#2563EB]',
+        badgeClass: 'mobile-soft-blue',
+        total: orderTotal,
+      };
+    }
+    return {
+      label: 'Libre',
+      borderClass: 'border-l-[#D1D5DB]',
+      badgeClass: 'bg-[#F2F1ED] text-[#5F5C55]',
+      total: 0,
+    };
+  };
 
   const selectedTableOrders = selectedTable
     ? orders.filter(
@@ -161,269 +240,279 @@ export const MobileWaiterView: React.FC<MobileWaiterViewProps> = ({
       )
     : [];
 
+  // Dock fijo de 3 tabs: Salón | Listos | Mi Turno
   const dockItems: FieldOpsDockItem[] = [
-    ...(onGoToEmployeePortal
-      ? [
-          {
-            id: 'turno',
-            icon: 'schedule',
-            label: 'Mi Turno',
-            active: false,
-            onClick: onGoToEmployeePortal,
-          },
-        ]
-      : []),
     {
-      id: 'mesas',
+      id: 'salon',
       icon: 'table_restaurant',
-      label: 'Mesas',
+      label: 'Salón',
+      active: waiterTab === 'salon',
+      onClick: () => setWaiterTab('salon'),
+    },
+    {
+      id: 'listos',
+      icon: 'notifications_active',
+      label: 'Listos',
       badge: readyAlerts.length + pendingQrAlerts.length,
-      active: true,
-      onClick: () => {},
+      active: waiterTab === 'listos',
+      onClick: () => setWaiterTab('listos'),
+    },
+    {
+      id: 'turno',
+      icon: 'schedule',
+      label: 'Mi Turno',
+      active: false,
+      onClick: () => onGoToEmployeePortal?.(),
     },
   ];
 
   return (
     <FieldOpsShell
       userName={activeUserName}
-      userSubtitle={`Mesero de Salón • ${clientData?.name || 'Restaurante'}`}
+      userSubtitle={`Mesero de Salón · ${clientData?.name || 'Restaurante'}`}
       onLogout={onLogout}
       dockItems={dockItems}
       headerRight={
         <button
           type="button"
           onClick={fetchTablesAndOrders}
-          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border-0 cursor-pointer transition"
+          className="mobile-header-glass-btn w-9 h-9 rounded-xl text-white flex items-center justify-center cursor-pointer"
           title="Actualizar Mesas"
         >
           <span className="material-symbols-outlined text-[18px]">refresh</span>
         </button>
       }
     >
-      {/* 1. Alertas Prioritarias de Cocina (Listo para Servir) */}
-      {readyAlerts.map((ord) => (
+      {banner && (
         <div
-          key={ord.id}
-          className="rounded-2xl p-4 bg-gradient-to-br from-[#0F763A] to-[#15803D] text-white shadow-md flex items-center justify-between gap-3"
+          className={`p-3 rounded-xl text-xs font-bold border flex items-center justify-between gap-2 ${
+            banner.type === 'success'
+              ? 'bg-[#ECFDF3] border-[#A6F4C5] text-[#067647]'
+              : 'bg-[#FEF3F2] border-[#FECDCA] text-[#B42318]'
+          }`}
         >
-          <div className="min-w-0">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/85 block">
-              🔔 LISTO EN COCINA
-            </span>
-            <p className="text-base font-extrabold truncate mt-0.5">
-              Mesa #{ord.table_number || 'Salón'} — {ord.order_number}
-            </p>
-            <p className="text-[11px] text-white/90 truncate">
-              {ord.items.map((i) => `${i.quantity}x ${i.product_name || i.name}`).join(', ')}
-            </p>
-          </div>
+          <span>{banner.text}</span>
           <button
             type="button"
-            disabled={loading}
-            onClick={() => handleMarkDelivered(ord.id, ord.table_id)}
-            className="px-3.5 py-2.5 rounded-xl bg-white text-[#0F763A] font-extrabold text-xs uppercase border-0 cursor-pointer shrink-0 shadow-sm"
+            onClick={() => setBanner(null)}
+            className="font-extrabold bg-transparent border-0 cursor-pointer"
           >
-            Entregar
+            ✕
           </button>
         </div>
-      ))}
+      )}
 
-      {/* 2. Alertas de Pedidos QR sin confirmar */}
-      {pendingQrAlerts.map((ord) => (
-        <div
-          key={ord.id}
-          className="rounded-2xl p-4 bg-[#FEF3C7] border-2 border-[#D97706] text-[#121417] shadow-xs flex items-center justify-between gap-3"
-        >
-          <div className="min-w-0">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#B45309] block">
-              📲 PEDIDO QR NUEVO
-            </span>
-            <p className="text-sm font-extrabold truncate">
-              Mesa #{ord.table_number || 'Salón'} — {ord.order_number}
-            </p>
-            <p className="text-[11px] text-[#78350F] truncate">
-              {ord.items.map((i) => `${i.quantity}x ${i.product_name || i.name}`).join(', ')}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleConfirmOrder(ord.id, ord.table_id)}
-            className="px-3 py-2.5 rounded-xl bg-[#D9381E] text-white font-extrabold text-xs uppercase border-0 cursor-pointer shrink-0"
-          >
-            Confirmar
-          </button>
-        </div>
-      ))}
-
-      {/* 3. KPIs de Salón */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="bg-white border-[1.5px] border-[#E3E1DA] rounded-2xl p-3 text-center">
-          <div className="text-xl font-extrabold text-[#D9381E]">{occupiedCount}</div>
-          <div className="text-[10px] font-bold uppercase text-[#6B7280]">Ocupadas</div>
-        </div>
-        <div className="bg-white border-[1.5px] border-[#E3E1DA] rounded-2xl p-3 text-center">
-          <div className="text-xl font-extrabold text-[#15803D]">{readyAlerts.length}</div>
-          <div className="text-[10px] font-bold uppercase text-[#6B7280]">Por Servir</div>
-        </div>
-        <div className="bg-white border-[1.5px] border-[#E3E1DA] rounded-2xl p-3 text-center">
-          <div className="text-xl font-extrabold text-[#7E22CE]">{servedCount}</div>
-          <div className="text-[10px] font-bold uppercase text-[#6B7280]">Servidas</div>
-        </div>
-      </div>
-
-      {/* 4. Mapa de Mesas (2 Columnas) */}
-      <section>
-        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#6B7280] block mb-2 px-0.5">
-          Mapa de Mesas ({tables.length})
-        </span>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          {tables.map((t) => {
-            const tableOrders = orders.filter(
-              (o) =>
-                (o.table_id === t.id || String(o.table_number) === String(t.table_number)) &&
-                o.status !== 'cancelled'
-            );
-            const hasReady = tableOrders.some((o) => o.status === 'ready');
-            const hasPending = tableOrders.some((o) => o.status === 'pending');
-
-            const borderAccent = hasReady
-              ? 'border-l-4 border-l-[#15803D]'
-              : hasPending
-                ? 'border-l-4 border-l-[#D97706]'
-                : t.status === 'served'
-                  ? 'border-l-4 border-l-[#7E22CE]'
-                  : t.status !== 'free'
-                    ? 'border-l-4 border-l-[#D9381E]'
-                    : '';
-
-            const pillClass = hasReady
-              ? 'bg-[#E7F6EC] text-[#0F763A]'
-              : hasPending
-                ? 'bg-[#FEF3C7] text-[#B45309]'
-                : t.status === 'served'
-                  ? 'bg-[#F3E8FF] text-[#7E22CE]'
-                  : t.status === 'free'
-                    ? 'bg-[#ECEEF1] text-[#4B5563]'
-                    : 'bg-[#FEE2E2] text-[#B91C1C]';
-
-            const pillLabel = hasReady
-              ? 'Listo'
-              : hasPending
-                ? 'QR Nuevo'
-                : t.status === 'served'
-                  ? 'Servida'
-                  : t.status === 'waiting_food'
-                    ? 'Cocina'
-                    : t.status === 'free'
-                      ? 'Libre'
-                      : 'Ocupada';
-
-            return (
-              <div
-                key={t.id}
-                onClick={() => {
-                  setSelectedTable(t);
-                  setIsTableSheetOpen(true);
-                }}
-                className={`bg-white border-[1.5px] border-[#E3E1DA] ${borderAccent} rounded-2xl p-3.5 shadow-xs cursor-pointer active:scale-[0.98] transition flex flex-col justify-between gap-2.5`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <strong className="text-sm font-extrabold text-[#121417] truncate">
-                    Mesa #{t.table_number}
-                  </strong>
-                  <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${pillClass}`}>
-                    {pillLabel}
-                  </span>
-                </div>
-                <div className="text-[11px] text-[#6B7280]">
-                  {t.capacity}p • {t.zone || 'Salón'}
-                </div>
-                <div className="text-[11px] font-bold text-[#121417] bg-[#F7F6F2] rounded-xl py-1.5 text-center">
-                  {tableOrders.length > 0 ? `Ver ${tableOrders.length} comanda(s)` : 'Abrir detalle'}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 5. BottomSheet Detalle de Mesa */}
-      {selectedTable && (
-        <BottomSheet
-          label={`Mesa #${selectedTable.table_number}`}
-          isOpen={isTableSheetOpen}
-          onOpenChange={(open) => setIsTableSheetOpen(open)}
-          height="78vh"
-        >
-          <div className="p-4 bg-[#F2F1ED] text-[#121417] font-sans space-y-3 h-full overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E3E1DA] pb-3">
+      {/* TAB 1: SALÓN (Mapa de mesas en tarjetas con borde lateral de color) */}
+      {waiterTab === 'salon' && (
+        <div className="space-y-3">
+          {readyAlerts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setWaiterTab('listos')}
+              className="w-full text-left rounded-2xl p-3.5 bg-[#15803D] text-white shadow-sm flex items-center justify-between gap-2 border-0 cursor-pointer"
+            >
               <div>
-                <h2 className="text-lg font-extrabold">Mesa #{selectedTable.table_number}</h2>
-                <span className="text-xs text-[#6B7280]">{selectedTable.zone || 'Salón Principal'}</span>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/80 block">
+                  🔔 Cocina lista para servir
+                </span>
+                <strong className="text-sm font-extrabold">
+                  {readyAlerts.length} pedido(s) esperando entrega
+                </strong>
               </div>
-              <span className="px-3 py-1 rounded-full bg-white border border-[#E3E1DA] text-xs font-bold">
-                {selectedTable.status}
+              <span className="px-3 py-1.5 rounded-xl bg-white text-[#15803D] text-xs font-extrabold shrink-0">
+                Ver →
               </span>
-            </div>
+            </button>
+          )}
 
+          {tables.length === 0 ? (
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 text-center text-xs text-[#5F5C55]">
+              No hay mesas configuradas en este restaurante.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              {tables.map((t) => {
+                const vis = getTableVisualState(t);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTable(t);
+                      setIsTableSheetOpen(true);
+                    }}
+                    className={`bg-white border border-[#E2DFD7] border-l-4 ${vis.borderClass} rounded-2xl p-3.5 text-left space-y-2 shadow-xs cursor-pointer`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <strong className="text-sm font-extrabold text-[#121417] truncate">
+                        Mesa {t.table_number}
+                      </strong>
+                      <span
+                        className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${vis.badgeClass}`}
+                      >
+                        {vis.label}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-[#5F5C55] block truncate">
+                      {t.capacity || 4} pers · {t.zone || 'Salón'}
+                    </span>
+                    {vis.total > 0 && (
+                      <strong className="font-mono text-xs text-[#121417] block">
+                        ${Math.round(vis.total).toLocaleString('es-CO')}
+                      </strong>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: LISTOS EN COCINA + PEDIDOS QR NUEVOS */}
+      {waiterTab === 'listos' && (
+        <div className="space-y-3">
+          {readyAlerts.length === 0 && pendingQrAlerts.length === 0 ? (
+            <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 text-center text-xs text-[#5F5C55]">
+              <span className="material-symbols-outlined text-3xl text-[#15803D] block mb-1">
+                check_circle
+              </span>
+              Sin platos pendientes en cocina ni pedidos QR nuevos.
+            </div>
+          ) : (
+            <>
+              {readyAlerts.map((ord) => (
+                <div
+                  key={ord.id}
+                  className="bg-white border border-[#E2DFD7] border-l-4 border-l-[#15803D] rounded-2xl p-4 space-y-3 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-sm font-extrabold text-[#121417]">
+                      Mesa {ord.table_number || 'Salón'} · Listo en Cocina
+                    </strong>
+                    <span className="mobile-soft-green px-2.5 py-0.5 rounded-full text-[10px] font-bold">
+                      ¡Servir ya!
+                    </span>
+                  </div>
+                  <p className="font-mono text-xs text-[#5F5C55] bg-[#F2F1ED] p-2.5 rounded-xl">
+                    {ord.items.map((i) => `${i.quantity}x ${i.product_name || i.name}`).join(' · ')}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleMarkDelivered(ord.id, ord.table_id)}
+                    className="w-full py-3 rounded-xl bg-[#15803D] text-white text-xs font-extrabold border-0 cursor-pointer disabled:opacity-50"
+                  >
+                    🍽️ Marcar Entregado en Mesa
+                  </button>
+                </div>
+              ))}
+
+              {pendingQrAlerts.map((ord) => (
+                <div
+                  key={ord.id}
+                  className="bg-white border border-[#E2DFD7] border-l-4 border-l-[#D97706] rounded-2xl p-4 space-y-3 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-sm font-extrabold text-[#121417]">
+                      Mesa {ord.table_number || 'Salón'} · Pedido QR Nuevo
+                    </strong>
+                    <span className="mobile-soft-amber px-2.5 py-0.5 rounded-full text-[10px] font-bold">
+                      Por confirmar
+                    </span>
+                  </div>
+                  <p className="font-mono text-xs text-[#5F5C55] bg-[#F2F1ED] p-2.5 rounded-xl">
+                    {ord.items.map((i) => `${i.quantity}x ${i.product_name || i.name}`).join(' · ')}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleConfirmOrder(ord.id, ord.table_id)}
+                    className="w-full py-3 rounded-xl bg-[#D9381E] text-white text-xs font-extrabold border-0 cursor-pointer disabled:opacity-50"
+                  >
+                    ✓ Confirmar y Enviar a Cocina
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* BottomSheet de detalle y acciones de la Mesa */}
+      <BottomSheet
+        isOpen={isTableSheetOpen}
+        onOpenChange={(open) => setIsTableSheetOpen(open)}
+        label={selectedTable ? `Mesa ${selectedTable.table_number} · ${selectedTable.zone || 'Salón'}` : 'Detalle de Mesa'}
+        height="72vh"
+      >
+        {selectedTable && (
+          <div className="p-4 bg-[#FAF8F3] text-[#121417] space-y-3 h-full overflow-y-auto text-xs select-text">
             {selectedTableOrders.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#E3E1DA] p-6 text-center text-xs text-[#6B7280]">
-                No hay comandas activas para esta mesa.
-              </div>
+              <p className="text-[#5F5C55] py-2">Mesa libre sin pedidos activos en este momento.</p>
             ) : (
               selectedTableOrders.map((ord) => (
-                <div key={ord.id} className="bg-white rounded-2xl border-[1.5px] border-[#E3E1DA] p-4 space-y-3">
+                <div
+                  key={ord.id}
+                  className="bg-white border border-[#E2DFD7] rounded-xl p-3 space-y-2"
+                >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-extrabold text-sm">{ord.order_number}</span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] text-[10.5px] font-bold">
+                    <strong className="font-mono text-[#121417]">{ord.order_number}</strong>
+                    <span className="px-2 py-0.5 rounded-full bg-[#F2F1ED] text-[10px] font-bold uppercase">
                       {ord.status}
                     </span>
                   </div>
-
-                  <div className="bg-[#F7F6F2] rounded-xl p-3 space-y-1.5 text-xs font-mono">
+                  <div className="text-[#5F5C55] space-y-1">
                     {ord.items.map((it, idx) => (
                       <div key={idx} className="flex justify-between">
-                        <span>{it.quantity}x {it.product_name || it.name}</span>
-                        <strong>${(parseFloat(String(it.price || 0)) * it.quantity).toLocaleString('es-CO')}</strong>
+                        <span>
+                          {it.quantity}x {it.product_name || it.name}
+                        </span>
+                        {it.price ? (
+                          <strong className="font-mono">
+                            ${Math.round(it.price * it.quantity).toLocaleString('es-CO')}
+                          </strong>
+                        ) : null}
                       </div>
                     ))}
                   </div>
-
                   {ord.status === 'pending' && (
                     <button
                       type="button"
                       disabled={loading}
                       onClick={() => handleConfirmOrder(ord.id, selectedTable.id)}
-                      className="w-full py-3 rounded-xl bg-[#D9381E] text-white font-extrabold text-xs uppercase border-0 cursor-pointer"
+                      className="w-full py-2.5 rounded-xl bg-[#D9381E] text-white font-extrabold border-0 cursor-pointer"
                     >
-                      ✅ Confirmar y Enviar a Cocina
+                      Confirmar a Cocina
                     </button>
                   )}
-
                   {ord.status === 'ready' && (
                     <button
                       type="button"
                       disabled={loading}
                       onClick={() => handleMarkDelivered(ord.id, selectedTable.id)}
-                      className="w-full py-3 rounded-xl bg-[#15803D] text-white font-extrabold text-xs uppercase border-0 cursor-pointer"
+                      className="w-full py-2.5 rounded-xl bg-[#15803D] text-white font-extrabold border-0 cursor-pointer"
                     >
-                      🍽️ Marcar Plato Entregado en Mesa
+                      Marcar Entregado en Mesa
                     </button>
-                  )}
-
-                  {ord.status === 'delivered' && (
-                    <div className="rounded-xl bg-[#F3E8FF] text-[#7E22CE] p-2.5 text-center text-xs font-bold">
-                      ✓ Servido en mesa — listo para facturar en caja.
-                    </div>
                   )}
                 </div>
               ))
             )}
+
+            {selectedTable.status !== 'free' && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleFreeTable(selectedTable.id)}
+                className="w-full py-2.5 rounded-xl bg-[#F2F1ED] border border-[#E2DFD7] text-[#121417] font-bold cursor-pointer"
+              >
+                Liberar Mesa
+              </button>
+            )}
           </div>
-        </BottomSheet>
-      )}
+        )}
+      </BottomSheet>
     </FieldOpsShell>
   );
 };

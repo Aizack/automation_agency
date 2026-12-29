@@ -1,7 +1,11 @@
 import React from 'react';
 import { FieldOpsShell } from './FieldOpsShell';
 import type { FieldOpsDockItem } from './FieldOpsShell';
-import type { MobileErpModuleDefinition, MobileErpModuleKey } from '../utils/mobileErpModules';
+import {
+  resolveStoreVertical,
+  type MobileErpModuleDefinition,
+  type MobileErpModuleKey,
+} from '../utils/mobileErpModules';
 import { OrquestadorFacturacion } from '../../modulos/orquestadorFacturacion';
 import { OrquestadorInventario } from '../../modulos/orquestadorInventario';
 import { OrquestadorCRM } from '../../modulos/orquestadorCRM';
@@ -19,7 +23,12 @@ import {
 } from '../../modulos/orquestadorClinicaOptica';
 import { OrquestadorDomicilios } from '../../modulos/orquestadorDomicilios';
 import { OrquestadorEmpleados } from '../../modulos/orquestadorEmpleados';
-import { OrquestadorModoRecorrido, FrantBotMascot } from '../../modulos/orquestadorModoRecorrido';
+import { OrquestadorMarketing } from '../../modulos/orquestadorMarketing';
+import { OrquestadorConfiguracionTienda } from '../../modulos/orquestadorConfiguracion';
+import { OrquestadorOrdenesCompra } from '../../modulos/orquestadorOperaciones';
+import { OrquestadorPlaneacion } from '../../modulos/orquestadorPlaneacion';
+import { OrquestadorSoporteIA } from '../../modulos/orquestadorSoporteIA';
+import { OrquestadorModoRecorrido } from '../../modulos/orquestadorModoRecorrido';
 import { MobileBillingView } from '../views/pos/MobileBillingView';
 import { MobileCashShiftView } from '../views/pos/MobileCashShiftView';
 
@@ -32,6 +41,9 @@ interface MobileErpWorkspaceProps {
   onSelectModule: (key: MobileErpModuleKey) => void;
   onBack: () => void;
   onLogout: () => void;
+  /** Dock estable del rol padre para evitar cambiar iconos al abrir sub-módulos */
+  stableDockItems?: FieldOpsDockItem[];
+  backLabel?: string;
 }
 
 const ACCOUNTING_TAB_REDIRECT: Record<string, MobileErpModuleKey> = {
@@ -52,37 +64,41 @@ export const MobileErpWorkspace: React.FC<MobileErpWorkspaceProps> = ({
   onSelectModule,
   onBack,
   onLogout,
+  stableDockItems,
+  backLabel = 'Módulos',
 }) => {
   const currentDef = permittedModules.find((m) => m.key === activeModule) || permittedModules[0];
   const category = clientData?.category;
+  const vertical = resolveStoreVertical(category);
+  const verticalName =
+    vertical === 'optica' ? 'Óptica' : vertical === 'restaurante' ? 'Restaurante' : 'Retail';
 
-  const quickDockKeys: MobileErpModuleKey[] = ['facturacion', 'inventario', 'clientes'];
-  const quickDockModules = quickDockKeys
-    .map((key) => permittedModules.find((m) => m.key === key))
-    .filter((m): m is MobileErpModuleDefinition => Boolean(m))
-    .slice(0, 3);
-
-  const dockItems: FieldOpsDockItem[] = [
+  // Dock estable: si el padre pasó su dock de 4 tabs, lo respetamos intacto.
+  const fallbackDock: FieldOpsDockItem[] = [
     {
-      id: 'back_portal',
-      icon: 'arrow_back',
-      label: 'Inicio',
-      active: false,
+      id: 'back_hub',
+      icon: 'apps',
+      label: backLabel,
+      active: true,
       onClick: onBack,
     },
-    ...quickDockModules.map((mod) => ({
-      id: mod.key,
-      icon: mod.icon,
-      label: mod.shortLabel,
-      active: currentDef?.key === mod.key,
-      onClick: () => onSelectModule(mod.key),
-    })),
+    ...(['facturacion', 'inventario', 'clientes'] as MobileErpModuleKey[])
+      .map((k) => permittedModules.find((m) => m.key === k))
+      .filter((m): m is MobileErpModuleDefinition => Boolean(m))
+      .slice(0, 3)
+      .map((mod) => ({
+        id: mod.key,
+        icon: mod.icon,
+        label: mod.shortLabel,
+        active: currentDef?.key === mod.key,
+        onClick: () => onSelectModule(mod.key),
+      })),
   ];
 
   const renderModule = () => {
     switch (currentDef?.key) {
       case 'facturacion':
-        return category === 'restaurante' ? (
+        return vertical === 'restaurante' ? (
           <OrquestadorFacturacion clientId={clientId} />
         ) : (
           <MobileBillingView
@@ -133,6 +149,21 @@ export const MobileErpWorkspace: React.FC<MobileErpWorkspaceProps> = ({
         return <OrquestadorDocumentosSoporte clientId={clientId} />;
       case 'empleados':
         return <OrquestadorEmpleados clientId={clientId} category={category} />;
+      case 'marketing_ia':
+        return <OrquestadorMarketing clientId={clientId} />;
+      case 'soporte_ia':
+        return <OrquestadorSoporteIA clientId={clientId} />;
+      case 'configuracion':
+        return (
+          <OrquestadorConfiguracionTienda
+            clientId={clientId}
+            onProfileUpdated={() => {}}
+          />
+        );
+      case 'operaciones':
+        return <OrquestadorOrdenesCompra clientId={clientId} />;
+      case 'planeacion':
+        return <OrquestadorPlaneacion clientId={clientId} />;
       case 'modo_guia':
         return (
           <OrquestadorModoRecorrido
@@ -146,61 +177,36 @@ export const MobileErpWorkspace: React.FC<MobileErpWorkspaceProps> = ({
     }
   };
 
-    const isNativeMobileCard =
-      currentDef?.key === 'arqueo_caja' ||
-      currentDef?.key === 'modo_guia' ||
-      (currentDef?.key === 'facturacion' && category !== 'restaurante');
+  const isNativeMobileView =
+    currentDef?.key === 'arqueo_caja' ||
+    currentDef?.key === 'modo_guia' ||
+    (currentDef?.key === 'facturacion' && vertical !== 'restaurante');
 
-    return (
-      <FieldOpsShell
-        userName={currentDef?.label || 'Módulo ERP'}
-        userSubtitle={`${activeUserName} · ${clientData?.branch_name || clientData?.name || 'Sede Activa'}`}
-        onLogout={onLogout}
-        dockItems={dockItems}
-        headerRight={
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-2.5 h-9 rounded-xl bg-white/12 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1 border-0 cursor-pointer transition"
-          >
-            <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-            <span>Portal</span>
-          </button>
-        }
-        headerExtra={
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-            {permittedModules.map((mod) => {
-              const isActive = currentDef?.key === mod.key;
-              return (
-                <button
-                  key={mod.key}
-                  type="button"
-                  onClick={() => onSelectModule(mod.key)}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 border cursor-pointer transition shrink-0 ${
-                    isActive
-                      ? 'bg-[#D9381E] text-white border-[#D9381E] shadow-xs'
-                      : 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15'
-                  }`}
-                >
-                  {mod.key === 'modo_guia' ? (
-                    <FrantBotMascot size={16} animateFloat={false} />
-                  ) : (
-                    <span className="material-symbols-outlined text-[14px]">{mod.icon}</span>
-                  )}
-                  <span>{mod.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        }
-      >
-        {isNativeMobileCard ? (
-          renderModule()
-        ) : (
-          <div className="bg-[#FAF8F5] border-[1.5px] border-[#E2DFD7] rounded-2xl p-2.5 sm:p-4 overflow-x-hidden shadow-xs select-text">
-            {renderModule()}
-          </div>
-        )}
-      </FieldOpsShell>
-    );
+  return (
+    <FieldOpsShell
+      userName={currentDef?.label || 'Módulo ERP'}
+      userSubtitle={`${verticalName} · Vista móvil adaptada`}
+      onLogout={onLogout}
+      dockItems={stableDockItems && stableDockItems.length > 0 ? stableDockItems : fallbackDock}
+      bottomPaddingClass={currentDef?.key === 'facturacion' ? 'pb-40' : 'pb-28'}
+      headerRight={
+        <button
+          type="button"
+          onClick={onBack}
+          className="mobile-header-glass-btn px-2.5 h-9 rounded-xl text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[15px]">arrow_back</span>
+          <span>{backLabel}</span>
+        </button>
+      }
+    >
+      {isNativeMobileView ? (
+        renderModule()
+      ) : (
+        <div className="mobile-erp-card-scope bg-[#FAF8F3] border border-[#E2DFD7] rounded-2xl p-3 overflow-x-hidden shadow-xs select-text">
+          {renderModule()}
+        </div>
+      )}
+    </FieldOpsShell>
+  );
 };

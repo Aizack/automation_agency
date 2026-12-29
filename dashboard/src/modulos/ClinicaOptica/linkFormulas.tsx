@@ -1166,8 +1166,75 @@ export const LinkFormulas: React.FC<FormulasProps> = ({ clientId: rawClientId, d
               </div>
             </div>
 
-            {/* TABLA MATRIZ OD / OI */}
-            <div className="overflow-x-auto">
+            {/* MÓVIL (< 768px): Tarjetas apiladas verticalmente OD arriba, OI abajo (cero tabla horizontal) */}
+            <div className="space-y-3 md:hidden">
+              <div className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-xl p-3 space-y-2">
+                <div className="text-xs font-extrabold text-[#D9381E] uppercase tracking-wider">
+                  O.D. (Ojo Derecho)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Esfera (ESF)</label>
+                    <input type="text" placeholder="-1.50" value={odSphere} onChange={(e) => setOdSphere(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Cilindro (CIL)</label>
+                    <input type="text" placeholder="-0.75" value={odCylinder} onChange={(e) => setOdCylinder(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Eje (°)</label>
+                    <input type="text" placeholder="90" value={odAxis} onChange={(e) => setOdAxis(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Adición (ADD)</label>
+                    <input type="text" placeholder="+1.75" value={odAddition} onChange={(e) => setOdAddition(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Prisma</label>
+                    <input type="text" placeholder="1Δ Base Up" value={odPrism} onChange={(e) => setOdPrism(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Agudeza (AV)</label>
+                    <input type="text" placeholder="20/20" value={odAv} onChange={(e) => setOdAv(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-[#FAF8F3] border border-[#E2DFD7] rounded-xl p-3 space-y-2">
+                <div className="text-xs font-extrabold text-[#121417] uppercase tracking-wider">
+                  O.I. (Ojo Izquierdo)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Esfera (ESF)</label>
+                    <input type="text" placeholder="-1.25" value={oiSphere} onChange={(e) => setOiSphere(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Cilindro (CIL)</label>
+                    <input type="text" placeholder="-0.50" value={oiCylinder} onChange={(e) => setOiCylinder(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Eje (°)</label>
+                    <input type="text" placeholder="85" value={oiAxis} onChange={(e) => setOiAxis(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Adición (ADD)</label>
+                    <input type="text" placeholder="+1.75" value={oiAddition} onChange={(e) => setOiAddition(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Prisma</label>
+                    <input type="text" placeholder="---" value={oiPrism} onChange={(e) => setOiPrism(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-[#5F5C55] block mb-0.5">Agudeza (AV)</label>
+                    <input type="text" placeholder="20/20" value={oiAv} onChange={(e) => setOiAv(e.target.value)} className="w-full bg-white border border-[#E2DFD7] rounded-lg px-2.5 py-2 text-base font-mono outline-none" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ESCRITORIO (>= 768px): TABLA MATRIZ OD / OI */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left font-mono text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#FAF8F5] border-b border-[#E2DFD7] text-[#76746E] text-[10px] uppercase tracking-wider">

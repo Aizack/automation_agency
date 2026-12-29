@@ -160,13 +160,23 @@ export const LinkLaboratorio: React.FC<LabJobsProps> = ({ clientId: rawClientId 
                   {job.lens_treatment && <p className="text-[#6B6862]">Trat: <span className="text-[#161616] font-bold">{job.lens_treatment}</span></p>}
                 </div>
 
-                {/* Fórmula Óptica del Paciente */}
+                {/* Fórmula Óptica del Paciente — Apilada OD/OI en móvil + Tabla en PC */}
                 {(job.od_sphere || job.oi_sphere || job.od_cylinder || job.oi_cylinder) ? (
-                  <div className="border border-[#E2DFD7] bg-[#FAF8F5] p-2 space-y-1">
+                  <div className="border border-[#E2DFD7] bg-[#FAF8F5] p-2 space-y-1.5 rounded-lg">
                     <div className="text-[9px] font-bold text-[#D9381E] uppercase tracking-wider border-b border-[#E2DFD7] pb-0.5">
                       Fórmula Óptica
                     </div>
-                    <table className="w-full text-[9px] font-mono text-center border-collapse">
+                    <div className="space-y-1.5 md:hidden text-[11px] font-mono">
+                      <div className="bg-white border border-[#E2DFD7] rounded-lg p-2">
+                        <strong className="text-[#D9381E] block text-[10px]">OD (Derecho)</strong>
+                        <span>ESF {job.od_sphere || '0.00'} · CIL {job.od_cylinder || '0.00'} · EJE {job.od_axis ? `${job.od_axis}°` : '-'} · ADD {job.od_addition || '-'}</span>
+                      </div>
+                      <div className="bg-white border border-[#E2DFD7] rounded-lg p-2">
+                        <strong className="text-[#121417] block text-[10px]">OI (Izquierdo)</strong>
+                        <span>ESF {job.oi_sphere || '0.00'} · CIL {job.oi_cylinder || '0.00'} · EJE {job.oi_axis ? `${job.oi_axis}°` : '-'} · ADD {job.oi_addition || '-'}</span>
+                      </div>
+                    </div>
+                    <table className="hidden md:table w-full text-[9px] font-mono text-center border-collapse">
                       <thead>
                         <tr className="text-[#6B6862] border-b border-[#E2DFD7]">
                           <th className="py-0.5 text-left font-normal">OJO</th>
@@ -198,6 +208,16 @@ export const LinkLaboratorio: React.FC<LabJobsProps> = ({ clientId: rawClientId 
                         <span>DP: <strong className="text-[#161616]">{job.dp_distance || '-'} mm</strong></span>
                         <span>ALT: <strong className="text-[#161616]">{job.height || '-'} mm</strong></span>
                       </div>
+                    )}
+                    {job.customer_phone && (
+                      <a
+                        href={`https://wa.me/${String(job.customer_phone).replace(/\D/g, '').length === 10 ? `57${String(job.customer_phone).replace(/\D/g, '')}` : String(job.customer_phone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${job.customer_name || ''}, te avisamos desde la óptica sobre tu orden de lentes (${job.product_name || 'Lentes'}).`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1.5 w-full py-2 rounded-lg bg-[#15803D] text-white text-[11px] font-bold text-center block no-underline"
+                      >
+                        💬 Notificar por WhatsApp
+                      </a>
                     )}
                   </div>
                 ) : (
