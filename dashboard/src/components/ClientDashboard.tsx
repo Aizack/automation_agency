@@ -178,9 +178,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   // Estado para menú lateral desplegable en teléfonos
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Submenús desplegables del menú lateral Wabi-Sabi
-  const [openSubMenus, setOpenSubMenus] = useState<Record<string, boolean>>({
-    empresa: true,
+  // Submenús desplegables del menú lateral Wabi-Sabi (todos cerrados por defecto para no estorbar el scroll)
+  const CLOSED_SUBMENUS: Record<string, boolean> = {
+    empresa: false,
     agente_ia: false,
     facturacion: false,
     finanzas: false,
@@ -188,35 +188,38 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     marketing: false,
     citas: false,
     personal: false,
-    gastronomia: false
-  });
+    gastronomia: false,
+  };
+  const [openSubMenus, setOpenSubMenus] = useState<Record<string, boolean>>(CLOSED_SUBMENUS);
 
   const toggleSubMenu = (menuId: string) => {
     setOpenSubMenus(prev => ({
-      ...prev,
-      [menuId]: !prev[menuId]
+      ...CLOSED_SUBMENUS,
+      [menuId]: !prev[menuId],
     }));
   };
 
   useEffect(() => {
     if (['configuracion', 'dian_habilitacion', 'nueva_sede'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, empresa: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, empresa: true });
     } else if (activeTab === 'resumen') {
-      setOpenSubMenus(prev => ({ ...prev, agente_ia: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, agente_ia: true });
     } else if (['facturacion', 'facturacion2', 'cotizaciones', 'documentos_soporte', 'arqueo_caja', 'cartera'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, facturacion: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, facturacion: true });
     } else if (['contabilidad', 'registro_gastos', 'planeacion_empresarial'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, finanzas: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, finanzas: true });
     } else if (['inventario', 'lab_jobs', 'domicilios'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, logistica: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, logistica: true });
     } else if (['clientes', 'campanias', 'marketing', 'metas_ventas'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, marketing: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, marketing: true });
     } else if (['agenda', 'formulas'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, citas: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, citas: true });
     } else if (['empleados', 'usuarios', 'trazabilidad', 'logs'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, personal: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, personal: true });
     } else if (['restaurante_menu', 'inventario_insumos', 'restaurante_mesas', 'restaurante_kds'].includes(activeTab)) {
-      setOpenSubMenus(prev => ({ ...prev, gastronomia: true }));
+      setOpenSubMenus({ ...CLOSED_SUBMENUS, gastronomia: true });
+    } else {
+      setOpenSubMenus(CLOSED_SUBMENUS);
     }
   }, [activeTab]);
 
