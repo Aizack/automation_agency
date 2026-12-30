@@ -1,14 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FieldOpsShell } from '../../components/FieldOpsShell';
 import type { FieldOpsDockItem } from '../../components/FieldOpsShell';
 import { MobileBillingView } from '../pos/MobileBillingView';
 import { MobileCashShiftView } from '../pos/MobileCashShiftView';
+import { MobileErpWorkspace } from '../../components/MobileErpWorkspace';
 import { OrquestadorInventario } from '../../../modulos/orquestadorInventario';
 import { OrquestadorCRM } from '../../../modulos/orquestadorCRM';
 import { fetchCashShiftsOverviewApi } from '../../../modulos/Caja/functions/cajaApi';
 import { authFetch as fetch } from '../../../utils/api';
 import { ShiftClockLabel } from '../../../components/ShiftClockLabel';
 import { EmployeeHrActionsModal, type HrActionType } from '../../components/EmployeeHrActionsModal';
+import type { MobileErpModuleDefinition, MobileErpModuleKey } from '../../utils/mobileErpModules';
 
 interface MobileCashierViewProps {
   clientId: string;
@@ -18,9 +20,11 @@ interface MobileCashierViewProps {
   shiftTimer: string;
   shiftStartTs?: number | null;
   onLogout: () => void;
+  hasPermission: (permKey: string) => boolean;
+  permittedErpModules: MobileErpModuleDefinition[];
 }
 
-type CashierTab = 'facturar' | 'caja' | 'stock_crm' | 'turno';
+type CashierTab = 'facturar' | 'caja' | 'stock_crm' | 'modulos' | 'turno';
 
 export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
   clientId,
@@ -30,10 +34,42 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
   shiftTimer,
   shiftStartTs: initialShiftStartTs = null,
   onLogout,
+  hasPermission,
+  permittedErpModules,
 }) => {
-  // Cajero entra DIRECTO a Facturar (no a RRHH)
-  const [activeTab, setActiveTab] = useState<CashierTab>('facturar');
-  const [stockCrmSub, setStockCrmSub] = useState<'stock' | 'crm'>('stock');
+  const canBilling = hasPermission('billing') || hasPermission('billing_reports');
+  const canCaja = hasPermission('arqueo_caja') || hasPermission('caja');
+  const canInventory = hasPermission('inventory');
+  const canCrm = hasPermission('crm');
+
+  const extraPermittedModules = useMemo(
+    () =>
+      permittedErpModules.filter(
+        (m) => !['facturacion', 'arqueo_caja', 'modo_guia'].includes(m.key)
+      ),
+    [permittedErpModules]
+  );
+
+  const hasExtraBeyondStockCrm = useMemo(
+    () => extraPermittedModules.some((m) => m.key !== 'inventario' && m.key !== 'clientes'),
+    [extraPermittedModules]
+  );
+
+  const defaultTab: CashierTab = canBilling
+    ? 'facturar'
+    : canCaja
+    ? 'caja'
+    : hasExtraBeyondStockCrm
+    ? 'modulos'
+    : canInventory || canCrm
+    ? 'stock_crm'
+    : 'turno';
+
+  const [activeTab, setActiveTab] = useState<CashierTab>(defaultTab);
+  const [openModuleKey, setOpenModuleKey] = useState<MobileErpModuleKey | null>(null);
+  const [stockCrmSub, setStockCrmSub] = useState<'stock' | 'crm'>(() =>
+    canInventory ? 'stock' : 'crm'
+  );
   const [liveCashExpected, setLiveCashExpected] = useState<number | null>(null);
   const [hasOpenCashShift, setHasOpenCashShift] = useState(false);
 
@@ -54,6 +90,7 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
     '';
 
   const loadCashPill = useCallback(async () => {
+    if (!canCaja) return;
     try {
       const overview = await fetchCashShiftsOverviewApi(clientId);
       if (overview.currentShift) {
@@ -66,7 +103,7 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
     } catch {
       // Silencioso en pill superior
     }
-  }, [clientId]);
+  }, [clientId, canCaja]);
 
   useEffect(() => {
     loadCashPill();
@@ -103,37 +140,113 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
     }
   };
 
-  // Dock fijo de 4 tabs: Facturar | Mi Caja | Stock/CRM | Mi Turno
+  const handleOpenPermittedModule = (key: MobileErpModuleKey) => {
+    if (key === 'modo_guia') {
+      const qs = new URLSearchParams({ fromErp: '1' });
+      if (clientId) qs.set('erpClientId', clientId);
+      window.open(`/aprende?${qs.toString()}`, '_blank', 'noopener');
+      return;
+    }
+    if (!permittedErpModules.some((m) => m.key === key)) return;
+    if (key === 'facturacion' && canBilling) {
+      setOpenModuleKey(null);
+      setActiveTab('facturar');
+      return;
+    }
+    if (key === 'arqueo_caja' && canCaja) {
+      setOpenModuleKey(null);
+      setActiveTab('caja');
+      return;
+    }
+    setOpenModuleKey(key);
+    setActiveTab('modulos');
+  };
+
+  // Dock fijo filtrado estrictamente por módulos aprobados en el perfil del empleado
   const dockItems: FieldOpsDockItem[] = [
-    {
-      id: 'facturar',
-      icon: 'point_of_sale',
-      label: 'Facturar',
-      active: activeTab === 'facturar',
-      onClick: () => setActiveTab('facturar'),
-    },
-    {
-      id: 'caja',
-      icon: 'payments',
-      label: 'Mi Caja',
-      active: activeTab === 'caja',
-      onClick: () => setActiveTab('caja'),
-    },
-    {
-      id: 'stock_crm',
-      icon: 'inventory_2',
-      label: 'Stock/CRM',
-      active: activeTab === 'stock_crm',
-      onClick: () => setActiveTab('stock_crm'),
-    },
+    ...(canBilling
+      ? [
+          {
+            id: 'facturar',
+            icon: 'point_of_sale',
+            label: 'Facturar',
+            active: !openModuleKey && activeTab === 'facturar',
+            onClick: () => {
+              setOpenModuleKey(null);
+              setActiveTab('facturar');
+            },
+          },
+        ]
+      : []),
+    ...(canCaja
+      ? [
+          {
+            id: 'caja',
+            icon: 'payments',
+            label: 'Mi Caja',
+            active: !openModuleKey && activeTab === 'caja',
+            onClick: () => {
+              setOpenModuleKey(null);
+              setActiveTab('caja');
+            },
+          },
+        ]
+      : []),
+    ...(hasExtraBeyondStockCrm
+      ? [
+          {
+            id: 'modulos',
+            icon: 'apps',
+            label: 'Módulos',
+            active: Boolean(openModuleKey) || activeTab === 'modulos',
+            onClick: () => {
+              setOpenModuleKey(null);
+              setActiveTab('modulos');
+            },
+          },
+        ]
+      : canInventory || canCrm
+      ? [
+          {
+            id: 'stock_crm',
+            icon: canInventory ? 'inventory_2' : 'groups',
+            label: canInventory && canCrm ? 'Stock/CRM' : canInventory ? 'Stock' : 'CRM',
+            active: !openModuleKey && activeTab === 'stock_crm',
+            onClick: () => {
+              setOpenModuleKey(null);
+              setActiveTab('stock_crm');
+            },
+          },
+        ]
+      : []),
     {
       id: 'turno',
       icon: 'schedule',
       label: 'Mi Turno',
-      active: activeTab === 'turno',
-      onClick: () => setActiveTab('turno'),
+      active: !openModuleKey && activeTab === 'turno',
+      onClick: () => {
+        setOpenModuleKey(null);
+        setActiveTab('turno');
+      },
     },
   ];
+
+  if (openModuleKey) {
+    return (
+      <MobileErpWorkspace
+        clientId={clientId}
+        clientData={clientData}
+        activeUserName={activeUserName}
+        activeModule={openModuleKey}
+        permittedModules={permittedErpModules}
+        onSelectModule={handleOpenPermittedModule}
+        onBack={() => setOpenModuleKey(null)}
+        onLogout={onLogout}
+        stableDockItems={dockItems}
+        backLabel="Mis Módulos"
+      />
+    );
+  }
 
   return (
     <FieldOpsShell
@@ -147,12 +260,24 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
           <span className="text-[#86EFAC] font-bold flex items-center gap-1.5 min-w-0 truncate">
             <span
               className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: hasOpenCashShift ? '#34D399' : '#FBBF24' }}
+              style={{
+                backgroundColor: canCaja
+                  ? hasOpenCashShift
+                    ? '#34D399'
+                    : '#FBBF24'
+                  : shiftState === 'working'
+                  ? '#34D399'
+                  : '#9CA3AF',
+              }}
             />
             <span className="truncate">
-              {hasOpenCashShift && liveCashExpected !== null
-                ? `Caja abierta · $${Math.round(liveCashExpected).toLocaleString('es-CO')}`
-                : 'Caja sin abrir'}
+              {canCaja
+                ? hasOpenCashShift && liveCashExpected !== null
+                  ? `Caja abierta · $${Math.round(liveCashExpected).toLocaleString('es-CO')}`
+                  : 'Caja sin abrir'
+                : shiftState === 'working'
+                ? 'Turno activo'
+                : 'Fuera de turno'}
             </span>
           </span>
           <button
@@ -184,7 +309,7 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
         </div>
       )}
 
-      {activeTab === 'facturar' && (
+      {activeTab === 'facturar' && canBilling && (
         <MobileBillingView
           clientId={clientId}
           clientData={clientData}
@@ -192,7 +317,7 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
         />
       )}
 
-      {activeTab === 'caja' && (
+      {activeTab === 'caja' && canCaja && (
         <MobileCashShiftView
           clientId={clientId}
           clientData={clientData}
@@ -200,35 +325,69 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
         />
       )}
 
-      {activeTab === 'stock_crm' && (
+      {activeTab === 'stock_crm' && (canInventory || canCrm) && (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-1.5 bg-white border border-[#E2DFD7] rounded-2xl p-1">
-            <button
-              type="button"
-              onClick={() => setStockCrmSub('stock')}
-              className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer border-0 ${
-                stockCrmSub === 'stock' ? 'bg-[#121417] text-white' : 'bg-transparent text-[#5F5C55]'
-              }`}
-            >
-              Inventario / Stock
-            </button>
-            <button
-              type="button"
-              onClick={() => setStockCrmSub('crm')}
-              className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer border-0 ${
-                stockCrmSub === 'crm' ? 'bg-[#121417] text-white' : 'bg-transparent text-[#5F5C55]'
-              }`}
-            >
-              Clientes CRM
-            </button>
-          </div>
+          {canInventory && canCrm && (
+            <div className="grid grid-cols-2 gap-1.5 bg-white border border-[#E2DFD7] rounded-2xl p-1">
+              <button
+                type="button"
+                onClick={() => setStockCrmSub('stock')}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer border-0 ${
+                  stockCrmSub === 'stock' ? 'bg-[#121417] text-white' : 'bg-transparent text-[#5F5C55]'
+                }`}
+              >
+                Inventario / Stock
+              </button>
+              <button
+                type="button"
+                onClick={() => setStockCrmSub('crm')}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer border-0 ${
+                  stockCrmSub === 'crm' ? 'bg-[#121417] text-white' : 'bg-transparent text-[#5F5C55]'
+                }`}
+              >
+                Clientes CRM
+              </button>
+            </div>
+          )}
 
           <div className="mobile-erp-card-scope bg-[#FAF8F3] border border-[#E2DFD7] rounded-2xl p-3">
-            {stockCrmSub === 'stock' ? (
+            {canInventory && (!canCrm || stockCrmSub === 'stock') ? (
               <OrquestadorInventario clientId={clientId} category={clientData?.category} />
             ) : (
               <OrquestadorCRM clientId={clientId} category={clientData?.category} />
             )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'modulos' && (
+        <div className="space-y-3">
+          <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#5F5C55] block px-0.5">
+            Módulos aprobados en tu perfil
+          </span>
+          <div className="grid grid-cols-2 gap-2.5">
+            {permittedErpModules.map((mod) => (
+              <button
+                key={mod.key}
+                type="button"
+                onClick={() => handleOpenPermittedModule(mod.key)}
+                className="bg-white border border-[#E2DFD7] rounded-2xl p-3 text-left flex items-start gap-2.5 shadow-xs cursor-pointer"
+              >
+                <div
+                  className={`w-9 h-9 rounded-xl ${mod.accentBg} flex items-center justify-center shrink-0`}
+                >
+                  <span className="material-symbols-outlined text-[19px]">{mod.icon}</span>
+                </div>
+                <div className="min-w-0">
+                  <strong className="text-xs font-extrabold text-[#121417] block leading-tight">
+                    {mod.label}
+                  </strong>
+                  <span className="text-[10px] text-[#5F5C55] block mt-0.5 leading-snug">
+                    {mod.description}
+                  </span>
+                </div>
+              </button>
+            ))}
           </div>
         </div>
       )}

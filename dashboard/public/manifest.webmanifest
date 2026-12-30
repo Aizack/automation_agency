@@ -3,7 +3,7 @@
   "name": "Frant ERP — POS, Inventario & IA",
   "short_name": "Frant ERP",
   "description": "Sistema POS multi-sede, facturación electrónica DIAN, cartera, domicilios y agente IA de WhatsApp por Diaz Lab Automation.",
-  "start_url": "/?source=pwa",
+  "start_url": "/login?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],

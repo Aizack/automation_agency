@@ -39,6 +39,7 @@ interface MobileDineroHubProps {
   onRefreshParent: () => void;
   onOpenErpModule?: (key: MobileErpModuleKey) => void;
   openExpenseSheetSignal?: number;
+  allowedSubTabs?: DineroSubTab[];
 }
 
 interface ExpenseRow {
@@ -73,7 +74,11 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
   onRefreshParent,
   onOpenErpModule,
   openExpenseSheetSignal = 0,
+  allowedSubTabs = ['caja', 'cartera', 'gastos', 'contab'],
 }) => {
+  const effectiveSubTab: DineroSubTab = allowedSubTabs.includes(subTab)
+    ? subTab
+    : (allowedSubTabs[0] || 'caja');
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Cartera: Registrar Abono en BottomSheet
@@ -146,16 +151,16 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
   }, [clientId]);
 
   useEffect(() => {
-    if (subTab === 'gastos') loadExpenses();
-    if (subTab === 'contab') loadContab();
-  }, [subTab, loadExpenses, loadContab]);
+    if (effectiveSubTab === 'gastos' && allowedSubTabs.includes('gastos')) loadExpenses();
+    if (effectiveSubTab === 'contab' && allowedSubTabs.includes('contab')) loadContab();
+  }, [effectiveSubTab, allowedSubTabs, loadExpenses, loadContab]);
 
   useEffect(() => {
-    if (openExpenseSheetSignal > 0) {
+    if (openExpenseSheetSignal > 0 && allowedSubTabs.includes('gastos')) {
       onChangeSubTab('gastos');
       setIsExpenseSheetOpen(true);
     }
-  }, [openExpenseSheetSignal, onChangeSubTab]);
+  }, [openExpenseSheetSignal, allowedSubTabs, onChangeSubTab]);
 
   const openCarteraPaymentSheet = async (inv: MobileDineroInvoice) => {
     setSelectedCarteraInv(inv);
@@ -316,32 +321,45 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
   const netRev = Number(pnlSummary.netOperatingRevenue ?? 0);
   const totalOut = Number(pnlSummary.totalCosts ?? 0) + Number(pnlSummary.totalOpExpenses ?? 0);
 
+  const visibleDineroTabs = (
+    [
+      { id: 'caja', label: 'Caja' },
+      { id: 'cartera', label: `Cartera${pendingCartera.length > 0 ? `(${pendingCartera.length})` : ''}` },
+      { id: 'gastos', label: 'Gastos' },
+      { id: 'contab', label: 'Contab.' },
+    ] as Array<{ id: DineroSubTab; label: string }>
+  ).filter((t) => allowedSubTabs.includes(t.id));
+
+  const dineroGridClass =
+    visibleDineroTabs.length <= 1
+      ? 'grid-cols-1'
+      : visibleDineroTabs.length === 2
+      ? 'grid-cols-2'
+      : visibleDineroTabs.length === 3
+      ? 'grid-cols-3'
+      : 'grid-cols-4';
+
   return (
     <div className="space-y-3.5">
-      {/* Sub-tabs exactos en grid-cols-4 (cero cortes en 390px) */}
-      <div className="grid grid-cols-4 gap-1.5">
-        {(
-          [
-            { id: 'caja', label: 'Caja' },
-            { id: 'cartera', label: `Cartera${pendingCartera.length > 0 ? `(${pendingCartera.length})` : ''}` },
-            { id: 'gastos', label: 'Gastos' },
-            { id: 'contab', label: 'Contab.' },
-          ] as Array<{ id: DineroSubTab; label: string }>
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onChangeSubTab(tab.id)}
-            className={`py-2 px-1 rounded-xl text-[11px] font-extrabold text-center border cursor-pointer truncate transition ${
-              subTab === tab.id
-                ? 'bg-[#121417] text-white border-[#121417]'
-                : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Sub-tabs filtrados por permiso (cero cortes en 390px) */}
+      {visibleDineroTabs.length > 1 && (
+        <div className={`grid ${dineroGridClass} gap-1.5`}>
+          {visibleDineroTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onChangeSubTab(tab.id)}
+              className={`py-2 px-1 rounded-xl text-[11px] font-extrabold text-center border cursor-pointer truncate transition ${
+                effectiveSubTab === tab.id
+                  ? 'bg-[#121417] text-white border-[#121417]'
+                  : 'bg-white text-[#5F5C55] border-[#E2DFD7]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {statusBanner && (
         <div
@@ -363,7 +381,7 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
       )}
 
       {/* 1. CAJA */}
-      {subTab === 'caja' && (
+      {effectiveSubTab === 'caja' && allowedSubTabs.includes('caja') && (
         <MobileCashShiftView
           clientId={clientId}
           clientData={clientData}
@@ -372,7 +390,7 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
       )}
 
       {/* 2. CARTERA ACCIONABLE */}
-      {subTab === 'cartera' && (
+      {effectiveSubTab === 'cartera' && allowedSubTabs.includes('cartera') && (
         <div className="space-y-3">
           <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 flex items-center justify-between gap-2 shadow-xs">
             <div>
@@ -463,7 +481,7 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
       )}
 
       {/* 3. GASTOS CON CÁMARA PRIORITARIA */}
-      {subTab === 'gastos' && (
+      {effectiveSubTab === 'gastos' && allowedSubTabs.includes('gastos') && (
         <div className="space-y-3">
           <button
             type="button"
@@ -527,7 +545,7 @@ export const MobileDineroHub: React.FC<MobileDineroHubProps> = ({
       )}
 
       {/* 4. CONTABILIDAD & P&L EN TARJETAS VERTICALES */}
-      {subTab === 'contab' && (
+      {effectiveSubTab === 'contab' && allowedSubTabs.includes('contab') && (
         <div className="space-y-3">
           <div className="bg-[#121417] text-white rounded-2xl p-4 space-y-2.5 shadow-md">
             <span className="font-mono text-[10px] uppercase text-[#FF8C73] font-bold block">

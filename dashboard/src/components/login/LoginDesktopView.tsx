@@ -189,15 +189,17 @@ export const LoginDesktopView: React.FC<LoginSharedViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href="/"
-                  onClick={handleBackClick}
-                  className="text-xs font-semibold text-[#4A4742] hover:text-[#D9381E] transition whitespace-nowrap no-underline shrink-0"
-                >
-                  ← Volver a frant.app
-                </a>
-              </div>
+              {onBackToLanding && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href="/"
+                    onClick={handleBackClick}
+                    className="text-xs font-semibold text-[#4A4742] hover:text-[#D9381E] transition whitespace-nowrap no-underline shrink-0"
+                  >
+                    ← Volver a frant.app
+                  </a>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 p-1 rounded-xl bg-[#E9E5DC] border border-[#E2DFD7]">

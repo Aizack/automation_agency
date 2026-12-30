@@ -5,10 +5,10 @@
  * - Cachea assets inmutables de Vite (/assets/), íconos (/brand/) y fuentes para operar offline.
  */
 
-const CACHE_NAME = 'frant-erp-shell-v3';
+const CACHE_NAME = 'frant-erp-shell-v4';
 const OFFLINE_SHELL_KEY = '/_frant_offline_shell.html';
 const STATIC_ASSETS = [
-  '/',
+  '/login',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/brand/pwa-icon-192.png',

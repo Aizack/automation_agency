@@ -12,8 +12,12 @@ export const getStoredToken = (): string | null => {
 
 export const clearAllSessionData = () => {
   try {
+    const keepPwaContext = sessionStorage.getItem('frant_pwa_context');
     sessionStorage.clear();
     localStorage.clear();
+    if (keepPwaContext === '1') {
+      sessionStorage.setItem('frant_pwa_context', '1');
+    }
   } catch (err) {
     console.error("[Session Security] Error al limpiar almacenamiento local:", err);
   }

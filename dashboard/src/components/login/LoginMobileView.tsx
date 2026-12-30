@@ -66,13 +66,19 @@ export const LoginMobileView: React.FC<LoginSharedViewProps> = ({
         <div className="m-top-grad absolute inset-0" />
 
         <div className="relative z-10 px-4 pt-4 flex items-center justify-between text-white">
-          <a
-            href="/"
-            onClick={handleBackClick}
-            className="m-pill-top px-3 py-1.5 rounded-full text-xs font-semibold text-white no-underline"
-          >
-            ← frant.app
-          </a>
+          {onBackToLanding ? (
+            <a
+              href="/"
+              onClick={handleBackClick}
+              className="m-pill-top px-3 py-1.5 rounded-full text-xs font-semibold text-white no-underline"
+            >
+              ← frant.app
+            </a>
+          ) : (
+            <span className="m-pill-top px-3 py-1.5 rounded-full text-xs font-semibold text-white">
+              Frant ERP
+            </span>
+          )}
           <div className="flex items-center gap-1.5">
             <PwaInstallButton variant="login-chip" />
             <span className="m-pill-top px-3 py-1.5 rounded-full text-[11px] font-mono font-semibold text-[#34D399]">

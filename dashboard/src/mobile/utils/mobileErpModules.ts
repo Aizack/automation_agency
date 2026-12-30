@@ -111,7 +111,7 @@ export const MOBILE_ERP_MODULES: MobileErpModuleDefinition[] = [
     icon: 'payments',
     accentBg: 'mobile-soft-green',
     accentColor: 'text-[#15803D]',
-    permKeys: ['arqueo_caja'],
+    permKeys: ['arqueo_caja', 'caja'],
   },
   {
     key: 'registro_gastos',
@@ -169,7 +169,7 @@ export const MOBILE_ERP_MODULES: MobileErpModuleDefinition[] = [
     icon: 'shopping_bag',
     accentBg: 'mobile-soft-amber',
     accentColor: 'text-[#92400E]',
-    permKeys: ['compras', 'suppliers', 'inventory'],
+    permKeys: ['compras', 'suppliers', 'purchase_orders'],
   },
 
   // 3. Clientes & Sector
@@ -252,7 +252,7 @@ export const MOBILE_ERP_MODULES: MobileErpModuleDefinition[] = [
     icon: 'smart_toy',
     accentBg: 'mobile-soft-red',
     accentColor: 'text-[#D9381E]',
-    permKeys: ['billing', 'contabilidad', 'settings'],
+    permKeys: ['settings'],
   },
   {
     key: 'configuracion',
@@ -263,7 +263,7 @@ export const MOBILE_ERP_MODULES: MobileErpModuleDefinition[] = [
     icon: 'settings',
     accentBg: 'mobile-soft-blue',
     accentColor: 'text-[#1E40AF]',
-    permKeys: ['settings', 'billing'],
+    permKeys: ['settings'],
   },
   {
     key: 'planeacion',
@@ -274,7 +274,7 @@ export const MOBILE_ERP_MODULES: MobileErpModuleDefinition[] = [
     icon: 'trending_up',
     accentBg: 'mobile-soft-purple',
     accentColor: 'text-[#6B21A8]',
-    permKeys: ['contabilidad', 'planeacion'],
+    permKeys: ['planeacion', 'metas_ventas'],
   },
   {
     key: 'modo_guia',
@@ -290,9 +290,20 @@ export const MOBILE_ERP_MODULES: MobileErpModuleDefinition[] = [
   },
 ];
 
+const ENABLED_MODULE_FLAG_MAP: Partial<Record<MobileErpModuleKey, string>> = {
+  facturacion: 'billing',
+  domicilios: 'billing',
+  inventario: 'inventory',
+  clientes: 'crm',
+  citas: 'appointments',
+  empleados: 'employees',
+  marketing_ia: 'marketing',
+};
+
 export function getPermittedMobileErpModules(
   hasPermission: (permKey: string) => boolean,
-  category?: string
+  category?: string,
+  enabledModules?: Record<string, boolean | undefined>
 ): MobileErpModuleDefinition[] {
   const vertical = resolveStoreVertical(category);
   const isRestaurant = vertical === 'restaurante';
@@ -301,6 +312,8 @@ export function getPermittedMobileErpModules(
   return MOBILE_ERP_MODULES.filter((mod) => {
     if (mod.opticaOnly && !isOptica) return false;
     if (mod.hideOnRestaurant && isRestaurant) return false;
+    const flagKey = ENABLED_MODULE_FLAG_MAP[mod.key];
+    if (flagKey && enabledModules && enabledModules[flagKey] === false) return false;
     if (mod.alwaysVisible) return true;
     return mod.permKeys.some((perm) => hasPermission(perm));
   });

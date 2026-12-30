@@ -653,7 +653,8 @@ export const EmployeePortal: React.FC = () => {
         setTimerActive(false);
         setShiftStartTimestamp(null);
         setShiftStatus('no_started');
-        window.location.reload();
+        window.history.replaceState({}, '', '/login');
+        window.dispatchEvent(new CustomEvent('auth:unauthorized'));
     };
 
     // FETCH TASKS

@@ -14,6 +14,7 @@ export interface PwaStateSnapshot {
 }
 
 const DISMISS_KEY = 'frant_pwa_banner_dismissed';
+const PWA_CONTEXT_SESSION_KEY = 'frant_pwa_context';
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedInSession = false;
@@ -32,6 +33,29 @@ export function isStandaloneMode(): boolean {
       window.matchMedia('(display-mode: minimal-ui)').matches);
   const iosStandalone = Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
   return mediaStandalone || iosStandalone;
+}
+
+/**
+ * Devuelve true cuando la app se ejecuta como PWA instalada (standalone/minimal-ui/iOS)
+ * o se lanzó con ?source=pwa. Persiste en sessionStorage para sobrevivir cambios de ruta o logout.
+ */
+export function isPwaAppContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const detected = isStandaloneMode() || params.get('source') === 'pwa';
+  if (detected) {
+    try {
+      sessionStorage.setItem(PWA_CONTEXT_SESSION_KEY, '1');
+    } catch {
+      // Ignorar si almacenamiento privado bloquea sessionStorage
+    }
+    return true;
+  }
+  try {
+    return sessionStorage.getItem(PWA_CONTEXT_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 export function isIosDevice(): boolean {

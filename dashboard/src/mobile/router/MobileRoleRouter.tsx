@@ -6,6 +6,7 @@ import { MobileAdminView } from '../views/admin/MobileAdminView';
 import { MobileCashierView } from '../views/cashier/MobileCashierView';
 import { getPermittedMobileErpModules } from '../utils/mobileErpModules';
 import { isBrowserDesktopSiteEmulation } from '../utils/deviceViewport';
+import { getStoredSessionAccess } from '../../utils/roleAccess';
 
 export interface MobileRoleRouterProps {
   clientId: string;
@@ -45,6 +46,8 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
     [dismissDesktopTip]
   );
 
+  const sessionAccess = getStoredSessionAccess();
+
   const storedEmpName = (
     localStorage.getItem('session_name') ||
     localStorage.getItem('emp_name') ||
@@ -56,6 +59,7 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
   const storedEmpRole = (
     localStorage.getItem('employee_role') ||
     localStorage.getItem('emp_role') ||
+    sessionAccess.actorRole ||
     ''
   )
     .toLowerCase()
@@ -72,6 +76,7 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
     activeUserName.toLowerCase().includes('repartidor');
 
   const isEmployeeSession =
+    sessionAccess.isEmployeeSession ||
     localStorage.getItem('is_employee_session') === 'true' ||
     Boolean(localStorage.getItem('employee_id')) ||
     Boolean(localStorage.getItem('emp_id')) ||
@@ -95,8 +100,13 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
       'operario',
     ].includes(storedEmpRole);
 
+  const isRestrictedTenant = sessionAccess.isRestrictedTenantRole;
+  const isFullAdmin = !isEmployeeSession && !isRestrictedTenant;
+
   const effectiveRole = isEmployeeSession
     ? storedEmpRole || (isNamedWaiter ? 'mesero' : isNamedDelivery ? 'delivery' : 'empleado')
+    : isRestrictedTenant
+    ? sessionAccess.tenantRole || 'empleado'
     : (localStorage.getItem('session_role') || activeUserRole || 'client').toLowerCase().trim();
 
   // Mesero y Domiciliario arrancan en su vista operativa y pueden pasar a Mi Turno desde su dock fijo
@@ -104,11 +114,17 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
   const [overrideRole, setOverrideRole] = useState<string | null>(null);
 
   const permittedErpModules = useMemo(
-    () => getPermittedMobileErpModules(hasPermission, clientData?.category),
-    [hasPermission, clientData?.category]
+    () =>
+      getPermittedMobileErpModules(
+        hasPermission,
+        clientData?.category,
+        clientData?.enabledModules
+      ),
+    [hasPermission, clientData?.category, clientData?.enabledModules]
   );
 
   const handleSwitchOverrideRole = (r: string) => {
+    if (!isFullAdmin) return;
     setOverrideRole(r);
     setEmployeeSubView('operativo');
   };
@@ -123,7 +139,7 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
     ['delivery', 'domiciliario', 'repartidor', 'rider', 'mensajero', 'driver'].includes(activeRole) ||
     (isEmployeeSession && isNamedDelivery && !overrideRole);
   const isGeneralEmployee =
-    ['cocinero', 'kitchen', 'operario', 'colaborador', 'empleado'].includes(activeRole) ||
+    ['cocinero', 'kitchen', 'operario', 'colaborador', 'empleado', 'optometra', 'laboratorio', 'recepcion', 'agent'].includes(activeRole) ||
     (isEmployeeSession && !isCashier && !isWaiter && !isDelivery && !overrideRole);
 
   return (
@@ -144,7 +160,7 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
       )}
 
       {isCashier ? (
-        /* ROL B: Cajero / Vendedor — entra DIRECTO a Facturar */
+        /* ROL B: Cajero / Vendedor — respeta estrictamente los módulos aprobados en su perfil */
         <MobileCashierView
           clientId={clientId}
           clientData={clientData}
@@ -153,6 +169,8 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
           shiftTimer={shiftTimer}
           shiftStartTs={shiftStartTs}
           onLogout={onLogout}
+          hasPermission={hasPermission}
+          permittedErpModules={permittedErpModules}
         />
       ) : isWaiter ? (
         /* ROL C: Mesero de Salón (Salón | Listos | Mi Turno) */
@@ -220,15 +238,17 @@ export const MobileRoleRouter: React.FC<MobileRoleRouterProps> = (props) => {
           permittedErpModules={permittedErpModules}
         />
       ) : (
-        /* ROL A: Admin / Dueño (Pulso | Facturar | Dinero | Módulos) */
+        /* ROL A: Admin / Dueño o Rol Tenant con permisos filtrados */
         <MobileAdminView
           clientId={clientId}
           clientData={clientData}
           activeUserName={activeUserName}
           onLogout={onLogout}
           onSwitchRoleView={handleSwitchOverrideRole}
-          onBackToPc={onBack}
+          onBackToPc={isFullAdmin ? onBack : undefined}
           permittedErpModules={permittedErpModules}
+          hasPermission={hasPermission}
+          isFullAdmin={isFullAdmin}
         />
       )}
 

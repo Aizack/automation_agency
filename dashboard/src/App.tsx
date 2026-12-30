@@ -14,6 +14,9 @@ import { OrquestadorModoRecorrido } from './modulos/orquestadorModoRecorrido';
 import { LegalConsentBanner, LegalConsentModal } from './components/LegalConsentGate';
 import { LegalDocsModal } from './components/LegalDocsModal';
 import { clearAllSessionData, getStoredToken } from './utils/api';
+import { isPwaAppContext, isDiazLabHost as checkDiazLabHost } from './mobile/utils/pwaController';
+
+const isPwaLoginOnlyMode = (): boolean => isPwaAppContext() && !checkDiazLabHost();
 
 function App() {
   const [view, setView] = useState<'admin' | 'client' | 'login' | 'activate' | 'employee' | 'landing' | 'aprende' | 'menu' | 'catalog' | 'test_whatsapp' | 'marketing' | 'privacy' | 'terms'>(() => {
@@ -49,21 +52,19 @@ function App() {
       return 'login';
     }
 
-    // Si la ruta es /landpage, /landing, /diazlab -> Mostrar Landing Page
+    // Si la ruta es /landpage, /landing, /diazlab -> Mostrar Landing Page (salvo dentro del PWA instalado)
     if (path === '/landpage' || path === '/landing' || path === '/diazlab' || urlView === 'landpage' || urlView === 'landing') {
-      return 'landing';
+      return isPwaLoginOnlyMode() ? 'login' : 'landing';
     }
     if (path === '/aprende' || path.startsWith('/aprende/') || urlView === 'aprende') {
       return 'aprende';
     }
 
     // En la raíz / de frant.app y diazlab.online sin sesión activa -> Mostrar Homepage Pública sin Login Wall (Google OAuth Compliance)
-    // Excepción: si se abre la app instalada en frant.app (/?source=pwa), ir directo al Portal Login operativo.
+    // Excepción: dentro de la PWA instalada (standalone o ?source=pwa) SIEMPRE iniciar en Portal Login operativo.
     const token = getStoredToken();
-    const host = window.location.hostname.toLowerCase();
-    const isDiazLabHost = host === 'diazlab.online' || host === 'www.diazlab.online';
     if (!token && (path === '/' || path === '')) {
-      if (params.get('source') === 'pwa' && !isDiazLabHost) {
+      if (isPwaLoginOnlyMode()) {
         return 'login';
       }
       return 'landing';
@@ -80,6 +81,9 @@ function App() {
       clearAllSessionData();
       setClientId('');
       setView('login');
+      if (window.location.pathname.toLowerCase() !== '/login') {
+        window.history.replaceState({}, '', '/login');
+      }
     };
 
     const handleStorageChange = (e: StorageEvent) => {
@@ -98,7 +102,12 @@ function App() {
       } else if (currentPath === '/aprende' || currentPath.startsWith('/aprende/')) {
         setView('aprende');
       } else if (!token && (currentPath === '/' || currentPath === '' || currentPath === '/landing' || currentPath === '/landpage' || currentPath === '/diazlab')) {
-        setView('landing');
+        if (isPwaLoginOnlyMode()) {
+          setView('login');
+          window.history.replaceState({}, '', '/login');
+        } else {
+          setView('landing');
+        }
       }
     };
 
@@ -161,7 +170,12 @@ function App() {
         return;
       }
       if (path === '/landpage' || path === '/landing' || path === '/diazlab' || urlView === 'landpage' || urlView === 'landing') {
-        setView('landing');
+        if (isPwaLoginOnlyMode()) {
+          setView('login');
+          window.history.replaceState({}, '', '/login');
+        } else {
+          setView('landing');
+        }
         setLoading(false);
         return;
       }
@@ -193,12 +207,13 @@ function App() {
 
       // 2. Verificar si existe token en almacenamiento
       const token = getStoredToken();
-      const host = window.location.hostname.toLowerCase();
-      const isDiazLabHost = host === 'diazlab.online' || host === 'www.diazlab.online';
-      const isPwaLaunch = params.get('source') === 'pwa';
+      const isDiazLabHost = checkDiazLabHost();
       if (!token) {
-        if (path === '/login' || (isPwaLaunch && !isDiazLabHost && (path === '/' || path === ''))) {
+        if (path === '/login' || isPwaLoginOnlyMode()) {
           setView('login');
+          if (isPwaLoginOnlyMode() && path !== '/login') {
+            window.history.replaceState({}, '', '/login');
+          }
         } else {
           // En frant.app y diazlab.online sin token en / -> Mostrar Landing Page pública sin Login Wall
           setView('landing');
@@ -292,12 +307,17 @@ function App() {
             }
           } else if (user.role === 'employee') {
             localStorage.setItem('employee_role', user.employeeRole || '');
+            localStorage.setItem('emp_role', user.employeeRole || 'employee');
             localStorage.setItem('employee_permissions', JSON.stringify(user.permissions || []));
             localStorage.setItem('employee_allowed_branches', JSON.stringify(user.allowedBranches || user.allowed_branches || []));
+            if (user.id) {
+              localStorage.setItem('emp_id', String(user.id));
+            }
             const savedClientId = localStorage.getItem('current_client_id');
             const empClientId = savedClientId || user.clientId;
             if (empClientId) {
               localStorage.setItem('current_client_id', empClientId);
+              localStorage.setItem('emp_client_id', empClientId);
               setClientId(empClientId);
             }
 
@@ -330,9 +350,9 @@ function App() {
           }
         } else {
           clearAllSessionData();
-          if (path === '/login') {
+          if (path === '/login' || isPwaLoginOnlyMode()) {
             setView('login');
-            window.history.pushState({}, '', '/login');
+            window.history.replaceState({}, '', '/login');
           } else {
             setView('landing');
             window.history.replaceState({}, '', '/');
@@ -341,9 +361,9 @@ function App() {
       } catch (err) {
         console.error("[Auth App] Error validando sesión:", err);
         clearAllSessionData();
-        if (path === '/login') {
+        if (path === '/login' || isPwaLoginOnlyMode()) {
           setView('login');
-          window.history.pushState({}, '', '/login');
+          window.history.replaceState({}, '', '/login');
         } else {
           setView('landing');
           window.history.replaceState({}, '', '/');
@@ -364,7 +384,12 @@ function App() {
       } else if (currentPath === '/terms' || currentPath === '/terminos') {
         setView('terms' as any);
       } else if (currentPath === '/' && !getStoredToken()) {
-        setView('landing');
+        if (isPwaLoginOnlyMode()) {
+          setView('login');
+          window.history.replaceState({}, '', '/login');
+        } else {
+          setView('landing');
+        }
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -432,7 +457,7 @@ function App() {
     clearAllSessionData();
     setClientId('');
     setView('login');
-    window.history.pushState({}, '', '/login');
+    window.history.replaceState({}, '', '/login');
   };
 
   const handleClientDashboardBack = () => {
@@ -538,14 +563,25 @@ function App() {
         onExitToErp={() => {
           if (fromErpParam && window.opener) {
             window.close();
+          } else if (erpClientParam) {
+            window.history.pushState({}, '', '/');
+            setView('client');
+          } else if (isPwaLoginOnlyMode()) {
+            window.history.replaceState({}, '', '/login');
+            setView('login');
           } else {
             window.history.pushState({}, '', '/');
-            setView(erpClientParam ? 'client' : 'landing');
+            setView('landing');
           }
         }}
         onBackToLanding={() => {
-          window.history.pushState({}, '', '/');
-          setView('landing');
+          if (isPwaLoginOnlyMode()) {
+            window.history.replaceState({}, '', '/login');
+            setView('login');
+          } else {
+            window.history.pushState({}, '', '/');
+            setView('landing');
+          }
         }}
         onStartTrial={() => {
           window.history.pushState({}, '', '/login?register=1');
@@ -555,7 +591,7 @@ function App() {
     );
   }
 
-  if (view === 'landing') {
+  if (view === 'landing' && !isPwaLoginOnlyMode()) {
     return (
       <>
         <LandingPage
@@ -577,9 +613,29 @@ function App() {
 
   if (view === 'privacy' || view === 'terms') {
     const closeLegalRoute = () => {
-      window.history.pushState({}, '', '/');
-      setView('landing');
+      if (isPwaLoginOnlyMode()) {
+        window.history.replaceState({}, '', '/login');
+        setView('login');
+      } else {
+        window.history.pushState({}, '', '/');
+        setView('landing');
+      }
     };
+    if (isPwaLoginOnlyMode()) {
+      return (
+        <>
+          <Login
+            onLoginSuccess={handleLoginSuccess}
+            onBackToLanding={undefined}
+          />
+          <LegalDocsModal
+            isOpen={true}
+            initialTab={view === 'privacy' ? 'privacidad' : 'terminos'}
+            onClose={closeLegalRoute}
+          />
+        </>
+      );
+    }
     return (
       <>
         <LandingPage
@@ -606,10 +662,14 @@ function App() {
   return (
     <Login
       onLoginSuccess={handleLoginSuccess}
-      onBackToLanding={() => {
-        window.history.pushState({}, '', '/');
-        setView('landing');
-      }}
+      onBackToLanding={
+        isPwaLoginOnlyMode()
+          ? undefined
+          : () => {
+              window.history.pushState({}, '', '/');
+              setView('landing');
+            }
+      }
     />
   );
 }

@@ -1246,7 +1246,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         onBack={onBack}
         onSwitchToPc={() => setErpViewModeOverride('desktop')}
         hasPermission={hasPermission}
-        onLogout={clearAllSessionData}
+        onLogout={() => {
+          clearAllSessionData();
+          window.history.replaceState({}, '', '/login');
+          window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+        }}
         onConnectWhatsApp={handleConnectWhatsApp}
       />
     );

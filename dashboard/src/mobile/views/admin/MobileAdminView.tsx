@@ -27,6 +27,8 @@ interface MobileAdminViewProps {
   onBackToPc?: () => void;
   permittedErpModules?: MobileErpModuleDefinition[];
   onOpenErpModule?: (key: MobileErpModuleKey) => void;
+  hasPermission?: (permKey: string) => boolean;
+  isFullAdmin?: boolean;
 }
 
 type AdminDockTab = 'pulso' | 'facturar' | 'dinero' | 'modulos';
@@ -41,9 +43,33 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
   onSwitchRoleView,
   onBackToPc,
   permittedErpModules = [],
+  hasPermission,
+  isFullAdmin = true,
 }) => {
+  const canPerm = useCallback(
+    (permKey: string) => (isFullAdmin || !hasPermission ? true : hasPermission(permKey)),
+    [isFullAdmin, hasPermission]
+  );
+
+  const canBilling = canPerm('billing') || canPerm('billing_reports');
+  const canCaja = canPerm('arqueo_caja') || canPerm('caja');
+  const canCartera = canPerm('cartera');
+  const canGastos = canPerm('registro_gastos');
+  const canContab = canPerm('contabilidad');
+  const canInventory = canPerm('inventory');
+  const canSoporteIa = isFullAdmin || canPerm('settings');
+
+  const allowedDineroTabs = useMemo<DineroSubTab[]>(() => {
+    const tabs: DineroSubTab[] = [];
+    if (canCaja) tabs.push('caja');
+    if (canCartera) tabs.push('cartera');
+    if (canGastos) tabs.push('gastos');
+    if (canContab) tabs.push('contab');
+    return tabs;
+  }, [canCaja, canCartera, canGastos, canContab]);
+
   const [activeTab, setActiveTab] = useState<AdminDockTab>('pulso');
-  const [dineroSubTab, setDineroSubTab] = useState<DineroSubTab>('caja');
+  const [dineroSubTab, setDineroSubTab] = useState<DineroSubTab>(() => allowedDineroTabs[0] || 'caja');
   const [expenseSheetSignal, setExpenseSheetSignal] = useState(0);
   const [openModuleKey, setOpenModuleKey] = useState<MobileErpModuleKey | null>(null);
 
@@ -59,6 +85,10 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
     vertical === 'optica' ? 'Óptica' : vertical === 'restaurante' ? 'Restaurante' : 'Retail';
 
   const loadExecutivePulse = useCallback(async () => {
+    if (!canBilling && !canCartera) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const invRes = await fetch(`/api/clients/${clientId}/invoices`);
@@ -71,9 +101,10 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [clientId]);
+  }, [clientId, canBilling, canCartera]);
 
   const loadAiRequests = useCallback(async () => {
+    if (!canSoporteIa) return;
     try {
       const { requests, pendingCount } = await fetchChangeRequestsApi(clientId, 'pending');
       setAiRequests(requests.filter((r) => r.status === 'pending'));
@@ -81,7 +112,7 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
     } catch (e) {
       console.error('[MobileAdminView] Error loading AI requests:', e);
     }
-  }, [clientId]);
+  }, [clientId, canSoporteIa]);
 
   useEffect(() => {
     loadExecutivePulse();
@@ -139,18 +170,21 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
       window.open(`/aprende?${qs.toString()}`, '_blank', 'noopener');
       return;
     }
-    if (key === 'facturacion') {
+    const isPermitted = permittedErpModules.some((m) => m.key === key);
+    if (!isFullAdmin && !isPermitted) return;
+
+    if (key === 'facturacion' && canBilling) {
       setOpenModuleKey(null);
       setActiveTab('facturar');
       return;
     }
-    if (key === 'arqueo_caja') {
+    if (key === 'arqueo_caja' && canCaja) {
       setOpenModuleKey(null);
       setDineroSubTab('caja');
       setActiveTab('dinero');
       return;
     }
-    if (key === 'cartera') {
+    if (key === 'cartera' && canCartera) {
       setOpenModuleKey(null);
       setDineroSubTab('cartera');
       setActiveTab('dinero');
@@ -160,40 +194,51 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
     setActiveTab('modulos');
   };
 
-  // Dock estable de 4 tabs (siempre fijo aunque se abra un sub-módulo)
+  // Dock estable filtrado estrictamente por permisos del perfil
   const stableDockItems: FieldOpsDockItem[] = [
     {
       id: 'pulso',
       icon: 'dashboard',
       label: 'Pulso',
-      badge: pendingAiCount,
+      badge: canSoporteIa ? pendingAiCount : 0,
       active: !openModuleKey && activeTab === 'pulso',
       onClick: () => {
         setOpenModuleKey(null);
         setActiveTab('pulso');
       },
     },
-    {
-      id: 'facturar',
-      icon: 'point_of_sale',
-      label: 'Facturar',
-      active: !openModuleKey && activeTab === 'facturar',
-      onClick: () => {
-        setOpenModuleKey(null);
-        setActiveTab('facturar');
-      },
-    },
-    {
-      id: 'dinero',
-      icon: 'account_balance_wallet',
-      label: 'Dinero',
-      badge: pendingCartera.length,
-      active: !openModuleKey && activeTab === 'dinero',
-      onClick: () => {
-        setOpenModuleKey(null);
-        setActiveTab('dinero');
-      },
-    },
+    ...(canBilling
+      ? [
+          {
+            id: 'facturar',
+            icon: 'point_of_sale',
+            label: 'Facturar',
+            active: !openModuleKey && activeTab === 'facturar',
+            onClick: () => {
+              setOpenModuleKey(null);
+              setActiveTab('facturar');
+            },
+          },
+        ]
+      : []),
+    ...(allowedDineroTabs.length > 0
+      ? [
+          {
+            id: 'dinero',
+            icon: 'account_balance_wallet',
+            label: 'Dinero',
+            badge: canCartera ? pendingCartera.length : 0,
+            active: !openModuleKey && activeTab === 'dinero',
+            onClick: () => {
+              setOpenModuleKey(null);
+              if (!allowedDineroTabs.includes(dineroSubTab)) {
+                setDineroSubTab(allowedDineroTabs[0]);
+              }
+              setActiveTab('dinero');
+            },
+          },
+        ]
+      : []),
     {
       id: 'modulos',
       icon: 'apps',
@@ -328,145 +373,161 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
             )}
           </div>
 
-          {/* 4 Acciones 1-Tap (Sin duplicar botones del Dock) */}
-          <div>
-            <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#5F5C55] block mb-2 px-0.5">
-              Operación rápida desde celular
-            </span>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setActiveTab('facturar')}
-                className="bg-[#D9381E] text-white rounded-2xl p-3.5 text-left flex items-center gap-2.5 shadow-sm cursor-pointer border-0"
-              >
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: 'rgba(255,255,255,0.18)' }}
-                >
-                  <span className="material-symbols-outlined text-[20px]">add_shopping_cart</span>
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-xs font-extrabold block">+ Nueva Venta</strong>
-                  <span className="text-[10px] text-[#FFE4DF] block">POS / DIAN rápido</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setExpenseSheetSignal((n) => n + 1)}
-                className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 text-left flex items-center gap-2.5 cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl mobile-soft-red flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">photo_camera</span>
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-xs font-extrabold text-[#121417] block">+ Foto Gasto</strong>
-                  <span className="text-[10px] text-[#5F5C55] block">Subir comprobante</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDineroSubTab('cartera');
-                  setActiveTab('dinero');
-                }}
-                className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 text-left flex items-center gap-2.5 cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl mobile-soft-amber flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">payments</span>
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-xs font-extrabold text-[#121417] block">Cobrar Cartera</strong>
-                  <span className="text-[10px] font-mono text-[#5F5C55] block truncate">
-                    {fmtCOP(pendingCarteraTotal)}
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleOpenModule('inventario')}
-                className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 text-left flex items-center gap-2.5 cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl mobile-soft-blue flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span>
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-xs font-extrabold text-[#121417] block">Ver Stock</strong>
-                  <span className="text-[10px] text-[#5F5C55] block">Buscar / Escanear</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Bandeja directa de Aprobaciones IA */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between px-0.5">
-              <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#5F5C55]">
-                Pendientes por aprobar ({aiRequests.length})
+          {/* Acciones 1-Tap filtradas estrictamente por permiso */}
+          {(canBilling || canGastos || canCartera || canInventory) && (
+            <div>
+              <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#5F5C55] block mb-2 px-0.5">
+                Operación rápida desde celular
               </span>
-              <button
-                type="button"
-                onClick={() => handleOpenModule('soporte_ia')}
-                className="text-[11px] font-bold text-[#D9381E] cursor-pointer bg-transparent border-0"
-              >
-                Chat IA →
-              </button>
-            </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {canBilling && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('facturar')}
+                    className="bg-[#D9381E] text-white rounded-2xl p-3.5 text-left flex items-center gap-2.5 shadow-sm cursor-pointer border-0"
+                  >
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: 'rgba(255,255,255,0.18)' }}
+                    >
+                      <span className="material-symbols-outlined text-[20px]">add_shopping_cart</span>
+                    </div>
+                    <div className="min-w-0">
+                      <strong className="text-xs font-extrabold block">+ Nueva Venta</strong>
+                      <span className="text-[10px] text-[#FFE4DF] block">POS / DIAN rápido</span>
+                    </div>
+                  </button>
+                )}
 
-            {aiRequests.length === 0 ? (
-              <div className="mobile-soft-green rounded-2xl p-3.5 text-xs font-bold flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px]">verified</span>
-                <span>Todo al día. Sin aprobaciones pendientes.</span>
+                {canGastos && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDineroSubTab('gastos');
+                      setActiveTab('dinero');
+                      setExpenseSheetSignal((n) => n + 1);
+                    }}
+                    className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 text-left flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <div className="w-9 h-9 rounded-xl mobile-soft-red flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">photo_camera</span>
+                    </div>
+                    <div className="min-w-0">
+                      <strong className="text-xs font-extrabold text-[#121417] block">+ Foto Gasto</strong>
+                      <span className="text-[10px] text-[#5F5C55] block">Subir comprobante</span>
+                    </div>
+                  </button>
+                )}
+
+                {canCartera && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDineroSubTab('cartera');
+                      setActiveTab('dinero');
+                    }}
+                    className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 text-left flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <div className="w-9 h-9 rounded-xl mobile-soft-amber flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">payments</span>
+                    </div>
+                    <div className="min-w-0">
+                      <strong className="text-xs font-extrabold text-[#121417] block">Cobrar Cartera</strong>
+                      <span className="text-[10px] font-mono text-[#5F5C55] block truncate">
+                        {fmtCOP(pendingCarteraTotal)}
+                      </span>
+                    </div>
+                  </button>
+                )}
+
+                {canInventory && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenModule('inventario')}
+                    className="bg-white border border-[#E2DFD7] rounded-2xl p-3.5 text-left flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <div className="w-9 h-9 rounded-xl mobile-soft-blue flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span>
+                    </div>
+                    <div className="min-w-0">
+                      <strong className="text-xs font-extrabold text-[#121417] block">Ver Stock</strong>
+                      <span className="text-[10px] text-[#5F5C55] block">Buscar / Escanear</span>
+                    </div>
+                  </button>
+                )}
               </div>
-            ) : (
-              aiRequests.slice(0, 8).map((req) => (
-                <div
-                  key={req.id}
-                  className="bg-white border border-[#E2DFD7] border-l-4 border-l-[#D9381E] rounded-2xl p-3.5 space-y-2.5 shadow-xs"
+            </div>
+          )}
+
+          {/* Bandeja directa de Aprobaciones IA (solo perfiles con permiso de gerencia/configuración) */}
+          {canSoporteIa && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#5F5C55]">
+                  Pendientes por aprobar ({aiRequests.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleOpenModule('soporte_ia')}
+                  className="text-[11px] font-bold text-[#D9381E] cursor-pointer bg-transparent border-0"
                 >
-                  <div>
-                    <span className="text-[10px] font-mono font-bold text-[#D9381E] uppercase block">
-                      {req.requested_by_name || 'Colaborador'} · #{req.invoice_number || req.entity_type}
-                    </span>
-                    <h3 className="text-xs font-extrabold text-[#121417] mt-0.5">{req.summary}</h3>
-                    {req.reason && (
-                      <p className="text-[11px] text-[#5F5C55] mt-0.5 leading-snug">{req.reason}</p>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2DFD7]">
-                    <span className="font-mono text-[10px] font-bold text-[#121417] truncate">
-                      {req.customer_name || req.action_type}
-                    </span>
-                    <div className="flex gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={decidingId === req.id}
-                        onClick={() => handleReviewDecision(req.id, 'reject')}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#F2F1ED] border border-[#E2DFD7] text-[11px] font-bold text-[#121417] cursor-pointer disabled:opacity-50"
-                      >
-                        Rechazar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={decidingId === req.id}
-                        onClick={() => handleReviewDecision(req.id, 'approve')}
-                        className="px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-[11px] font-bold cursor-pointer border-0 disabled:opacity-50"
-                      >
-                        Aprobar
-                      </button>
+                  Chat IA →
+                </button>
+              </div>
+
+              {aiRequests.length === 0 ? (
+                <div className="mobile-soft-green rounded-2xl p-3.5 text-xs font-bold flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px]">verified</span>
+                  <span>Todo al día. Sin aprobaciones pendientes.</span>
+                </div>
+              ) : (
+                aiRequests.slice(0, 8).map((req) => (
+                  <div
+                    key={req.id}
+                    className="bg-white border border-[#E2DFD7] border-l-4 border-l-[#D9381E] rounded-2xl p-3.5 space-y-2.5 shadow-xs"
+                  >
+                    <div>
+                      <span className="text-[10px] font-mono font-bold text-[#D9381E] uppercase block">
+                        {req.requested_by_name || 'Colaborador'} · #{req.invoice_number || req.entity_type}
+                      </span>
+                      <h3 className="text-xs font-extrabold text-[#121417] mt-0.5">{req.summary}</h3>
+                      {req.reason && (
+                        <p className="text-[11px] text-[#5F5C55] mt-0.5 leading-snug">{req.reason}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2DFD7]">
+                      <span className="font-mono text-[10px] font-bold text-[#121417] truncate">
+                        {req.customer_name || req.action_type}
+                      </span>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={decidingId === req.id}
+                          onClick={() => handleReviewDecision(req.id, 'reject')}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#F2F1ED] border border-[#E2DFD7] text-[11px] font-bold text-[#121417] cursor-pointer disabled:opacity-50"
+                        >
+                          Rechazar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={decidingId === req.id}
+                          onClick={() => handleReviewDecision(req.id, 'approve')}
+                          className="px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-[11px] font-bold cursor-pointer border-0 disabled:opacity-50"
+                        >
+                          Aprobar
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {/* TAB 2: FACTURAR (4 PASOS REALES) */}
-      {activeTab === 'facturar' && (
+      {activeTab === 'facturar' && canBilling && (
         <MobileBillingView
           clientId={clientId}
           clientData={clientData}
@@ -475,7 +536,7 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
       )}
 
       {/* TAB 3: DINERO UNIFICADO */}
-      {activeTab === 'dinero' && (
+      {activeTab === 'dinero' && allowedDineroTabs.length > 0 && (
         <MobileDineroHub
           clientId={clientId}
           clientData={clientData}
@@ -486,6 +547,7 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
           onRefreshParent={loadExecutivePulse}
           onOpenErpModule={handleOpenModule}
           openExpenseSheetSignal={expenseSheetSignal}
+          allowedSubTabs={allowedDineroTabs}
         />
       )}
 
@@ -525,52 +587,54 @@ export const MobileAdminView: React.FC<MobileAdminViewProps> = ({
           ))}
 
           {/* Bloque oscuro separado exclusivo Admin: Simulador de vistas de otros roles */}
-          <div className="bg-[#121417] text-white rounded-2xl p-4 space-y-2.5 mt-2">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FF8C73]">
-              Solo Administrador · Probar otros roles
-            </div>
-            <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => onSwitchRoleView('cajero')}
-                className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
-              >
-                Cajero
-              </button>
-              <button
-                type="button"
-                onClick={() => onSwitchRoleView('mesero')}
-                className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
-              >
-                Mesero
-              </button>
-              <button
-                type="button"
-                onClick={() => onSwitchRoleView('domiciliario')}
-                className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
-              >
-                Reparto
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => onSwitchRoleView('empleado')}
-                className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
-              >
-                Empleado General
-              </button>
-              {onBackToPc && (
+          {isFullAdmin && (
+            <div className="bg-[#121417] text-white rounded-2xl p-4 space-y-2.5 mt-2">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FF8C73]">
+                Solo Administrador · Probar otros roles
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
                 <button
                   type="button"
-                  onClick={onBackToPc}
-                  className="py-2 rounded-xl bg-[#2563EB] text-white border-0 cursor-pointer"
+                  onClick={() => onSwitchRoleView('cajero')}
+                  className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
                 >
-                  Consola SuperAdmin
+                  Cajero
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => onSwitchRoleView('mesero')}
+                  className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
+                >
+                  Mesero
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchRoleView('domiciliario')}
+                  className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
+                >
+                  Reparto
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => onSwitchRoleView('empleado')}
+                  className="mobile-header-glass-btn py-2 rounded-xl text-white cursor-pointer"
+                >
+                  Empleado General
+                </button>
+                {onBackToPc && (
+                  <button
+                    type="button"
+                    onClick={onBackToPc}
+                    className="py-2 rounded-xl bg-[#2563EB] text-white border-0 cursor-pointer"
+                  >
+                    Consola SuperAdmin
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </FieldOpsShell>
