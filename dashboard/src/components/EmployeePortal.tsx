@@ -103,27 +103,43 @@ export const EmployeePortal: React.FC = () => {
         }
     };
 
-    // Invoices state for Employee Portal
+    // Invoices state for Employee Portal (filtrado por mes America/Bogota)
     const [myInvoices, setMyInvoices] = useState<any[]>([]);
-    const [invoicesSummary, setInvoicesSummary] = useState<{ total_count: number; total_sales_amount: number } | null>(null);
+    const [salesMonthYear, setSalesMonthYear] = useState<string>(() =>
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()).slice(0, 7)
+    );
+    const [salesAvailableMonths, setSalesAvailableMonths] = useState<string[]>([]);
+    const [invoicesSummary, setInvoicesSummary] = useState<{
+        total_count: number;
+        total_sales_amount: number;
+        total_billed?: number;
+        total_collected?: number;
+        total_pending?: number;
+        target_amount?: number;
+        achievement_pct?: number;
+    } | null>(null);
     const [invoicesLoading, setInvoicesLoading] = useState(false);
 
-    const fetchMyInvoices = async () => {
+    const fetchMyInvoices = async (overrideMonth?: string) => {
         const storedToken = localStorage.getItem('emp_token') || employeeToken;
         const storedClientId = localStorage.getItem('emp_client_id') || clientId;
         const storedEmpId = localStorage.getItem('emp_id') || employeeId;
         const isUuid = (str: any) => typeof str === 'string' && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(str);
         if (!storedClientId || !storedEmpId || !isUuid(storedEmpId)) return;
 
+        const targetMonth = overrideMonth ?? salesMonthYear;
         try {
             setInvoicesLoading(true);
-            const res = await fetch(`/api/clients/${storedClientId}/employees/${storedEmpId}/invoices`, {
+            const res = await fetch(`/api/clients/${storedClientId}/employees/${storedEmpId}/invoices?month_year=${encodeURIComponent(targetMonth)}`, {
                 headers: { 'Authorization': `Bearer ${storedToken}` }
             });
             const json = await res.json();
             if (json.success) {
                 setMyInvoices(json.invoices || []);
                 setInvoicesSummary(json.summary || null);
+                if (Array.isArray(json.available_months) && json.available_months.length > 0) {
+                    setSalesAvailableMonths(json.available_months);
+                }
             }
         } catch (err) {
             console.error("Error loading employee invoices:", err);
@@ -1512,34 +1528,58 @@ export const EmployeePortal: React.FC = () => {
                     {/* TAB MIS VENTAS & FACTURAS EMITIDAS */}
                     {activeTab === 'facturas' && (
                         <div className="space-y-4 text-left">
-                            <div className="bg-surface-container/40 p-4 rounded-2xl border border-outline/10 flex items-center justify-between">
+                            <div className="bg-surface-container/40 p-4 rounded-2xl border border-outline/10 flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <h3 className="text-sm font-bold text-on-surface flex items-center gap-2">
                                         <span className="material-symbols-outlined text-primary">receipt_long</span>
-                                        Mis Ventas & Facturas Emitidas
+                                        Mis Ventas del Mes
                                     </h3>
                                     <p className="text-xs text-on-surface-variant opacity-75 mt-0.5">
-                                        Registro de facturas emitidas por ti o asignadas a tu perfil.
+                                        Facturas vigentes emitidas por ti o asignadas a tu perfil (excluye anuladas).
                                     </p>
                                 </div>
-                                <button
-                                    onClick={fetchMyInvoices}
-                                    className="p-2 bg-surface-container hover:bg-surface-container-high rounded-xl text-on-surface border border-outline/20 transition cursor-pointer"
-                                    title="Actualizar facturas"
-                                >
-                                    <span className="material-symbols-outlined text-[16px]">refresh</span>
-                                </button>
+                                <div className="flex items-center gap-2">
+                                    <select
+                                        value={salesMonthYear}
+                                        onChange={(e) => {
+                                            const next = e.target.value;
+                                            setSalesMonthYear(next);
+                                            fetchMyInvoices(next);
+                                        }}
+                                        className="bg-surface-container border border-outline/20 rounded-xl px-2.5 py-1.5 text-xs font-mono font-bold text-on-surface outline-none"
+                                    >
+                                        {(salesAvailableMonths.length > 0 ? salesAvailableMonths : [salesMonthYear]).map((ym) => (
+                                            <option key={ym} value={ym}>{ym}</option>
+                                        ))}
+                                        <option value="all">Todo el historial</option>
+                                    </select>
+                                    <button
+                                        onClick={() => fetchMyInvoices()}
+                                        className="p-2 bg-surface-container hover:bg-surface-container-high rounded-xl text-on-surface border border-outline/20 transition cursor-pointer"
+                                        title="Actualizar facturas"
+                                    >
+                                        <span className="material-symbols-outlined text-[16px]">refresh</span>
+                                    </button>
+                                </div>
                             </div>
 
                             {invoicesSummary && (
-                                <div className="grid grid-cols-2 gap-3">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                     <div className="bg-surface-container/30 border border-outline/10 p-3.5 rounded-2xl">
-                                        <p className="text-[10px] font-bold text-on-surface-variant uppercase">Facturas Emitidas</p>
+                                        <p className="text-[10px] font-bold text-on-surface-variant uppercase">Facturas</p>
                                         <p className="text-lg font-black text-primary mt-0.5">{invoicesSummary.total_count}</p>
                                     </div>
                                     <div className="bg-surface-container/30 border border-outline/10 p-3.5 rounded-2xl">
-                                        <p className="text-[10px] font-bold text-on-surface-variant uppercase">Monto Total Vendido</p>
-                                        <p className="text-lg font-black text-emerald-400 mt-0.5">${Number(invoicesSummary.total_sales_amount || 0).toLocaleString('es-CO')}</p>
+                                        <p className="text-[10px] font-bold text-on-surface-variant uppercase">Total Facturado</p>
+                                        <p className="text-lg font-black text-emerald-400 mt-0.5">${Number(invoicesSummary.total_billed ?? invoicesSummary.total_sales_amount ?? 0).toLocaleString('es-CO')}</p>
+                                    </div>
+                                    <div className="bg-surface-container/30 border border-outline/10 p-3.5 rounded-2xl">
+                                        <p className="text-[10px] font-bold text-on-surface-variant uppercase">Pagado</p>
+                                        <p className="text-lg font-black text-on-surface mt-0.5">${Number(invoicesSummary.total_collected || 0).toLocaleString('es-CO')}</p>
+                                    </div>
+                                    <div className="bg-surface-container/30 border border-outline/10 p-3.5 rounded-2xl">
+                                        <p className="text-[10px] font-bold text-on-surface-variant uppercase">Pend. Cartera</p>
+                                        <p className="text-lg font-black text-amber-400 mt-0.5">${Number(invoicesSummary.total_pending || 0).toLocaleString('es-CO')}</p>
                                     </div>
                                 </div>
                             )}

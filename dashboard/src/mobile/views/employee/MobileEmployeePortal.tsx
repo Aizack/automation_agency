@@ -7,6 +7,7 @@ import type { FieldOpsDockItem } from '../../components/FieldOpsShell';
 import { MobileErpWorkspace } from '../../components/MobileErpWorkspace';
 import type { MobileErpModuleDefinition, MobileErpModuleKey } from '../../utils/mobileErpModules';
 import { ShiftClockLabel } from '../../../components/ShiftClockLabel';
+import { MobileMySalesCard } from '../../components/MobileMySalesCard';
 
 interface MobileEmployeePortalProps {
   clientId: string;
@@ -377,6 +378,8 @@ export const MobileEmployeePortal: React.FC<MobileEmployeePortalProps> = ({
               <strong className="text-xs font-extrabold text-[#121417] block mt-1">Permiso / EPS</strong>
             </button>
           </div>
+
+          <MobileMySalesCard clientId={clientId} employeeId={employeeId} />
         </div>
       )}
 

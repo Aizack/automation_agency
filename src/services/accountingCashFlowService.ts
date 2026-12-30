@@ -33,6 +33,8 @@ export interface AccountingCashSummaryResult {
   total_revenue: number;
   total_billed_revenue: number;
   credit_financed_pending: number;
+  collected_from_current_period: number;
+  collected_from_prior_credit: number;
   total_invoices: number;
   average_ticket: number;
   by_payment_method: Array<{ method: string; count: number; total: number }>;
@@ -75,7 +77,15 @@ export async function getAccountingCashSummary(params: {
     pool.query(
       `SELECT LOWER(COALESCE(NULLIF(TRIM(ii.payment_method), ''), 'efectivo')) AS method,
               COUNT(*)::int AS count,
-              COALESCE(SUM(ii.paid_amount), 0)::numeric AS total
+              COALESCE(SUM(ii.paid_amount), 0)::numeric AS total,
+              COALESCE(SUM(CASE
+                WHEN ${LOCAL_INV_CREATED_EXPR} >= $2::timestamp AND ${LOCAL_INV_CREATED_EXPR} <= $3::timestamp
+                THEN ii.paid_amount ELSE 0
+              END), 0)::numeric AS current_period_total,
+              COALESCE(SUM(CASE
+                WHEN ${LOCAL_INV_CREATED_EXPR} < $2::timestamp OR ${LOCAL_INV_CREATED_EXPR} > $3::timestamp
+                THEN ii.paid_amount ELSE 0
+              END), 0)::numeric AS prior_period_total
        FROM invoice_installments ii
        JOIN invoices i ON i.id = ii.invoice_id
        LEFT JOIN clients c ON c.id = i.client_id
@@ -145,11 +155,26 @@ export async function getAccountingCashSummary(params: {
   accumulateRows(directRes.rows, 'efectivo');
   accumulateRows(installmentsRes.rows, 'efectivo');
 
+  const directCollected = directRes.rows.reduce(
+    (s: number, r: any) => s + Math.round(parseFloat(r.total || '0') * 100) / 100,
+    0
+  );
+  const currentPeriodInstallments = installmentsRes.rows.reduce(
+    (s: number, r: any) => s + Math.round(parseFloat(r.current_period_total || '0') * 100) / 100,
+    0
+  );
+  const priorPeriodInstallments = installmentsRes.rows.reduce(
+    (s: number, r: any) => s + Math.round(parseFloat(r.prior_period_total || '0') * 100) / 100,
+    0
+  );
+
   const billedRow = billedRes.rows[0] || {};
   const totalInvoices = Number(billedRow.total_invoices || 0);
   const totalBilled = Math.round(parseFloat(billedRow.total_billed || '0') * 100) / 100;
   const creditPending = Math.round(parseFloat(billedRow.credit_pending || '0') * 100) / 100;
   const totalRevenue = Math.round(collectedTotal * 100) / 100;
+  const collectedFromCurrentPeriod = Math.round((directCollected + currentPeriodInstallments) * 100) / 100;
+  const collectedFromPriorCredit = Math.round(priorPeriodInstallments * 100) / 100;
 
   const byPaymentMethod = Array.from(groupedMap.values()).sort((a, b) => b.total - a.total);
   const averageTicket = totalInvoices > 0 ? totalRevenue / totalInvoices : 0;
@@ -158,6 +183,8 @@ export async function getAccountingCashSummary(params: {
     total_revenue: totalRevenue,
     total_billed_revenue: totalBilled,
     credit_financed_pending: creditPending,
+    collected_from_current_period: collectedFromCurrentPeriod,
+    collected_from_prior_credit: collectedFromPriorCredit,
     total_invoices: totalInvoices,
     average_ticket: averageTicket,
     by_payment_method: byPaymentMethod,

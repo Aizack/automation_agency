@@ -561,7 +561,11 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
   app.get('/api/clients/:clientId/sales-targets', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
     try {
       const { clientId } = req.params;
-      const monthYear = (req.query.month_year as string) || new Date().toISOString().slice(0, 7);
+      const currentMonthBogota = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' })
+        .format(new Date())
+        .slice(0, 7);
+      const monthYear = (req.query.month_year as string) || currentMonthBogota;
+      const localCreatedExpr = `((i.created_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC')) AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'))`;
 
       // Garantizar dinámicamente que las columnas y tablas requeridas existan en PostgreSQL
       try {
@@ -593,22 +597,41 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
         console.error("[SalesTargets Schema Init Error]:", schemaErr?.message);
       }
 
+      // Incluir vendedores, asesores, cajeros, optómetras, recepción y cualquier colaborador con ventas o meta en el mes
       let empRes = await pool.query(
-        `SELECT e.id, e.name, e.last_name, e.role 
+        `SELECT DISTINCT e.id, e.name, e.last_name, e.role 
          FROM employees e
          LEFT JOIN business_departments d ON e.department_id = d.id
          WHERE e.client_id = $1 AND (
            LOWER(COALESCE(e.role, '')) LIKE '%sale%' OR 
            LOWER(COALESCE(e.role, '')) LIKE '%venta%' OR 
+           LOWER(COALESCE(e.role, '')) LIKE '%vendedor%' OR 
            LOWER(COALESCE(e.role, '')) LIKE '%asesor%' OR 
            LOWER(COALESCE(e.role, '')) LIKE '%comercial%' OR 
            LOWER(COALESCE(e.role, '')) LIKE '%cajero%' OR 
+           LOWER(COALESCE(e.role, '')) LIKE '%recep%' OR 
            LOWER(COALESCE(e.role, '')) LIKE '%optometra%' OR 
            LOWER(COALESCE(d.name, '')) LIKE '%venta%' OR 
-           LOWER(COALESCE(d.name, '')) LIKE '%comercial%'
+           LOWER(COALESCE(d.name, '')) LIKE '%comercial%' OR
+           EXISTS (
+             SELECT 1 FROM invoices i
+             LEFT JOIN clients c ON c.id = i.client_id
+             WHERE i.client_id = $1
+               AND TO_CHAR(${localCreatedExpr}, 'YYYY-MM') = $2
+               AND (i.status IS NULL OR i.status NOT IN ('cancelled', 'annulled', 'anulada'))
+               AND (
+                 i.seller_employee_id = e.id
+                 OR i.employee_id = e.id
+                 OR (i.seller_employee_id IS NULL AND LOWER(REGEXP_REPLACE(TRIM(COALESCE(i.seller_name, '')), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM(CONCAT(COALESCE(e.name, ''), ' ', COALESCE(e.last_name, ''))), '\\s+', ' ', 'g')))
+               )
+           ) OR
+           EXISTS (
+             SELECT 1 FROM employee_targets et
+             WHERE et.client_id = $1 AND et.employee_id = e.id AND et.month_year = $2
+           )
          )
          ORDER BY e.name ASC`,
-        [clientId]
+        [clientId, monthYear]
       );
 
       // Si ningún empleado tiene explícitamente rol de ventas, consultar todos los colaboradores de este negocio
@@ -623,14 +646,37 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
       for (const emp of empRes.rows) {
         const empName = `${emp.name || ''} ${emp.last_name || ''}`.trim() || 'Vendedor';
         
-        // 1. Ventas del mes registradas en la tabla invoices (Facturación) y conteo de ventas realizadas
+        // 1. Ventas del mes registradas en la tabla invoices (America/Bogota, cruzando UUID y respaldo seller_name)
         const invSalesRes = await pool.query(
-          `SELECT COALESCE(SUM(total_amount), 0) as total_sales, COUNT(*) as sales_count
-           FROM invoices 
-           WHERE client_id = $3 AND (seller_employee_id = $1 OR employee_id = $1) 
-             AND TO_CHAR(created_at, 'YYYY-MM') = $2 
-             AND (status IS NULL OR status NOT IN ('cancelled', 'annulled', 'anulada'))`,
-          [emp.id, monthYear, clientId]
+          `SELECT
+             COALESCE(SUM(i.total_amount), 0) as total_sales,
+             COUNT(*) as sales_count,
+             COALESCE(SUM(
+               CASE
+                 WHEN i.status = 'paid' AND NOT EXISTS (
+                   SELECT 1 FROM invoice_installments ii0
+                   WHERE ii0.invoice_id = i.id AND ii0.status NOT IN ('cancelled', 'annulled', 'anulada')
+                 ) THEN GREATEST(0, COALESCE(i.total_amount, 0) - COALESCE(i.credit_note_total, 0))
+                 ELSE COALESCE((
+                   SELECT SUM(ii.paid_amount)::numeric
+                   FROM invoice_installments ii
+                   WHERE ii.invoice_id = i.id AND ii.status NOT IN ('cancelled', 'annulled', 'anulada')
+                 ), 0)
+               END
+             ), 0) as collected_sales
+           FROM invoices i
+           LEFT JOIN clients c ON c.id = i.client_id
+           WHERE i.client_id = $3
+             AND (
+               i.seller_employee_id = $1
+               OR i.employee_id = $1
+               OR (i.seller_employee_id IS NULL AND LOWER(REGEXP_REPLACE(TRIM(COALESCE(i.seller_name, '')), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM($4), '\\s+', ' ', 'g')))
+             )
+             AND TO_CHAR(${localCreatedExpr}, 'YYYY-MM') = $2
+             AND (i.status IS NULL OR i.status NOT IN ('cancelled', 'annulled', 'anulada'))
+             AND COALESCE(i.document_type, 'FV') = 'FV'
+             AND i.invoice_number NOT LIKE 'DS-%'`,
+          [emp.id, monthYear, clientId, empName]
         );
 
         // 2. Ventas registradas en employee_commissions
@@ -648,6 +694,7 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
         );
 
         const invSales = parseFloat(invSalesRes.rows[0]?.total_sales || '0');
+        const collectedSales = parseFloat(invSalesRes.rows[0]?.collected_sales || '0');
         const salesCount = parseInt(invSalesRes.rows[0]?.sales_count || '0');
         const commSales = parseFloat(commSalesRes.rows[0]?.total_sales || '0');
         const salesAmount = Math.max(invSales, commSales);
@@ -663,6 +710,8 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
           role: emp.role || 'Vendedor',
           target_amount: targetAmount,
           sales_amount: salesAmount,
+          collected_amount: collectedSales,
+          pending_amount: Math.max(0, salesAmount - collectedSales),
           sales_count: salesCount,
           commissions_earned: commEarned,
           achievement_pct: achievementPct,
@@ -671,10 +720,12 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
       }
 
       // Obtener meses con datos reales (facturas o metas registradas del negocio) + mes actual
-      const currentMonthStr = new Date().toISOString().slice(0, 7);
       const monthsRes = await pool.query(`
         SELECT DISTINCT month_year FROM (
-          SELECT TO_CHAR(created_at, 'YYYY-MM') as month_year FROM invoices WHERE client_id = $2 AND created_at IS NOT NULL
+          SELECT TO_CHAR(${localCreatedExpr}, 'YYYY-MM') as month_year
+          FROM invoices i
+          LEFT JOIN clients c ON c.id = i.client_id
+          WHERE i.client_id = $2 AND i.created_at IS NOT NULL
           UNION
           SELECT month_year FROM employee_targets WHERE client_id = $2 AND month_year IS NOT NULL
           UNION
@@ -682,7 +733,7 @@ export function registerClinicalRecordsAndTicketsRoutes(app: Express) {
         ) sub
         WHERE month_year IS NOT NULL AND month_year <= $1
         ORDER BY month_year DESC
-      `, [currentMonthStr, clientId]);
+      `, [currentMonthBogota, clientId]);
 
       const availableMonths = monthsRes.rows.map(r => r.month_year);
 

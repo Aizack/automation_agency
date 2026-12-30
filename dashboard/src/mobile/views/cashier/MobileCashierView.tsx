@@ -10,6 +10,7 @@ import { fetchCashShiftsOverviewApi } from '../../../modulos/Caja/functions/caja
 import { authFetch as fetch } from '../../../utils/api';
 import { ShiftClockLabel } from '../../../components/ShiftClockLabel';
 import { EmployeeHrActionsModal, type HrActionType } from '../../components/EmployeeHrActionsModal';
+import { MobileMySalesCard } from '../../components/MobileMySalesCard';
 import type { MobileErpModuleDefinition, MobileErpModuleKey } from '../../utils/mobileErpModules';
 
 interface MobileCashierViewProps {
@@ -488,6 +489,8 @@ export const MobileCashierView: React.FC<MobileCashierViewProps> = ({
               <strong className="text-xs font-extrabold text-[#121417] block mt-1">Permiso / EPS</strong>
             </button>
           </div>
+
+          <MobileMySalesCard clientId={clientId} employeeId={employeeId} />
         </div>
       )}
 

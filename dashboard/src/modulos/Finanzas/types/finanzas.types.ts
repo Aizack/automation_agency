@@ -13,6 +13,8 @@ export interface AccountingSummary {
   total_revenue: number;
   total_billed_revenue?: number;
   credit_financed_pending?: number;
+  collected_from_current_period?: number;
+  collected_from_prior_credit?: number;
   total_invoices: number;
   average_ticket: number;
   by_payment_method: Array<{ method: string; count: number; total: number }>;

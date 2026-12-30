@@ -346,17 +346,36 @@ export const LinkContabilidad: React.FC<AccountingModuleProps> = ({
 
           {/* KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-[#E2DFD7] p-4.5 rounded-none flex justify-between items-center shadow-xs">
-              <div>
-                <p className="text-[10px] text-[#76746E] font-mono font-bold uppercase tracking-wider">Ingresos Recaudados</p>
+            <div className="bg-white border border-[#E2DFD7] p-4.5 rounded-none flex justify-between items-start gap-2 shadow-xs">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] text-[#76746E] font-mono font-bold uppercase tracking-wider">Ingresos Recaudados (Caja/Bancos)</p>
                 <p className="text-2xl font-bold text-[#161616] font-mono mt-1">{formatCOP(summary?.total_revenue || 0)}</p>
-                {(summary?.credit_financed_pending || 0) > 0 && (
-                  <p className="text-[10px] font-mono text-[#76746E] mt-1">
-                    Por cobrar cartera: <strong className="text-[#B45309]">{formatCOP(summary?.credit_financed_pending || 0)}</strong>
+                <div className="mt-2 pt-2 border-t border-[#E2DFD7] space-y-0.5 text-[10px] font-mono text-[#76746E]">
+                  <p className="flex items-center justify-between gap-2">
+                    <span>Facturado del período:</span>
+                    <strong className="text-[#161616]">{formatCOP(summary?.total_billed_revenue ?? 0)}</strong>
                   </p>
-                )}
+                  {summary?.collected_from_current_period !== undefined && (
+                    <p className="flex items-center justify-between gap-2">
+                      <span>Cobrado ventas período:</span>
+                      <strong className="text-[#137333]">{formatCOP(summary.collected_from_current_period)}</strong>
+                    </p>
+                  )}
+                  {(summary?.collected_from_prior_credit || 0) > 0 && (
+                    <p className="flex items-center justify-between gap-2">
+                      <span>Abonos meses ant.:</span>
+                      <strong className="text-[#1E40AF]">{formatCOP(summary?.collected_from_prior_credit || 0)}</strong>
+                    </p>
+                  )}
+                  {(summary?.credit_financed_pending || 0) > 0 && (
+                    <p className="flex items-center justify-between gap-2">
+                      <span>Por cobrar cartera:</span>
+                      <strong className="text-[#B45309]">{formatCOP(summary?.credit_financed_pending || 0)}</strong>
+                    </p>
+                  )}
+                </div>
               </div>
-              <div className="w-9 h-9 bg-[#FAF8F5] border border-[#E2DFD7] flex items-center justify-center text-[#D9381E]">
+              <div className="w-9 h-9 bg-[#FAF8F5] border border-[#E2DFD7] flex items-center justify-center text-[#D9381E] shrink-0">
                 <span className="material-symbols-outlined text-[20px]">payments</span>
               </div>
             </div>

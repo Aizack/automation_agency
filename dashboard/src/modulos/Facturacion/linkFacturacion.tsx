@@ -67,12 +67,36 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
     const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
     const [planStatus, setPlanStatus] = useState<any>(null);
 
-    // Filtros avanzados
+    // Helpers de fecha local Colombia (America/Bogota)
+    const getBogotaTodayStr = () =>
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+    const getBogotaMonthBounds = () => {
+        const today = getBogotaTodayStr();
+        const [y, m] = today.split('-').map(Number);
+        const lastDay = new Date(y, m, 0).getDate();
+        return {
+            from: `${y}-${String(m).padStart(2, '0')}-01`,
+            to: `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+        };
+    };
+    const toBogotaYmd = (raw?: string | null) => {
+        if (!raw) return '';
+        const d = new Date(raw);
+        if (isNaN(d.getTime())) return '';
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(d);
+    };
+
+    // Filtros avanzados (por defecto Mes Actual en America/Bogota para evitar mezclar histórico)
+    const initialMonthBounds = getBogotaMonthBounds();
     const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-    const [dateFrom, setDateFrom] = useState('');
-    const [dateTo, setDateTo] = useState('');
+    const [datePreset, setDatePreset] = useState<'month' | 'today' | 'all' | 'custom'>('month');
+    const [dateFrom, setDateFrom] = useState(initialMonthBounds.from);
+    const [dateTo, setDateTo] = useState(initialMonthBounds.to);
     const [minAmount, setMinAmount] = useState('');
     const [maxAmount, setMaxAmount] = useState('');
+    const [sellerEmployeeId, setSellerEmployeeId] = useState<string>(
+        () => localStorage.getItem('employee_id') || localStorage.getItem('emp_id') || ''
+    );
 
     // Modal de Auditoría
     const [auditModalOpen, setAuditModalOpen] = useState(false);
@@ -725,6 +749,7 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             });
         }
 
+        const chosenSeller = employees.find((e) => e.id === sellerEmployeeId);
         const body = {
             invoiceNumber,
             issueDate,
@@ -752,6 +777,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             deliveryFee: cleanFee,
             deliveryAddress: customerAddress,
             deliveryDate: deliveryMethod === 'domicilio' ? (deliveryDate || issueDate || null) : null,
+            sellerEmployeeId: sellerEmployeeId || undefined,
+            sellerName: chosenSeller
+                ? `${chosenSeller.name || ''} ${chosenSeller.last_name || ''}`.trim()
+                : undefined,
             items: itemsPayload
         };
 
@@ -918,12 +947,30 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
         );
     };
 
+    const applyDatePreset = (preset: 'month' | 'today' | 'all') => {
+        setDatePreset(preset);
+        if (preset === 'month') {
+            const bounds = getBogotaMonthBounds();
+            setDateFrom(bounds.from);
+            setDateTo(bounds.to);
+        } else if (preset === 'today') {
+            const today = getBogotaTodayStr();
+            setDateFrom(today);
+            setDateTo(today);
+        } else {
+            setDateFrom('');
+            setDateTo('');
+        }
+    };
+
     const resetFilters = () => {
+        const bounds = getBogotaMonthBounds();
         setSearchTerm('');
         setStatusFilter('all');
         setSellerFilter('all');
-        setDateFrom('');
-        setDateTo('');
+        setDatePreset('month');
+        setDateFrom(bounds.from);
+        setDateTo(bounds.to);
         setMinAmount('');
         setMaxAmount('');
     };
@@ -1085,19 +1132,21 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
             if (statusFilter === 'pending' && !(s === 'pending' || s === 'pendiente' || s === 'draft')) return false;
             if (statusFilter === 'overdue' && !(s === 'overdue' || s === 'mora' || s === 'vencida')) return false;
         }
-        if (sellerFilter !== 'all' && inv.seller_employee_id !== sellerFilter) return false;
+        if (sellerFilter !== 'all') {
+            const selectedEmp = employees.find((e) => e.id === sellerFilter);
+            const selectedEmpFullName = selectedEmp
+                ? `${selectedEmp.name || ''} ${selectedEmp.last_name || ''}`.trim().toLowerCase().replace(/\s+/g, ' ')
+                : '';
+            const invSellerName = (inv.seller_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            const matchesById = inv.seller_employee_id === sellerFilter;
+            const matchesByName = !inv.seller_employee_id && Boolean(selectedEmpFullName) && invSellerName === selectedEmpFullName;
+            if (!matchesById && !matchesByName) return false;
+        }
 
-        // Filtro por rango de fechas
-        if (dateFrom) {
-            const invDate = new Date(inv.created_at || inv.due_date);
-            const from = new Date(`${dateFrom}T00:00:00`);
-            if (invDate < from) return false;
-        }
-        if (dateTo) {
-            const invDate = new Date(inv.created_at || inv.due_date);
-            const to = new Date(`${dateTo}T23:59:59`);
-            if (invDate > to) return false;
-        }
+        // Filtro por rango de fechas en zona horaria Colombia (America/Bogota)
+        const invLocalYmd = toBogotaYmd(inv.created_at || inv.due_date);
+        if (dateFrom && invLocalYmd && invLocalYmd < dateFrom) return false;
+        if (dateTo && invLocalYmd && invLocalYmd > dateTo) return false;
 
         // Filtro por montos
         const total = parseFloat(inv.total_amount) || 0;
@@ -1208,43 +1257,92 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 </div>
             </div>
 
+            {/* Selector Rápido de Período en Facturación */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 bg-[#FAF8F5] border border-[#E2DFD7] px-4 py-2.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B6862] mr-1">
+                        Período KPI:
+                    </span>
+                    {([
+                        { id: 'month', label: 'Mes Actual' },
+                        { id: 'today', label: 'Hoy' },
+                        { id: 'all', label: 'Todo el Historial' },
+                    ] as Array<{ id: 'month' | 'today' | 'all'; label: string }>).map((opt) => (
+                        <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => applyDatePreset(opt.id)}
+                            className={`px-3 py-1 text-[11px] font-bold uppercase tracking-wider border cursor-pointer transition rounded-none ${
+                                datePreset === opt.id
+                                    ? 'bg-[#161616] text-white border-[#161616]'
+                                    : 'bg-white text-[#161616] border-[#E2DFD7] hover:border-[#161616]'
+                            }`}
+                        >
+                            {opt.label}
+                        </button>
+                    ))}
+                </div>
+                <div className="text-[11px] font-mono text-[#6B6862]">
+                    {dateFrom || dateTo
+                        ? `Rango activo: ${dateFrom || 'Inicio'} → ${dateTo || 'Hoy'}`
+                        : 'Mostrando todo el historial de facturas'}
+                </div>
+            </div>
+
             {/* METRICAS Y PROGRESO DE FACTURACIÓN WABI-SABI */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-10">
-                {/* Tarjeta Ventas Totales */}
+                {/* Tarjeta Ventas Totales (calculada sobre filteredInvoices para cuadrar con el período y vendedor) */}
                 {(() => {
-                    const activeInvoices = invoices.filter(inv => inv.status !== ('annulled' as any) && inv.status !== ('anulada' as any) && (inv.status as any) !== 'cancelled');
+                    const activeInvoices = filteredInvoices.filter(inv => inv.status !== ('annulled' as any) && inv.status !== ('anulada' as any) && (inv.status as any) !== 'cancelled');
                     const totalFacturado = activeInvoices.reduce((sum, inv) => sum + (parseFloat(inv.total_amount) || 0), 0);
                     const totalRecaudado = activeInvoices.reduce((sum, inv) => {
-                        const paid = parseFloat(String(inv.total_paid ?? (inv.status === 'paid' ? inv.total_amount : 0)));
-                        return sum + (isNaN(paid) ? 0 : paid);
+                        const rawTotal = parseFloat(inv.total_amount) || 0;
+                        const rawPaid = parseFloat(String(inv.total_paid ?? '0'));
+                        const installmentsCnt = Number(inv.total_installments_count || 0);
+                        // Si está pagada de contado (sin cuotas) y total_paid vino en 0, su recaudo es el total_amount
+                        const paid = (inv.status === 'paid' && installmentsCnt === 0 && rawPaid <= 0)
+                            ? rawTotal
+                            : (isNaN(rawPaid) ? 0 : rawPaid);
+                        return sum + paid;
                     }, 0);
                     const totalCartera = activeInvoices.reduce((sum, inv) => {
                         const balance = parseFloat(String(inv.balance_due ?? 0));
                         return sum + (isNaN(balance) ? 0 : balance);
                     }, 0);
+                    const periodBadge =
+                        datePreset === 'today'
+                            ? 'Hoy'
+                            : datePreset === 'month'
+                            ? 'Mes Actual'
+                            : datePreset === 'all'
+                            ? 'Todo el Historial'
+                            : 'Rango Filtrado';
+                    const selectedSellerObj = sellerFilter !== 'all' ? employees.find(e => e.id === sellerFilter) : null;
 
                     return (
                         <div className="bg-white border border-[#E2DFD7] p-6 flex flex-col justify-between transition-all hover:border-[#161616]">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11px] uppercase tracking-widest text-[#6B6862] font-semibold flex items-center gap-1.5">
                                     <span className="material-symbols-outlined text-[16px] text-[#D9381E]">payments</span>
-                                    VENTAS TOTALES
+                                    TOTAL FACTURADO ({activeInvoices.length})
                                 </span>
                                 <span className="text-[10px] px-2.5 py-0.5 bg-[#FAF8F5] border border-[#E2DFD7] font-mono font-bold text-[#161616] uppercase tracking-wider">
-                                    Facturación Vigente
+                                    {selectedSellerObj ? `${periodBadge} · ${selectedSellerObj.name}` : periodBadge}
                                 </span>
                             </div>
                             <div className="mt-4">
                                 <h2 className="font-serif text-4xl sm:text-5xl text-[#161616] font-normal leading-none font-mono">
                                     ${totalFacturado.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                                 </h2>
-                                <p className="text-[#6B6862] text-xs mt-2 font-sans">Total acumulado de ventas vigentes (excluye anuladas)</p>
+                                <p className="text-[#6B6862] text-xs mt-2 font-sans">
+                                    Ventas facturadas vigentes del filtro actual (excluye anuladas)
+                                </p>
 
-                                {/* Desglose de Recaudo vs Cartera */}
+                                {/* Desglose de Recaudo vs Cartera de estas mismas facturas */}
                                 <div className="mt-4 pt-3 border-t border-[#E2DFD7] grid grid-cols-2 gap-3">
                                     <div className="bg-[#FAF8F5] p-2.5 border border-[#E2DFD7]">
                                         <span className="text-[10px] uppercase tracking-wider text-[#137333] font-bold block font-mono">
-                                            💵 Recaudado en Caja
+                                            💵 Pagado (de estas facturas)
                                         </span>
                                         <span className="text-sm font-bold font-mono text-[#161616] mt-0.5 block">
                                             ${totalRecaudado.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
@@ -1405,7 +1503,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         <input
                             type="date"
                             value={dateFrom}
-                            onChange={(e) => setDateFrom(e.target.value)}
+                            onChange={(e) => {
+                                setDateFrom(e.target.value);
+                                setDatePreset('custom');
+                            }}
                             className="bg-white border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none focus:border-[#161616] rounded-none"
                         />
                     </div>
@@ -1414,7 +1515,10 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                         <input
                             type="date"
                             value={dateTo}
-                            onChange={(e) => setDateTo(e.target.value)}
+                            onChange={(e) => {
+                                setDateTo(e.target.value);
+                                setDatePreset('custom');
+                            }}
                             className="bg-white border border-[#E2DFD7] p-2 text-xs text-[#161616] outline-none focus:border-[#161616] rounded-none"
                         />
                     </div>
@@ -1801,6 +1905,8 @@ export const LinkFacturacion: React.FC<FacturacionModuleProps> = ({ clientId: ra
                 tipAmount={totals.tipAmount}
                 totalAmount={totals.totalAmount}
                 employees={employees}
+                sellerEmployeeId={sellerEmployeeId}
+                setSellerEmployeeId={setSellerEmployeeId}
                 isSubmitting={isSubmittingInvoice}
                 submitError={invoiceSubmitError}
             />

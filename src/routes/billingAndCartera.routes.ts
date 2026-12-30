@@ -399,7 +399,14 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
               (SELECT el.recipient_email FROM invoice_email_logs el WHERE el.invoice_id = i.id AND el.status = 'sent' ORDER BY el.created_at DESC LIMIT 1) as last_email_recipient,
               (SELECT el.message_id FROM invoice_email_logs el WHERE el.invoice_id = i.id AND el.status = 'sent' ORDER BY el.created_at DESC LIMIT 1) as last_email_message_id,
               (SELECT COUNT(*)::int FROM invoice_email_logs el WHERE el.invoice_id = i.id AND el.status = 'sent') as email_sent_count,
-              (CASE WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0 ELSE (SELECT COALESCE(SUM(ii.paid_amount), 0)::numeric FROM invoice_installments ii WHERE ii.invoice_id = i.id AND ii.status NOT IN ('cancelled', 'annulled', 'anulada')) END) as total_paid,
+              (CASE
+          WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0
+          WHEN i.status = 'paid' AND NOT EXISTS (
+            SELECT 1 FROM invoice_installments ii0
+            WHERE ii0.invoice_id = i.id AND ii0.status NOT IN ('cancelled', 'annulled', 'anulada')
+          ) THEN GREATEST(0, COALESCE(i.total_amount, 0) - COALESCE(i.credit_note_total, 0))
+          ELSE (SELECT COALESCE(SUM(ii.paid_amount), 0)::numeric FROM invoice_installments ii WHERE ii.invoice_id = i.id AND ii.status NOT IN ('cancelled', 'annulled', 'anulada'))
+        END) as total_paid,
               (CASE WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0 ELSE (SELECT COALESCE(SUM(ii.amount - ii.paid_amount), 0)::numeric FROM invoice_installments ii WHERE ii.invoice_id = i.id AND ii.status NOT IN ('paid', 'cancelled')) END) as balance_due,
               (CASE WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0 ELSE (SELECT COUNT(*)::int FROM invoice_installments ii WHERE ii.invoice_id = i.id AND ii.installment_number > 0 AND ii.status NOT IN ('cancelled', 'annulled', 'anulada')) END) as total_installments_count,
               (CASE WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0 ELSE (SELECT COUNT(*)::int FROM invoice_installments ii WHERE ii.invoice_id = i.id AND ii.status = 'pending' AND ii.installment_number > 0) END) as pending_installments_count
@@ -501,22 +508,45 @@ app.get('/api/clients/:clientId/invoices', authenticateToken as any, authorizeCl
       const isUUID = (val: any) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
       const rawSellerEmpId = sellerEmployeeId || seller_employee_id || null;
-      const finalSellerEmpId = isUUID(rawSellerEmpId) ? rawSellerEmpId : null;
-      let finalSellerName = sellerName || null;
+      let finalSellerEmpId = isUUID(rawSellerEmpId) ? rawSellerEmpId : null;
+      let finalSellerName = sellerName ? String(sellerName).trim() : null;
 
-      if (rawSellerEmpId && !finalSellerName) {
-        if (isUUID(rawSellerEmpId)) {
-          const empCheck = await dbClient.query(`SELECT name, last_name FROM employees WHERE id = $1 LIMIT 1`, [rawSellerEmpId]);
-          if (empCheck.rows.length > 0) {
-            finalSellerName = `${empCheck.rows[0].name || ''} ${empCheck.rows[0].last_name || ''}`.trim();
-          }
-        } else if (rawSellerEmpId !== 'admin') {
-          finalSellerName = String(rawSellerEmpId);
+      // Si no enviaron seller_employee_id explícito pero el usuario autenticado es un empleado, asignarlo automáticamente
+      if (!finalSellerEmpId && reqUser?.role === 'employee' && isUUID(reqUser?.id)) {
+        finalSellerEmpId = reqUser.id;
+      }
+
+      if (finalSellerEmpId && !finalSellerName) {
+        const empCheck = await dbClient.query(`SELECT name, last_name FROM employees WHERE id = $1 LIMIT 1`, [finalSellerEmpId]);
+        if (empCheck.rows.length > 0) {
+          finalSellerName = `${empCheck.rows[0].name || ''} ${empCheck.rows[0].last_name || ''}`.trim();
         }
+      } else if (rawSellerEmpId && !isUUID(rawSellerEmpId) && !finalSellerName && rawSellerEmpId !== 'admin') {
+        finalSellerName = String(rawSellerEmpId).trim();
       }
 
       if (!finalSellerName) {
         finalSellerName = createdByUserName;
+      }
+
+      // Si aún falta seller_employee_id pero tenemos seller_name, intentar vincular al empleado real por nombre normalizado
+      if (!finalSellerEmpId && finalSellerName) {
+        const empByName = await dbClient.query(
+          `SELECT id, name, last_name
+           FROM employees
+           WHERE client_id = $1
+             AND (
+               LOWER(REGEXP_REPLACE(TRIM(CONCAT(COALESCE(name, ''), ' ', COALESCE(last_name, ''))), '\\s+', ' ', 'g')) =
+                 LOWER(REGEXP_REPLACE(TRIM($2), '\\s+', ' ', 'g'))
+               OR LOWER(TRIM(COALESCE(name, ''))) = LOWER(TRIM($2))
+             )
+           ORDER BY is_active DESC, created_at ASC
+           LIMIT 1`,
+          [clientId, finalSellerName]
+        );
+        if (empByName.rows.length > 0) {
+          finalSellerEmpId = empByName.rows[0].id;
+        }
       }
 
     const cleanCustomerName = (customerName && String(customerName).trim()) ? String(customerName).trim() : 'Consumidor Final';
@@ -1334,41 +1364,165 @@ app.put('/api/clients/:clientId/invoices/:invoiceId/pay', authenticateToken as a
   }
 });
 
-// Obtener historial de facturas emitidas por un empleado específico para su Perfil de Empleado
-app.get('/api/clients/:clientId/employees/:employeeId/invoices', authenticateToken as any, async (req: Request, res: Response) => {
+// Obtener historial de facturas emitidas por un empleado específico (con filtro mensual America/Bogota y cruce de meta)
+app.get('/api/clients/:clientId/employees/:employeeId/invoices', authenticateToken as any, authorizeClientAccess as any, async (req: Request, res: Response) => {
   try {
     const { clientId, employeeId } = req.params;
+    const rawMonthYear = typeof req.query.month_year === 'string' ? req.query.month_year.trim() : '';
+    const isAllMonths = rawMonthYear.toLowerCase() === 'all';
+    const monthYear = /^\d{4}-\d{2}$/.test(rawMonthYear) ? rawMonthYear : '';
     const isUuid = (str: any) => typeof str === 'string' && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(str);
+
+    // Seguridad: un empleado solo puede consultar sus propias ventas
+    const authUser = (req as any).user;
+    if (authUser?.role === 'employee' && String(authUser.id) !== String(employeeId)) {
+      return res.status(403).json({ success: false, error: 'Solo puedes consultar tus propias ventas.' });
+    }
 
     if (!isUuid(employeeId)) {
       return res.json({
         success: true,
+        month_year: monthYear || 'all',
+        available_months: [],
         invoices: [],
         summary: {
           total_count: 0,
-          total_sales_amount: 0
+          total_sales_amount: 0,
+          total_billed: 0,
+          total_collected: 0,
+          total_pending: 0,
+          target_amount: 0,
+          achievement_pct: 0,
+          commissions_earned: 0,
         }
       });
     }
 
+    const empRes = await pool.query(
+      `SELECT id, name, last_name FROM employees WHERE id = $1 AND client_id = $2 LIMIT 1`,
+      [employeeId, clientId]
+    );
+    const empRow = empRes.rows[0];
+    const empFullName = empRow ? `${empRow.name || ''} ${empRow.last_name || ''}`.trim() : '';
+
+    const localCreatedExpr = `((i.created_at AT TIME ZONE COALESCE(NULLIF(current_setting('TIMEZONE', true), ''), 'UTC')) AT TIME ZONE COALESCE(c.timezone, 'America/Bogota'))`;
+    const sellerMatchSql = empFullName
+      ? `(i.seller_employee_id = $2 OR i.employee_id = $2 OR i.created_by_user_id = $2 OR (i.seller_employee_id IS NULL AND LOWER(REGEXP_REPLACE(TRIM(COALESCE(i.seller_name, '')), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM($3), '\\s+', ' ', 'g'))))`
+      : `(i.seller_employee_id = $2 OR i.employee_id = $2 OR i.created_by_user_id = $2)`;
+
+    const baseParams: any[] = empFullName ? [clientId, employeeId, empFullName] : [clientId, employeeId];
+    let monthFilterSql = '';
+    if (monthYear && !isAllMonths) {
+      baseParams.push(monthYear);
+      monthFilterSql = ` AND TO_CHAR(${localCreatedExpr}, 'YYYY-MM') = $${baseParams.length}`;
+    }
+
     const result = await pool.query(
-      `SELECT i.id, i.invoice_number, i.customer_name, i.customer_phone, i.total_amount, i.status, i.payment_method, i.created_at, COALESCE(i.seller_name, 'Sin asignar') as seller_name
+      `SELECT i.id, i.invoice_number, i.customer_name, i.customer_phone, i.total_amount, i.status, i.payment_method, i.created_at,
+              COALESCE(i.seller_name, 'Sin asignar') as seller_name,
+              (CASE
+                WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0
+                WHEN i.status = 'paid' AND NOT EXISTS (
+                  SELECT 1 FROM invoice_installments ii0
+                  WHERE ii0.invoice_id = i.id AND ii0.status NOT IN ('cancelled', 'annulled', 'anulada')
+                ) THEN GREATEST(0, COALESCE(i.total_amount, 0) - COALESCE(i.credit_note_total, 0))
+                ELSE COALESCE((
+                  SELECT SUM(ii.paid_amount)::numeric
+                  FROM invoice_installments ii
+                  WHERE ii.invoice_id = i.id AND ii.status NOT IN ('cancelled', 'annulled', 'anulada')
+                ), 0)
+              END) as total_paid,
+              (CASE
+                WHEN i.status IN ('annulled', 'anulada', 'cancelled') THEN 0
+                WHEN i.status = 'paid' THEN 0
+                ELSE COALESCE((
+                  SELECT SUM(GREATEST(0, ii.amount - ii.paid_amount))::numeric
+                  FROM invoice_installments ii
+                  WHERE ii.invoice_id = i.id AND ii.status NOT IN ('paid', 'cancelled', 'annulled', 'anulada')
+                ), GREATEST(0, COALESCE(i.total_amount, 0) - COALESCE(i.credit_note_total, 0)))
+              END) as balance_due
        FROM invoices i
-       WHERE i.client_id = $1 
-         AND (i.seller_employee_id = $2 OR i.employee_id = $2 OR i.created_by_user_id = $2)
+       LEFT JOIN clients c ON c.id = i.client_id
+       WHERE i.client_id = $1
+         AND ${sellerMatchSql}
+         AND (i.status IS NULL OR i.status NOT IN ('cancelled', 'annulled', 'anulada'))
+         AND COALESCE(i.document_type, 'FV') = 'FV'
+         AND i.invoice_number NOT LIKE 'DS-%'
+         ${monthFilterSql}
        ORDER BY i.created_at DESC`,
-      [clientId, employeeId]
+      baseParams
     );
 
-    const totalSales = result.rows.reduce((sum, inv) => sum + parseFloat(inv.total_amount || '0'), 0);
+    const totalBilled = Math.round(
+      result.rows.reduce((sum, inv) => sum + parseFloat(inv.total_amount || '0'), 0) * 100
+    ) / 100;
+    const totalCollected = Math.round(
+      result.rows.reduce((sum, inv) => sum + parseFloat(inv.total_paid || '0'), 0) * 100
+    ) / 100;
+    const totalPending = Math.round(
+      result.rows.reduce((sum, inv) => sum + parseFloat(inv.balance_due || '0'), 0) * 100
+    ) / 100;
     const count = result.rows.length;
+
+    const currentBogotaMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' })
+      .format(new Date())
+      .slice(0, 7);
+    const effectiveMonthForTarget = monthYear || currentBogotaMonth;
+
+    // Meses disponibles con ventas del empleado + mes actual
+    const availParams: any[] = empFullName
+      ? [clientId, employeeId, empFullName, currentBogotaMonth]
+      : [clientId, employeeId, currentBogotaMonth];
+    const currentIdx = availParams.length;
+    const monthsRes = await pool.query(
+      `SELECT DISTINCT month_year FROM (
+         SELECT TO_CHAR(${localCreatedExpr}, 'YYYY-MM') AS month_year
+         FROM invoices i
+         LEFT JOIN clients c ON c.id = i.client_id
+         WHERE i.client_id = $1
+           AND ${sellerMatchSql}
+           AND (i.status IS NULL OR i.status NOT IN ('cancelled', 'annulled', 'anulada'))
+           AND i.created_at IS NOT NULL
+         UNION
+         SELECT $${currentIdx}::text AS month_year
+       ) m
+       WHERE month_year IS NOT NULL
+       ORDER BY month_year DESC`,
+      availParams
+    );
+
+    let targetAmount = 0;
+    let commissionsEarned = 0;
+    if (!isAllMonths) {
+      const [targetRes, commRes] = await Promise.all([
+        pool.query(
+          `SELECT target_amount FROM employee_targets WHERE client_id = $1 AND employee_id = $2 AND month_year = $3 LIMIT 1`,
+          [clientId, employeeId, effectiveMonthForTarget]
+        ).catch(() => ({ rows: [] as any[] })),
+        pool.query(
+          `SELECT COALESCE(SUM(commission_amount), 0) AS total_comm FROM employee_commissions WHERE client_id = $1 AND employee_id = $2 AND month_year = $3`,
+          [clientId, employeeId, effectiveMonthForTarget]
+        ).catch(() => ({ rows: [] as any[] })),
+      ]);
+      targetAmount = targetRes.rows[0] ? parseFloat(targetRes.rows[0].target_amount || '0') : 0;
+      commissionsEarned = parseFloat(commRes.rows[0]?.total_comm || '0');
+    }
+    const achievementPct = targetAmount > 0 ? Math.min(999, Math.round((totalBilled / targetAmount) * 100)) : 0;
 
     res.json({
       success: true,
+      month_year: monthYear || (isAllMonths ? 'all' : 'all'),
+      available_months: monthsRes.rows.map((r: any) => r.month_year),
       invoices: result.rows,
       summary: {
         total_count: count,
-        total_sales_amount: totalSales
+        total_sales_amount: totalBilled,
+        total_billed: totalBilled,
+        total_collected: totalCollected,
+        total_pending: totalPending,
+        target_amount: targetAmount,
+        achievement_pct: achievementPct,
+        commissions_earned: commissionsEarned,
       }
     });
   } catch (err: any) {

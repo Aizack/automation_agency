@@ -116,6 +116,8 @@ export interface CreateInvoiceModalProps {
     tipAmount: number;
     totalAmount: number;
     employees: any[];
+    sellerEmployeeId?: string;
+    setSellerEmployeeId?: (v: string) => void;
     isSubmitting?: boolean;
     submitError?: string | null;
 }
@@ -207,6 +209,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
     tipAmount,
     totalAmount,
     employees,
+    sellerEmployeeId = '',
+    setSellerEmployeeId,
     isSubmitting = false,
     submitError = null
 }) => {
@@ -801,6 +805,26 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                                                 <option value="credito">📄 Crédito Directo (Pago a Cuotas)</option>
                                             </select>
                                         </div>
+
+                                        {employees.length > 0 && setSellerEmployeeId && (
+                                            <div className="flex flex-col gap-1.5">
+                                                <label className="text-[11px] uppercase tracking-wider text-[#6B6862] font-semibold">
+                                                    Asesor / Vendedor Responsable
+                                                </label>
+                                                <select
+                                                    className="bg-white border border-[#E2DFD7] p-2.5 text-xs text-[#161616] font-semibold outline-none focus:border-[#161616] transition rounded-none cursor-pointer"
+                                                    value={sellerEmployeeId}
+                                                    onChange={(e) => setSellerEmployeeId(e.target.value)}
+                                                >
+                                                    <option value="">-- Usuario actual / Automático --</option>
+                                                    {employees.map((emp: any) => (
+                                                        <option key={emp.id} value={emp.id}>
+                                                            {`${emp.name || ''} ${emp.last_name || ''}`.trim()} ({emp.role || 'Vendedor'})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
 
                                         {(paymentMethod === 'transferencia' || (paymentMethod === 'credito' && (parseFloat(abono) || 0) > 0 && abonoPaymentMethod === 'transferencia')) && (
                                             <div className="bg-[#FAF8F5] p-4 border border-[#E2DFD7] space-y-3 animate-fade-in">
