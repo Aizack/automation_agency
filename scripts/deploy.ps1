@@ -83,7 +83,7 @@ if ($Frontend) {
   }
 
   $JsContent = Get-Content $JsPath -Raw -Encoding UTF8
-  $RequiredMarkers = @("Centro de Correcciones", "Soporte IA", "Habeas Data", "sistecredito", "Aprobar IA")
+  $RequiredMarkers = @("Centro de Correcciones", "Soporte IA", "Habeas Data", "sistecredito", "Pendientes por aprobar")
   foreach ($marker in $RequiredMarkers) {
     if (-not $JsContent.Contains($marker)) {
       throw "[ABORTADO] Falta marcador critico '$marker' en $JsFile. Deploy cancelado para proteger produccion."
