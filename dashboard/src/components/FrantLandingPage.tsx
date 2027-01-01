@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { LegalDocsModal } from './LegalDocsModal';
+import { LegalDocsModal, type LegalDocTab } from './LegalDocsModal';
 import { FrantLogo } from './FrantLogo';
 import { LANDING_ASSETS } from './landing/frantLandingData';
 import { FrantDesktopHowItWorks } from './landing/FrantDesktopHowItWorks';
@@ -26,7 +26,7 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({
   onOpenLearnClick,
 }) => {
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
-  const [legalModalTab, setLegalModalTab] = useState<'terminos' | 'privacidad' | 'ia_transparency'>('terminos');
+  const [legalModalTab, setLegalModalTab] = useState<LegalDocTab>('terminos');
   const [isHeroVideoOpen, setIsHeroVideoOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -80,7 +80,7 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({
     }
   };
 
-  const handleOpenLegal = (tab: 'terminos' | 'privacidad' | 'ia_transparency') => {
+  const handleOpenLegal = (tab: LegalDocTab) => {
     setLegalModalTab(tab);
     setIsLegalModalOpen(true);
   };
@@ -90,6 +90,11 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({
       ref={rootRef}
       className="frant-scope frant-desktop-root min-h-screen antialiased selection:bg-[#D9381E] selection:text-white"
     >
+      {/* Accesibilidad: saltar directo al contenido principal */}
+      <a href="#top" className="skip-to-content">
+        Saltar al contenido principal
+      </a>
+
       {/* 1.1. BARRA DE NAVEGACIÓN FIJA EN EL TOP */}
       <header className="navbar-fixed text-white">
         <div className="max-w-7xl mx-auto px-8 h-[70px] flex items-center justify-between gap-6">
@@ -199,7 +204,7 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({
               </div>
 
               <p className="text-sm font-medium text-[#DFDBD2] m-0">
-                Fácil de aprender en 15 minutos · Sin pagar certificados DIAN aparte · Cancela en 1
+                Fácil de aprender en 15 minutos · Módulo DIAN listo (packs anuales con certificado incl.) · Cancela en 1
                 clic
               </p>
 
@@ -210,7 +215,7 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#34D399] font-bold">✓</span>
-                  <span>Facturación DIAN y Certificado Incluidos</span>
+                  <span>DIAN lista (certificado en pack)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#34D399] font-bold">✓</span>
@@ -365,7 +370,7 @@ export const FrantLandingPage: React.FC<FrantLandingPageProps> = ({
                       <li className="flex items-start gap-2.5">
                         <span className="text-[#15803D] font-bold shrink-0">✓</span>
                         <span>
-                          Caja POS, inventario, Facturación DIAN (con certificado incluido),
+                          Caja POS, inventario, módulo DIAN listo (packs anuales desde $189k/año con certificado incluido),
                           WhatsApp oficial que vende con tu stock real, control de empleados y
                           domicilios en una sola pantalla sencilla.
                         </span>

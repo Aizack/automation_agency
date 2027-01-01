@@ -119,7 +119,10 @@ export function renderPublicDiagnosticoHtml(preNameRaw: unknown, prePhoneRaw: un
     p { font-size:13.5px; color:#555; margin:0 0 18px 0; line-height:1.45; }
     label { display:block; font-size:12px; font-weight:700; margin:12px 0 5px 0; color:#2b2b2b; }
     input, select, textarea { width:100%; box-sizing:border-box; padding:11px 12px; border:1px solid #D4CFC5; border-radius:10px; font-size:15px; background:#FAF8F3; color:#161616; }
-    button { margin-top:18px; width:100%; padding:13px; border:0; border-radius:12px; background:#D9381E; color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
+    .consent-row { display:flex; align-items:flex-start; gap:8px; margin-top:14px; font-size:12px; color:#3F3D38; font-weight:500; line-height:1.45; cursor:pointer; }
+    .consent-row input { width:auto; margin-top:2px; accent-color:#D9381E; flex-shrink:0; }
+    .consent-row a { color:#D9381E; font-weight:700; }
+    button { margin-top:16px; width:100%; padding:13px; border:0; border-radius:12px; background:#D9381E; color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
     button:disabled { opacity:0.6; }
     .msg { margin-top:14px; padding:12px; border-radius:10px; font-size:13.5px; display:none; }
     .ok { background:#E6F4EA; color:#1E4620; border:1px solid #A8DADC; }
@@ -153,6 +156,10 @@ export function renderPublicDiagnosticoHtml(preNameRaw: unknown, prePhoneRaw: un
       </select>
       <label for="main_pain">3. ¿Cuál es el problema principal que quieres resolver ya? *</label>
       <textarea id="main_pain" name="main_pain" rows="3" required placeholder="Ej: controlar inventario, responder WhatsApp rápido, organizar caja y facturas DIAN..."></textarea>
+      <label class="consent-row">
+        <input type="checkbox" id="habeas_data_accepted" name="habeas_data_accepted" required />
+        <span>Autorizo a <strong>Diaz Lab Automation (Frant ERP)</strong> a tratar estos datos y contactarme por WhatsApp únicamente para esta asesoría, conforme a la <a href="/privacy" target="_blank" rel="noopener">Política de Privacidad (Ley 1581 / Habeas Data)</a> y los <a href="/terms" target="_blank" rel="noopener">Términos</a>. *</span>
+      </label>
       <button type="submit" id="btnSubmit">Enviar y recibir mi recomendación</button>
       <div id="statusBox" class="msg"></div>
     </form>
@@ -175,7 +182,8 @@ export function renderPublicDiagnosticoHtml(preNameRaw: unknown, prePhoneRaw: un
             phone: f.phone.value,
             business_type: f.business_type.value,
             employees_range: f.employees_range.value,
-            main_pain: f.main_pain.value
+            main_pain: f.main_pain.value,
+            habeas_data_accepted: Boolean(f.habeas_data_accepted && f.habeas_data_accepted.checked)
           })
         });
         const j = await res.json();

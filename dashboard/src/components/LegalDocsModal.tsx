@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 
+export type LegalDocTab = 'terminos' | 'privacidad' | 'cookies' | 'reembolsos' | 'ia_transparency';
+
 interface LegalDocsModalProps {
     isOpen: boolean;
     onClose: () => void;
-    initialTab?: 'terminos' | 'privacidad' | 'ia_transparency';
+    initialTab?: LegalDocTab;
 }
 
 export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
@@ -11,7 +13,7 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
     onClose,
     initialTab = 'terminos'
 }) => {
-    const [activeTab, setActiveTab] = useState<'terminos' | 'privacidad' | 'ia_transparency'>(initialTab);
+    const [activeTab, setActiveTab] = useState<LegalDocTab>(initialTab);
 
     useEffect(() => {
         if (isOpen && initialTab) {
@@ -19,84 +21,151 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
         }
     }, [isOpen, initialTab]);
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, onClose]);
+
     if (!isOpen) return null;
 
+    const publicTabUrl =
+        activeTab === 'privacidad' || activeTab === 'ia_transparency'
+            ? '/privacy'
+            : activeTab === 'cookies'
+            ? '/cookies'
+            : activeTab === 'reembolsos'
+            ? '/reembolsos'
+            : '/terms';
+
     return (
-        <div className="fixed inset-0 z-[99999] bg-[#161616]/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-fade-in font-sans">
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="legal-docs-modal-title"
+            className="fixed inset-0 z-[99999] bg-[#161616]/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-fade-in font-sans"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) onClose();
+            }}
+        >
             <div className="bg-[#F6F4EE] border border-[#161616] w-full max-w-4xl rounded-none sm:rounded-lg shadow-2xl max-h-[92vh] flex flex-col justify-between overflow-hidden text-left">
                 
                 {/* Header - Wabi Sabi Editorial */}
                 <div className="bg-[#FAF8F3] px-6 py-5 border-b border-[#E2DFD7] flex items-center justify-between">
                     <div className="flex items-center gap-3.5">
                         <div className="w-10 h-10 bg-[#161616] text-[#FAF8F3] flex items-center justify-center rounded-none shadow-sm">
-                            <span className="material-symbols-outlined text-[22px]">gavel</span>
+                            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">gavel</span>
                         </div>
                         <div>
-                            <h2 className="text-xl sm:text-2xl font-serif text-[#161616] font-normal leading-tight tracking-tight m-0">
+                            <h2 id="legal-docs-modal-title" className="text-xl sm:text-2xl font-serif text-[#161616] font-normal leading-tight tracking-tight m-0">
                                 Marco Legal & Transparencia
                             </h2>
-                            <p className="text-xs text-[#6B6862] font-sans m-0 mt-0.5">
-                                Frant by Diaz Lab Automation — Términos de servicio, Habeas Data, Google OAuth y cumplimiento Meta
+                            <p className="text-xs text-[#4A4742] font-sans m-0 mt-0.5">
+                                Frant by Diaz Lab Automation — Ley 1581 (Habeas Data), Ley 1480 (Consumidor), Ley 2300, Cookies e IA
                             </p>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-2">
                         <a 
-                            href={activeTab === 'privacidad' || activeTab === 'ia_transparency' ? '/privacy' : '/terms'} 
+                            href={publicTabUrl} 
                             target="_blank" 
                             rel="noopener noreferrer"
-                            className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#6B6862] hover:text-[#D9381E] border border-[#E2DFD7] px-2.5 py-1.5 bg-white transition"
+                            className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#4A4742] hover:text-[#D9381E] border border-[#E2DFD7] px-2.5 py-1.5 bg-white transition"
                             title="Abrir página web completa"
                         >
-                            <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
                             Ver URL pública
                         </a>
                         <button
+                            type="button"
                             onClick={onClose}
-                            className="text-[#6B6862] hover:text-[#161616] hover:bg-[#E2DFD7]/50 p-2 rounded-md transition cursor-pointer flex items-center justify-center"
-                            title="Cerrar modal"
+                            aria-label="Cerrar ventana legal"
+                            className="text-[#4A4742] hover:text-[#161616] hover:bg-[#E2DFD7]/50 p-2 rounded-md transition cursor-pointer flex items-center justify-center"
+                            title="Cerrar modal (Esc)"
                         >
-                            <span className="material-symbols-outlined text-[22px]">close</span>
+                            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">close</span>
                         </button>
                     </div>
                 </div>
 
                 {/* Subnav Pestañas Legales - Wabi Sabi Tabs */}
-                <div className="bg-[#FAF8F3] px-6 py-3 border-b border-[#E2DFD7] flex flex-wrap gap-2">
+                <div role="tablist" aria-label="Documentos legales" className="bg-[#FAF8F3] px-6 py-3 border-b border-[#E2DFD7] flex flex-wrap gap-2">
                     <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'terminos'}
                         onClick={() => setActiveTab('terminos')}
-                        className={`px-4 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-2 border ${
+                        className={`px-3.5 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border ${
                             activeTab === 'terminos'
                                 ? 'bg-[#161616] text-white border-[#161616] shadow-sm'
-                                : 'bg-white text-[#6B6862] border-[#E2DFD7] hover:border-[#161616] hover:text-[#161616]'
+                                : 'bg-white text-[#4A4742] border-[#E2DFD7] hover:border-[#161616] hover:text-[#161616]'
                         }`}
                     >
-                        <span className="material-symbols-outlined text-[16px]">description</span>
-                        Términos de Servicio
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">description</span>
+                        Términos
                     </button>
 
                     <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'privacidad'}
                         onClick={() => setActiveTab('privacidad')}
-                        className={`px-4 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-2 border ${
+                        className={`px-3.5 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border ${
                             activeTab === 'privacidad'
                                 ? 'bg-[#161616] text-white border-[#161616] shadow-sm'
-                                : 'bg-white text-[#6B6862] border-[#E2DFD7] hover:border-[#161616] hover:text-[#161616]'
+                                : 'bg-white text-[#4A4742] border-[#E2DFD7] hover:border-[#161616] hover:text-[#161616]'
                         }`}
                     >
-                        <span className="material-symbols-outlined text-[16px]">lock</span>
-                        Política de Privacidad (Habeas Data)
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">lock</span>
+                        Privacidad
                     </button>
 
                     <button
-                        onClick={() => setActiveTab('ia_transparency')}
-                        className={`px-4 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-2 border ${
-                            activeTab === 'ia_transparency'
-                                ? 'bg-[#D9381E] text-white border-[#D9381E] shadow-sm'
-                                : 'bg-white text-[#6B6862] border-[#E2DFD7] hover:border-[#D9381E] hover:text-[#D9381E]'
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'cookies'}
+                        onClick={() => setActiveTab('cookies')}
+                        className={`px-3.5 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border ${
+                            activeTab === 'cookies'
+                                ? 'bg-[#161616] text-white border-[#161616] shadow-sm'
+                                : 'bg-white text-[#4A4742] border-[#E2DFD7] hover:border-[#161616] hover:text-[#161616]'
                         }`}
                     >
-                        <span className="material-symbols-outlined text-[16px]">smart_toy</span>
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">cookie</span>
+                        Cookies
+                    </button>
+
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'reembolsos'}
+                        onClick={() => setActiveTab('reembolsos')}
+                        className={`px-3.5 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border ${
+                            activeTab === 'reembolsos'
+                                ? 'bg-[#161616] text-white border-[#161616] shadow-sm'
+                                : 'bg-white text-[#4A4742] border-[#E2DFD7] hover:border-[#161616] hover:text-[#161616]'
+                        }`}
+                    >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">currency_exchange</span>
+                        Reembolsos & Retracto
+                    </button>
+
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'ia_transparency'}
+                        onClick={() => setActiveTab('ia_transparency')}
+                        className={`px-3.5 py-2 text-xs font-semibold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border ${
+                            activeTab === 'ia_transparency'
+                                ? 'bg-[#D9381E] text-white border-[#D9381E] shadow-sm'
+                                : 'bg-white text-[#4A4742] border-[#E2DFD7] hover:border-[#D9381E] hover:text-[#D9381E]'
+                        }`}
+                    >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">smart_toy</span>
                         Transparencia IA
                     </button>
                 </div>
@@ -111,8 +180,8 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
                                     <h3 className="text-xl sm:text-2xl font-serif text-[#161616] font-normal uppercase tracking-wide m-0">
                                         Términos y Condiciones Generales de Uso
                                     </h3>
-                                    <p className="text-xs text-[#6B6862] font-mono mt-1 mb-0">
-                                        Última actualización: Noviembre 2026 • Frant by Diaz Lab Automation
+                                    <p className="text-xs text-[#4A4742] font-mono mt-1 mb-0">
+                                        Última actualización: Enero 2027 • Frant by Diaz Lab Automation
                                     </p>
                                 </div>
                                 <a 
@@ -155,28 +224,31 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
 
                             <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
                                 <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider flex items-center gap-2 m-0 border-l-2 border-[#161616] pl-2.5">
-                                    4. Propiedad Intelectual y Propiedad de los Datos
+                                    4. Propiedad Intelectual, Derechos de Autor y Datos del Cliente
                                 </h4>
                                 <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
-                                    <strong>Sus datos son suyos:</strong> El cliente conserva en todo momento la propiedad íntegra de su inventario, base de clientes y registros transaccionales. Diaz Lab Automation es la titular exclusiva de los derechos de autor, código fuente, interfaz gráfica, diseño de marca y algoritmos de la plataforma Frant.
+                                    <strong>Sus datos son suyos:</strong> El cliente conserva en todo momento la propiedad íntegra de su inventario, base de clientes y registros transaccionales. <strong>Diaz Lab Automation</strong> es titular exclusivo de los derechos de autor, código fuente, interfaz gráfica, textos, videos explicativos, activos visuales propios y signos distintivos de <strong>Frant ERP</strong>. El cliente declara contar con los derechos de uso sobre logos, fotografías de productos y contenidos que cargue a su tienda.
                                 </p>
                             </div>
 
                             <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
                                 <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider flex items-center gap-2 m-0 border-l-2 border-[#161616] pl-2.5">
-                                    5. Uso Aceptable y Normas de WhatsApp (Meta) y Google API
+                                    5. Uso Aceptable, Ley 2300 de 2023 y Normas de Meta / Google
                                 </h4>
                                 <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
-                                    Queda estrictamente prohibido el envío de SPAM, acoso, venta de productos restringidos o cualquier actividad violatoria de la <em>WhatsApp Commerce Policy</em>, los <em>Meta Platform Terms</em> y la <em>Google API Services User Data Policy</em>. Diaz Lab Automation se reserva el derecho de suspender conectores de mensajería o correo que incurran en prácticas fraudulentas o reportes masivos de spam.
+                                    Queda estrictamente prohibido el envío de SPAM, acoso, venta de productos restringidos o incumplimiento de la <strong>Ley 2300 de 2023 (Ley "Dejen de Fregar")</strong> sobre horarios y canales de contacto comercial/cobranza en Colombia, la <em>WhatsApp Commerce Policy</em>, los <em>Meta Platform Terms</em> y la <em>Google API Services User Data Policy</em>. Diaz Lab Automation podrá suspender cuentas o conectores que incurran en fraude o reportes masivos de spam.
                                 </p>
                             </div>
 
                             <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
                                 <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider flex items-center gap-2 m-0 border-l-2 border-[#161616] pl-2.5">
-                                    6. Niveles de Servicio, IA y Limitación de Responsabilidad
+                                    6. Responsabilidad Tributaria/DIAN, Resultados Comerciales y Legislación Aplicable
                                 </h4>
                                 <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
-                                    Frant tiene un objetivo de disponibilidad del 99.5%. No asumimos responsabilidad por caídas atribuibles a fallas globales de Meta, Google, OpenAI o proveedores de conectividad. Las sugerencias de IA son de asistencia operativa y deben ser supervisadas por el personal del comercio. La legislación aplicable es la de la República de Colombia, con domicilio en Barranquilla, Atlántico, Colombia.
+                                    Frant provee herramientas tecnológicas para POS, contabilidad NIIF y transmisión electrónica (vía proveedor tecnológico Factus / DIAN). La parametrización de impuestos (IVA, INC, retenciones), la veracidad de los comprobantes y el cumplimiento de obligaciones tributarias son responsabilidad exclusiva del comercio y su contador público. Las cifras de ahorro o eficiencia mostradas en el sitio son referenciales y dependen de la operación real de cada negocio. Este contrato se rige por las leyes de la República de Colombia (Ley 1480 de 2011, Ley 1581 de 2012, Ley 2300 de 2023), bajo vigilancia de la{' '}
+                                    <a href="https://www.sic.gov.co" target="_blank" rel="noopener noreferrer" className="underline text-[#D9381E] font-semibold">
+                                        Superintendencia de Industria y Comercio (SIC)
+                                    </a>.
                                 </p>
                             </div>
                         </div>
@@ -189,8 +261,8 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
                                     <h3 className="text-xl sm:text-2xl font-serif text-[#161616] font-normal uppercase tracking-wide m-0">
                                         Política de Tratamiento de Datos Personales
                                     </h3>
-                                    <p className="text-xs text-[#6B6862] font-mono mt-1 mb-0">
-                                        Habeas Data Ley 1581 de 2012 • Cumplimiento Google OAuth & Meta Platform • Noviembre 2026
+                                    <p className="text-xs text-[#4A4742] font-mono mt-1 mb-0">
+                                        Habeas Data Ley 1581 de 2012 & Decreto 1377 de 2013 • Google OAuth & Meta • Enero 2027
                                     </p>
                                 </div>
                                 <a 
@@ -215,19 +287,19 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
 
                             <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
                                 <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider flex items-center gap-2 m-0 border-l-2 border-[#161616] pl-2.5">
-                                    2. Finalidad y Prohibición de Venta de Datos
+                                    2. Principio de Minimización, Finalidad y Prohibición de Venta de Datos
                                 </h4>
                                 <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
-                                    Los datos se utilizan exclusivamente para operar los módulos ERP, emitir comprobantes fiscales, despachar facturas y cotizaciones por correo electrónico, sincronizar pedidos con WhatsApp Business y brindar soporte técnico. <strong>NUNCA vendemos, cedemos ni comercializamos</strong> datos con terceros o intermediarios publicitarios.
+                                    Recolectamos <strong>únicamente los datos estrictamente necesarios</strong> (identificación del comercio, contacto operativo y registros transaccionales) para operar los módulos ERP, emitir comprobantes fiscales, despachar facturas por correo y atender clientes vía WhatsApp Business. <strong>NUNCA vendemos, cedemos ni comercializamos</strong> datos personales con terceros ni brokers publicitarios.
                                 </p>
                             </div>
 
                             <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
                                 <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider flex items-center gap-2 m-0 border-l-2 border-[#161616] pl-2.5">
-                                    3. Subencargados y Seguridad PCI-DSS
+                                    3. Terceros, Subencargados Tecnológicos y Seguridad PCI-DSS
                                 </h4>
                                 <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
-                                    Operamos con subencargados de estándar mundial: Meta Platforms (WhatsApp API), Google Cloud & OpenAI (modelos IA efímeros sin re-entrenamiento), y pasarelas de pago certificadas PCI-DSS (Stripe, Wompi). No almacenamos datos de tarjetas de crédito o códigos CVV.
+                                    Para prestar el servicio nos apoyamos en proveedores certificados que actúan como encargados o integraciones autorizadas: <strong>Meta Platforms</strong> (WhatsApp Business Cloud API), <strong>Davipay / ePayco</strong> y <strong>Bold</strong> (pasarelas de pago certificadas PCI-DSS; Frant nunca almacena números completos de tarjeta ni códigos CVV), <strong>Factus</strong> (proveedor tecnológico autorizado ante la DIAN), <strong>Google Cloud / Gemini / Fonts</strong> y <strong>OpenAI</strong> (procesamiento IA efímero sin re-entrenamiento).
                                 </p>
                             </div>
 
@@ -283,6 +355,110 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
                                 <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
                                     Conforme a la Ley 1581 de 2012, cualquier titular puede conocer, actualizar o solicitar la supresión de sus datos. Las consultas se responden en un plazo legal máximo de <strong>10 días hábiles</strong> y los reclamos en <strong>15 días hábiles</strong>.
                                 </p>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'cookies' && (
+                        <div className="space-y-5">
+                            <div className="border-b border-[#E2DFD7] pb-3 flex justify-between items-end flex-wrap gap-2">
+                                <div>
+                                    <h3 className="text-xl sm:text-2xl font-serif text-[#161616] font-normal uppercase tracking-wide m-0">
+                                        Política de Cookies y Almacenamiento Local
+                                    </h3>
+                                    <p className="text-xs text-[#4A4742] font-mono mt-1 mb-0">
+                                        Última actualización: Enero 2027 • Consentimiento informado y granular
+                                    </p>
+                                </div>
+                                <a
+                                    href="/cookies"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[11px] font-semibold text-[#D9381E] hover:underline flex items-center gap-1"
+                                >
+                                    <span>https://frant.app/cookies</span>
+                                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">open_in_new</span>
+                                </a>
+                            </div>
+
+                            <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
+                                <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider m-0 border-l-2 border-[#161616] pl-2.5">
+                                    1. Cookies y Almacenamiento Esencial (Siempre Activas)
+                                </h4>
+                                <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
+                                    Son estrictamente necesarias para el funcionamiento técnico del sitio y la aplicación ERP/PWA: mantenimiento de sesión segura (<code className="font-mono">auth_token</code> / <code className="font-mono">emp_token</code>), preferencias de apariencia (<code className="font-mono">frant_erp_theme</code>), cola offline POS (IndexedDB) y el registro de tu elección de cookies (<code className="font-mono">frant_cookie_consent_v2_2027</code>). No rastrean tu navegación fuera de Frant.
+                                </p>
+                            </div>
+
+                            <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
+                                <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider m-0 border-l-2 border-[#D9381E] pl-2.5">
+                                    2. Cookies Opcionales de Analítica y Medición Publicitaria
+                                </h4>
+                                <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
+                                    Únicamente se activan si otorgas tu consentimiento expreso haciendo clic en <strong>"Aceptar todas"</strong> o habilitándolas en <strong>"Configurar"</strong>. Incluyen parámetros de atribución de campaña (<code className="font-mono">utm_*</code>, <code className="font-mono">ctwa_clid</code> en <code className="font-mono">sessionStorage</code>) y eventos de medición de Meta Pixel. Si eliges <strong>"Solo esenciales"</strong>, ningún evento publicitario se dispara.
+                                </p>
+                            </div>
+
+                            <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
+                                <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider m-0 border-l-2 border-[#161616] pl-2.5">
+                                    3. Cómo Cambiar o Revocar tus Preferencias
+                                </h4>
+                                <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
+                                    Puedes modificar o revocar tu consentimiento en cualquier momento haciendo clic en <strong>"Preferencias de cookies"</strong> al pie de la página de <code>frant.app</code> o borrando los datos del sitio desde la configuración de tu navegador.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'reembolsos' && (
+                        <div className="space-y-5">
+                            <div className="border-b border-[#E2DFD7] pb-3 flex justify-between items-end flex-wrap gap-2">
+                                <div>
+                                    <h3 className="text-xl sm:text-2xl font-serif text-[#161616] font-normal uppercase tracking-wide m-0">
+                                        Política de Reembolsos, Cancelación y Derecho de Retracto
+                                    </h3>
+                                    <p className="text-xs text-[#4A4742] font-mono mt-1 mb-0">
+                                        Ley 1480 de 2011 (Estatuto del Consumidor — Arts. 47 y 51) • Enero 2027
+                                    </p>
+                                </div>
+                                <a
+                                    href="/reembolsos"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[11px] font-semibold text-[#D9381E] hover:underline flex items-center gap-1"
+                                >
+                                    <span>https://frant.app/reembolsos</span>
+                                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">open_in_new</span>
+                                </a>
+                            </div>
+
+                            <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
+                                <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider m-0 border-l-2 border-[#15803D] pl-2.5">
+                                    1. Prueba Gratis de 14 Días y Cancelación en 1 Clic
+                                </h4>
+                                <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
+                                    Todos los planes de software ofrecen <strong>14 días de prueba gratis ($0 COP hoy)</strong>. Recibirás un aviso recordatorio en el <strong>Día 12</strong> antes del primer cobro programado para el Día 15. Puedes cancelar en 1 clic desde <em>Configuración → Plan y Suscripción</em> antes del Día 15 sin penalidad ni cobro alguno. Las suscripciones mensuales no tienen cláusula de permanencia.
+                                </p>
+                            </div>
+
+                            <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
+                                <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider m-0 border-l-2 border-[#D9381E] pl-2.5">
+                                    2. Derecho de Retracto (Art. 47 Ley 1480 de 2011)
+                                </h4>
+                                <p className="text-[#333333] text-xs sm:text-[0.83rem] m-0 pt-1 leading-relaxed">
+                                    En compras de suscripciones o paquetes realizadas por medios electrónicos en Colombia, puedes ejercer tu <strong>derecho de retracto dentro de los cinco (5) días hábiles</strong> siguientes al pago, siempre que el servicio contratado no haya iniciado ejecución irreversible a solicitud expresa del cliente (como la emisión de folios electrónicos DIAN ya consumidos). La devolución del dinero se realiza sin descuentos en un plazo máximo legal de <strong>30 días calendario</strong>.
+                                </p>
+                            </div>
+
+                            <div className="space-y-2 bg-white p-5 border border-[#E2DFD7] shadow-xs">
+                                <h4 className="font-bold text-[#161616] text-xs uppercase tracking-wider m-0 border-l-2 border-[#161616] pl-2.5">
+                                    3. Reversión del Pago (Art. 51 Ley 1480) y Paquetes Anuales DIAN / CUNE
+                                </h4>
+                                <ul className="text-xs text-[#444] space-y-1.5 list-disc pl-4 pt-1 m-0">
+                                    <li><strong>Reversión del pago:</strong> Si existió fraude, cobro no solicitado o cobro duplicado con tarjeta/PSE/Nequi, puedes solicitar la reversión dentro de los <strong>5 días hábiles</strong> siguientes a enterarte del hecho.</li>
+                                    <li><strong>Paquetes Anuales DIAN (FE/DS) y Nómina CUNE:</strong> Tienen vigencia de 365 días por NIT y se conservan aunque pauses tu plan mensual. Si un paquete no ha sido aprovisionado ni consumido ante la DIAN, es reembolsable dentro del término de retracto; una vez emitido el certificado digital o transmitidos documentos ante la DIAN, solo procede reembolso proporcional por falla técnica imputable a la plataforma.</li>
+                                    <li><strong>Canal oficial para cancelaciones, reembolsos y PQRS:</strong> Escribe a <code>contacto@diazlab.online</code> o WhatsApp <code>+57 333 2792837</code> indicando tu NIT/correo y comprobante de pago.</li>
+                                </ul>
                             </div>
                         </div>
                     )}
@@ -357,18 +533,23 @@ export const LegalDocsModal: React.FC<LegalDocsModalProps> = ({
                 </div>
 
                 {/* Footer del Modal - Wabi Sabi Actions */}
-                <div className="bg-[#FAF8F3] px-6 py-4 border-t border-[#E2DFD7] flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-[#6B6862]">
-                    <div className="flex items-center gap-3">
-                        <span>© 2026 Frant by Diaz Lab Automation • Barranquilla, Colombia.</span>
+                <div className="bg-[#FAF8F3] px-6 py-4 border-t border-[#E2DFD7] flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-[#4A4742]">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <span>© 2027 Frant by Diaz Lab Automation · Barranquilla, Colombia.</span>
                         <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:underline text-[#161616]">/terms</a>
-                        <span>•</span>
+                        <span>·</span>
                         <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:underline text-[#161616]">/privacy</a>
+                        <span>·</span>
+                        <a href="/cookies" target="_blank" rel="noopener noreferrer" className="hover:underline text-[#161616]">/cookies</a>
+                        <span>·</span>
+                        <a href="/reembolsos" target="_blank" rel="noopener noreferrer" className="hover:underline text-[#161616]">/reembolsos</a>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
                         className="px-6 py-2.5 bg-[#161616] hover:bg-[#D9381E] text-white font-semibold uppercase tracking-wider text-xs transition cursor-pointer shadow-sm border border-[#161616]"
                     >
-                        Entendido & Aceptar
+                        Entendido
                     </button>
                 </div>
 

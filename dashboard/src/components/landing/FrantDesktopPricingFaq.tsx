@@ -8,14 +8,16 @@ import {
 import { FrantElectronicPackagesShowcase } from './FrantElectronicPackagesShowcase';
 import {
   buildWhatsAppSalesUrl,
+  openCookiePreferencesModal,
   trackMetaPixelEvent,
   SUPPORT_EMAIL,
   WHATSAPP_SALES_DISPLAY,
 } from '../../utils/marketingTracking';
+import type { LegalDocTab } from '../LegalDocsModal';
 
 interface FrantDesktopPricingFaqProps {
   onLoginClick: () => void;
-  onOpenLegal: (tab: 'terminos' | 'privacidad' | 'ia_transparency') => void;
+  onOpenLegal: (tab: LegalDocTab) => void;
 }
 
 export const FrantDesktopPricingFaq: React.FC<FrantDesktopPricingFaqProps> = ({
@@ -511,62 +513,106 @@ export const FrantDesktopPricingFaq: React.FC<FrantDesktopPricingFaqProps> = ({
         </div>
       </section>
 
-      <footer className="border-t border-[#E2DFD7] bg-[#FAF8F3] px-8 py-10 text-sm text-[#6B6862]">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
-          <div className="space-y-1">
-            <div className="font-semibold text-[#161616]">
-              Frant ERP — Operado por Diaz Lab Automation · Barranquilla, Atlántico, Colombia
+      <footer className="border-t border-[#E2DFD7] bg-[#FAF8F3] px-8 py-10 text-sm text-[#4A4742]">
+        <div className="max-w-7xl mx-auto space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-1">
+              <div className="font-semibold text-[#161616]">
+                Frant ERP — Operado por Diaz Lab Automation · Barranquilla, Atlántico, Colombia
+              </div>
+              <div className="text-xs">
+                Atención y PQRS: Lun–Sáb 8:00 a.m. a 6:00 p.m. (hora Colombia) ·{' '}
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="hover:text-[#161616] underline decoration-[#C8C3B8] text-[#4A4742]"
+                >
+                  {SUPPORT_EMAIL}
+                </a>{' '}
+                · WhatsApp{' '}
+                <a
+                  href={buildWhatsAppSalesUrl('Hola, necesito soporte sobre Frant ERP')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackMetaPixelEvent('Lead', { content_name: 'footer_wa' })}
+                  className="hover:text-[#161616] underline decoration-[#C8C3B8] text-[#4A4742]"
+                >
+                  {WHATSAPP_SALES_DISPLAY}
+                </a>
+              </div>
             </div>
-            <div>
+            <nav aria-label="Enlaces legales" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#161616]">
               <a
-                href={`mailto:${SUPPORT_EMAIL}`}
-                className="hover:text-[#161616] underline decoration-[#E2DFD7] text-[#6B6862]"
+                href="/login"
+                onClick={(e) => {
+                  e.preventDefault();
+                  window.history.pushState({}, '', '/login');
+                  onLoginClick();
+                }}
+                className="text-[#D9381E] hover:underline no-underline font-bold"
               >
-                {SUPPORT_EMAIL}
-              </a>{' '}
-              · WhatsApp{' '}
-              <a
-                href={buildWhatsAppSalesUrl('Hola, necesito soporte sobre Frant ERP')}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => trackMetaPixelEvent('Lead', { content_name: 'footer_wa' })}
-                className="hover:text-[#161616] underline decoration-[#E2DFD7] text-[#6B6862]"
-              >
-                {WHATSAPP_SALES_DISPLAY}
+                Iniciar Sesión
               </a>
-            </div>
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenLegal('privacidad');
+                }}
+                className="hover:underline text-[#161616]"
+              >
+                Privacidad (Ley 1581)
+              </a>
+              <a
+                href="/terms"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenLegal('terminos');
+                }}
+                className="hover:underline text-[#161616]"
+              >
+                Términos
+              </a>
+              <a
+                href="/cookies"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenLegal('cookies');
+                }}
+                className="hover:underline text-[#161616]"
+              >
+                Cookies
+              </a>
+              <a
+                href="/reembolsos"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenLegal('reembolsos');
+                }}
+                className="hover:underline text-[#161616]"
+              >
+                Reembolsos y Retracto
+              </a>
+              <button
+                type="button"
+                onClick={() => openCookiePreferencesModal()}
+                className="hover:underline text-[#161616] bg-transparent border-0 p-0 text-xs font-medium cursor-pointer"
+              >
+                Preferencias de cookies
+              </button>
+            </nav>
           </div>
-          <div className="flex items-center gap-6 font-medium text-[#161616]">
+
+          <div className="pt-4 border-t border-[#E2DFD7] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#4A4742]">
+            <span>
+              © 2027 Diaz Lab Automation. Todos los derechos reservados. Cumplimiento Ley 1581/2012, Ley 1480/2011 y Ley 2300/2023.
+            </span>
             <a
-              href="/login"
-              onClick={(e) => {
-                e.preventDefault();
-                window.history.pushState({}, '', '/login');
-                onLoginClick();
-              }}
-              className="text-[#D9381E] hover:underline no-underline"
+              href="https://www.sic.gov.co"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-[#161616] text-[#4A4742] shrink-0"
             >
-              Iniciar Sesión
-            </a>
-            <a
-              href="/privacy"
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenLegal('privacidad');
-              }}
-              className="hover:underline text-[#161616]"
-            >
-              Política de Privacidad
-            </a>
-            <a
-              href="/terms"
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenLegal('terminos');
-              }}
-              className="hover:underline text-[#161616]"
-            >
-              Términos y Condiciones
+              Superintendencia de Industria y Comercio (SIC) ↗
             </a>
           </div>
         </div>

@@ -147,7 +147,7 @@ export const LoginDesktopView: React.FC<LoginSharedViewProps> = ({
                 <div className="flex items-center gap-2 text-[#F5F2EB]">
                   <span className="text-[#34D399] font-bold">✓</span>
                   <span>
-                    <strong>Facturación DIAN y certificado</strong> incluidos
+                    <strong>Facturación DIAN lista</strong> (certificado incluido en packs anuales)
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-[#F5F2EB]">

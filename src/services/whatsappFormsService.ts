@@ -1063,7 +1063,10 @@ export function renderPublicWhatsappFormHtml(
     fieldset.opt-group { border: 1px solid #E5E0D6; border-radius: 9px; padding: 10px 12px; margin: 14px 0 0; background: #FAF8F4; }
     fieldset.opt-group legend { font-size: 13px; font-weight: 600; padding: 0 4px; color: #1F1E1C; }
     label.opt-row { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 7px 0; cursor: pointer; }
-    button { width: 100%; margin-top: 20px; padding: 13px 16px; border: none; border-radius: 10px; background: #D9381E; color: #FFF; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .consent-box { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; padding: 10px 12px; background: #FAF8F4; border: 1px solid #E5E0D6; border-radius: 9px; font-size: 12px; font-weight: 400; color: #3F3D38; line-height: 1.4; cursor: pointer; }
+    .consent-box input { width: auto; margin-top: 2px; accent-color: #D9381E; flex-shrink: 0; }
+    .consent-box a { color: #D9381E; font-weight: 700; }
+    button { width: 100%; margin-top: 16px; padding: 13px 16px; border: none; border-radius: 10px; background: #D9381E; color: #FFF; font-size: 15px; font-weight: 700; cursor: pointer; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
     .msg { margin-top: 14px; padding: 12px 14px; border-radius: 9px; font-size: 14px; display: none; line-height: 1.45; }
     .msg.ok { background: #ECFDF3; border: 1px solid #A6F4C5; color: #067647; display: block; }
@@ -1079,6 +1082,10 @@ export function renderPublicWhatsappFormHtml(
     <form id="waForm">
       <input type="hidden" name="__phone" value="${safePhone}" />
       ${fieldsHtml}
+      <label class="consent-box">
+        <input type="checkbox" id="__habeasConsent" required />
+        <span>Autorizo el tratamiento de los datos enviados en este formulario por parte de <strong>${safeStore}</strong> para atender mi solicitud, conforme a la <a href="/privacy" target="_blank" rel="noopener">Política de Privacidad (Ley 1581 / Habeas Data)</a>. *</span>
+      </label>
       <button type="submit" id="submitBtn">Enviar respuestas</button>
     </form>
     <div id="statusMsg" class="msg"></div>

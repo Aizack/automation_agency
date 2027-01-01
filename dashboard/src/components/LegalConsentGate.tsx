@@ -1,32 +1,69 @@
 import React, { useEffect, useState } from 'react';
-import { LegalDocsModal } from './LegalDocsModal';
+import { LegalDocsModal, type LegalDocTab } from './LegalDocsModal';
 import { getStoredToken } from '../utils/api';
-
-const NOTICE_STORAGE_KEY = 'frant_legal_notice_accepted_2026_12';
+import {
+  COOKIE_PREFERENCES_EVENT,
+  getCookieConsentPreferences,
+  saveCookieConsentPreferences,
+} from '../utils/marketingTracking';
 
 /**
- * Banner discreto en la landing pública (primera visita) con acceso directo
- * a Términos y Condiciones, Política de Tratamiento de Datos (Habeas Data) y Seguridad/IA.
+ * Banner de Cookies y Privacidad en landing pública con consentimiento real:
+ * - Aceptar todas (esenciales + analítica/marketing)
+ * - Solo esenciales (rechaza rastreo opcional / Meta Pixel / UTM)
+ * - Configurar (preferencias granulares)
+ * Reabrible en cualquier momento desde el footer ("Preferencias de cookies").
  */
 export const LegalConsentBanner: React.FC = () => {
   const [visible, setVisible] = useState(false);
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  const [marketingEnabled, setMarketingEnabled] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalTab, setModalTab] = useState<'terminos' | 'privacidad' | 'ia_transparency'>('privacidad');
+  const [modalTab, setModalTab] = useState<LegalDocTab>('cookies');
 
   useEffect(() => {
-    try {
-      if (!localStorage.getItem(NOTICE_STORAGE_KEY)) {
-        setVisible(true);
-      }
-    } catch {
+    const existing = getCookieConsentPreferences();
+    if (!existing) {
       setVisible(true);
+    } else {
+      setAnalyticsEnabled(existing.analytics);
+      setMarketingEnabled(existing.marketing);
     }
+
+    const handleOpenPrefs = () => {
+      const current = getCookieConsentPreferences();
+      setAnalyticsEnabled(Boolean(current?.analytics));
+      setMarketingEnabled(Boolean(current?.marketing));
+      setShowPrefs(true);
+      setVisible(true);
+    };
+    window.addEventListener(COOKIE_PREFERENCES_EVENT, handleOpenPrefs);
+    return () => window.removeEventListener(COOKIE_PREFERENCES_EVENT, handleOpenPrefs);
   }, []);
 
-  const handleAcceptNotice = () => {
-    try {
-      localStorage.setItem(NOTICE_STORAGE_KEY, new Date().toISOString());
-    } catch {}
+  const handleAcceptAll = () => {
+    saveCookieConsentPreferences({ analytics: true, marketing: true });
+    setAnalyticsEnabled(true);
+    setMarketingEnabled(true);
+    setShowPrefs(false);
+    setVisible(false);
+  };
+
+  const handleEssentialOnly = () => {
+    saveCookieConsentPreferences({ analytics: false, marketing: false });
+    setAnalyticsEnabled(false);
+    setMarketingEnabled(false);
+    setShowPrefs(false);
+    setVisible(false);
+  };
+
+  const handleSaveCustom = () => {
+    saveCookieConsentPreferences({
+      analytics: analyticsEnabled,
+      marketing: marketingEnabled,
+    });
+    setShowPrefs(false);
     setVisible(false);
   };
 
@@ -34,41 +71,126 @@ export const LegalConsentBanner: React.FC = () => {
 
   return (
     <>
-      <div className="fixed bottom-4 left-4 right-4 z-[90] max-w-4xl mx-auto bg-[#12141A]/95 text-white border border-white/15 rounded-2xl shadow-2xl backdrop-blur-md px-5 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="text-xs leading-relaxed text-gray-200">
-          <span className="font-bold text-white">Privacidad y Seguridad:</span> Usamos cookies técnicas esenciales y tratamos datos conforme a la{' '}
-          <button
-            type="button"
-            onClick={() => { setModalTab('privacidad'); setModalOpen(true); }}
-            className="underline text-[#FF6B4A] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
-          >
-            Política de Tratamiento de Datos (Ley 1581 / Habeas Data)
-          </button>
-          , los{' '}
-          <button
-            type="button"
-            onClick={() => { setModalTab('terminos'); setModalOpen(true); }}
-            className="underline text-[#FF6B4A] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
-          >
-            Términos y Condiciones
-          </button>{' '}
-          y las{' '}
-          <button
-            type="button"
-            onClick={() => { setModalTab('ia_transparency'); setModalOpen(true); }}
-            className="underline text-[#FF6B4A] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
-          >
-            Políticas de Seguridad e IA
-          </button>.
+      <aside
+        role="region"
+        aria-label="Aviso de cookies y privacidad"
+        className="fixed bottom-4 left-4 right-4 z-[90] max-w-4xl mx-auto bg-[#12141A]/95 text-white border border-white/15 rounded-2xl shadow-2xl backdrop-blur-md px-5 py-4 space-y-3.5"
+      >
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="text-xs leading-relaxed text-gray-200">
+            <span className="font-bold text-white">Cookies y Privacidad:</span> Usamos cookies técnicas esenciales para operar el sitio y, solo con tu permiso, cookies opcionales de analítica y medición publicitaria. Consulta nuestra{' '}
+            <button
+              type="button"
+              onClick={() => { setModalTab('cookies'); setModalOpen(true); }}
+              className="underline text-[#FF8C73] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
+            >
+              Política de Cookies
+            </button>
+            ,{' '}
+            <button
+              type="button"
+              onClick={() => { setModalTab('privacidad'); setModalOpen(true); }}
+              className="underline text-[#FF8C73] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
+            >
+              Privacidad (Ley 1581)
+            </button>
+            ,{' '}
+            <button
+              type="button"
+              onClick={() => { setModalTab('reembolsos'); setModalOpen(true); }}
+              className="underline text-[#FF8C73] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
+            >
+              Reembolsos y Retracto
+            </button>{' '}
+            y{' '}
+            <button
+              type="button"
+              onClick={() => { setModalTab('terminos'); setModalOpen(true); }}
+              className="underline text-[#FF8C73] hover:text-white cursor-pointer bg-transparent border-0 p-0 font-semibold"
+            >
+              Términos
+            </button>.
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto">
+            <button
+              type="button"
+              onClick={() => setShowPrefs((v) => !v)}
+              className="px-3 py-2 rounded-xl border border-white/25 bg-transparent hover:bg-white/10 text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              {showPrefs ? 'Ocultar' : 'Configurar'}
+            </button>
+            <button
+              type="button"
+              onClick={handleEssentialOnly}
+              className="px-3.5 py-2 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer transition-colors"
+            >
+              Solo esenciales
+            </button>
+            <button
+              type="button"
+              onClick={handleAcceptAll}
+              className="px-4 py-2 rounded-xl bg-[#D9381E] hover:bg-[#b82b14] text-white text-xs font-bold border-0 cursor-pointer transition-colors"
+            >
+              Aceptar todas
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={handleAcceptNotice}
-          className="shrink-0 bg-[#D9381E] hover:bg-[#b82b14] text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl border-0 cursor-pointer transition-colors"
-        >
-          Aceptar y continuar
-        </button>
-      </div>
+
+        {showPrefs && (
+          <div className="pt-3 border-t border-white/15 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1">
+              <div className="flex items-center justify-between font-bold text-white">
+                <span>Esenciales</span>
+                <span className="text-[10px] font-mono text-[#34D399] uppercase">Siempre activas</span>
+              </div>
+              <p className="text-[11px] text-gray-300 m-0 leading-snug">
+                Sesión segura, tema visual, idioma y preferencia de cookies. No se pueden desactivar.
+              </p>
+            </div>
+
+            <label className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1 cursor-pointer block">
+              <div className="flex items-center justify-between font-bold text-white">
+                <span>Analítica</span>
+                <input
+                  type="checkbox"
+                  checked={analyticsEnabled}
+                  onChange={(e) => setAnalyticsEnabled(e.target.checked)}
+                  className="accent-[#D9381E] w-4 h-4 cursor-pointer"
+                />
+              </div>
+              <p className="text-[11px] text-gray-300 m-0 leading-snug">
+                Nos ayuda a medir qué secciones son útiles y detectar errores de experiencia.
+              </p>
+            </label>
+
+            <label className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1 cursor-pointer block">
+              <div className="flex items-center justify-between font-bold text-white">
+                <span>Medición publicitaria</span>
+                <input
+                  type="checkbox"
+                  checked={marketingEnabled}
+                  onChange={(e) => setMarketingEnabled(e.target.checked)}
+                  className="accent-[#D9381E] w-4 h-4 cursor-pointer"
+                />
+              </div>
+              <p className="text-[11px] text-gray-300 m-0 leading-snug">
+                Atribución de anuncios (parámetros UTM / Meta Pixel). Desactivado hasta que lo autorices.
+              </p>
+            </label>
+
+            <div className="sm:col-span-3 flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveCustom}
+                className="px-4 py-2 rounded-xl bg-white text-[#12141A] hover:bg-gray-100 text-xs font-bold border-0 cursor-pointer transition-colors"
+              >
+                Guardar mis preferencias
+              </button>
+            </div>
+          </div>
+        )}
+      </aside>
 
       <LegalDocsModal
         isOpen={modalOpen}

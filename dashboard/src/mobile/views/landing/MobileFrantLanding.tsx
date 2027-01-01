@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FrantLogo } from '../../../components/FrantLogo';
-import { LegalDocsModal } from '../../../components/LegalDocsModal';
+import { LegalDocsModal, type LegalDocTab } from '../../../components/LegalDocsModal';
 import { LANDING_ASSETS, FRANT_FAQS } from '../../../components/landing/frantLandingData';
 import { FrantHeroVideoModal } from '../../../components/landing/FrantHeroVideoModal';
 import { FrantHeroVideoPreview } from '../../../components/landing/FrantHeroVideoPreview';
@@ -9,6 +9,7 @@ import { MobileFrantPricing } from './components/MobileFrantPricing';
 import {
   buildWhatsAppSalesUrl,
   captureAttributionParams,
+  openCookiePreferencesModal,
   trackMetaPixelEvent,
   SUPPORT_EMAIL,
   WHATSAPP_SALES_DISPLAY,
@@ -29,7 +30,7 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isLegalOpen, setIsLegalOpen] = useState(false);
-  const [legalTab, setLegalTab] = useState<'terminos' | 'privacidad' | 'ia_transparency'>('terminos');
+  const [legalTab, setLegalTab] = useState<LegalDocTab>('terminos');
   const [isHeroVideoOpen, setIsHeroVideoOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -82,7 +83,7 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
     }
   };
 
-  const handleOpenLegal = (tab: 'terminos' | 'privacidad' | 'ia_transparency') => {
+  const handleOpenLegal = (tab: LegalDocTab) => {
     setLegalTab(tab);
     setIsLegalOpen(true);
   };
@@ -92,6 +93,10 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
       ref={rootRef}
       className="frant-scope frant-mobile-root min-h-screen w-full antialiased"
     >
+      <a href="#m-top" className="skip-to-content">
+        Saltar al contenido principal
+      </a>
+
       {/* 1.1. HEADER MÓVIL FIJO COMPACTO */}
       <header className="m-navbar-sticky px-4 h-14 flex items-center justify-between gap-2 text-white">
         <a href="#m-top" className="flex items-center gap-2 shrink-0 no-underline">
@@ -230,7 +235,7 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
           </div>
 
           <p className="text-xs text-[#D6D2C9] text-center leading-snug m-0">
-            Fácil de aprender en 15 minutos · Sin pagar certificados DIAN aparte · Cancela en 1 clic
+            Fácil de aprender en 15 minutos · Módulo DIAN listo (packs con certificado incl.) · Cancela en 1 clic
           </p>
 
           <div className="pt-3 border-t border-white/20 grid grid-cols-2 gap-2.5 text-xs font-medium text-white">
@@ -238,7 +243,7 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
               <span className="text-[#34D399] font-bold">✓</span> WhatsApp Oficial Meta
             </div>
             <div>
-              <span className="text-[#34D399] font-bold">✓</span> DIAN + Certificado Incl.
+              <span className="text-[#34D399] font-bold">✓</span> DIAN lista (cert. en pack)
             </div>
             <div>
               <span className="text-[#34D399] font-bold">✓</span> Sin multas por vender más
@@ -348,7 +353,7 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
             </div>
             <ul className="space-y-2 text-xs text-[#3F3D38] list-none p-0 m-0">
               <li>
-                ✓ POS, inventario, DIAN (certificado incl.), WhatsApp IA con stock real, empleados y
+                ✓ POS, inventario, módulo DIAN listo (packs anuales desde $189k con cert. incl.), WhatsApp IA con stock real, empleados y
                 domicilios.
               </li>
               <li>
@@ -585,12 +590,13 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
         </div>
       </section>
 
-      <footer className="bg-[#FAF8F3] px-4 py-7 pb-20 text-[11px] text-[#6B6862] space-y-3 border-t border-[#E2DFD7]">
+      <footer className="bg-[#FAF8F3] px-4 py-7 pb-20 text-[11px] text-[#4A4742] space-y-3 border-t border-[#E2DFD7]">
         <div className="font-semibold text-[#161616]">
           Frant ERP — Operado por Diaz Lab Automation · Barranquilla, Atlántico, Colombia
         </div>
         <div>
-          <a href={`mailto:${SUPPORT_EMAIL}`} className="underline decoration-[#E2DFD7] text-[#6B6862]">
+          PQRS Lun–Sáb 8 a.m.–6 p.m. ·{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="underline decoration-[#C8C3B8] text-[#4A4742]">
             {SUPPORT_EMAIL}
           </a>{' '}
           ·{' '}
@@ -599,12 +605,12 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => trackMetaPixelEvent('Lead', { content_name: 'mobile_footer_wa' })}
-            className="text-[#6B6862] underline"
+            className="text-[#4A4742] underline"
           >
             {WHATSAPP_SALES_DISPLAY}
           </a>
         </div>
-        <div className="flex flex-wrap gap-4 font-semibold text-[#161616]">
+        <nav aria-label="Enlaces legales" className="flex flex-wrap gap-x-4 gap-y-2 font-semibold text-[#161616]">
           <a href="/login" onClick={handleLoginNav} className="text-[#D9381E] no-underline">
             Iniciar Sesión
           </a>
@@ -616,7 +622,7 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
             }}
             className="underline text-[#161616]"
           >
-            Política de Privacidad
+            Privacidad
           </a>
           <a
             href="/terms"
@@ -626,8 +632,48 @@ export const MobileFrantLanding: React.FC<MobileFrantLandingProps> = ({
             }}
             className="underline text-[#161616]"
           >
-            Términos y Condiciones
+            Términos
           </a>
+          <a
+            href="/cookies"
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenLegal('cookies');
+            }}
+            className="underline text-[#161616]"
+          >
+            Cookies
+          </a>
+          <a
+            href="/reembolsos"
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenLegal('reembolsos');
+            }}
+            className="underline text-[#161616]"
+          >
+            Reembolsos y Retracto
+          </a>
+          <button
+            type="button"
+            onClick={() => openCookiePreferencesModal()}
+            className="underline text-[#161616] bg-transparent border-0 p-0 text-[11px] font-semibold cursor-pointer"
+          >
+            Preferencias de cookies
+          </button>
+        </nav>
+        <div className="pt-2.5 border-t border-[#E2DFD7] text-[10.5px] text-[#4A4742] space-y-1">
+          <div>© 2027 Diaz Lab Automation · Ley 1581/2012, Ley 1480/2011 y Ley 2300/2023.</div>
+          <div>
+            <a
+              href="https://www.sic.gov.co"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-[#4A4742]"
+            >
+              Superintendencia de Industria y Comercio (SIC) ↗
+            </a>
+          </div>
         </div>
       </footer>
 

@@ -19,7 +19,7 @@ import { isPwaAppContext, isDiazLabHost as checkDiazLabHost } from './mobile/uti
 const isPwaLoginOnlyMode = (): boolean => isPwaAppContext() && !checkDiazLabHost();
 
 function App() {
-  const [view, setView] = useState<'admin' | 'client' | 'login' | 'activate' | 'employee' | 'landing' | 'aprende' | 'menu' | 'catalog' | 'test_whatsapp' | 'marketing' | 'privacy' | 'terms'>(() => {
+  const [view, setView] = useState<'admin' | 'client' | 'login' | 'activate' | 'employee' | 'landing' | 'aprende' | 'menu' | 'catalog' | 'test_whatsapp' | 'marketing' | 'privacy' | 'terms' | 'cookies' | 'reembolsos'>(() => {
     const path = window.location.pathname.toLowerCase();
     const params = new URLSearchParams(window.location.search);
     const urlView = params.get('view');
@@ -39,12 +39,18 @@ function App() {
       return 'menu';
     }
 
-    // Si la ruta es explícitamente /privacy o /terms -> Mostrar Marco Legal público directo
+    // Si la ruta es explícitamente /privacy, /terms, /cookies o /reembolsos -> Mostrar Marco Legal público directo
     if (path === '/privacy' || path === '/privacidad' || urlView === 'privacy') {
       return 'privacy';
     }
     if (path === '/terms' || path === '/terminos' || urlView === 'terms') {
       return 'terms';
+    }
+    if (path === '/cookies' || urlView === 'cookies') {
+      return 'cookies';
+    }
+    if (path === '/reembolsos' || path === '/retracto' || urlView === 'reembolsos') {
+      return 'reembolsos';
     }
 
     // Si la ruta es explícitamente /login -> Mostrar Login directo
@@ -158,7 +164,7 @@ function App() {
         return;
       }
 
-      // 0. Caso explícito de /privacy, /terms, /landpage, /landing o /diazlab
+      // 0. Caso explícito de /privacy, /terms, /cookies, /reembolsos, /landpage, /landing o /diazlab
       if (path === '/privacy' || path === '/privacidad' || urlView === 'privacy') {
         setView('privacy');
         setLoading(false);
@@ -166,6 +172,16 @@ function App() {
       }
       if (path === '/terms' || path === '/terminos' || urlView === 'terms') {
         setView('terms');
+        setLoading(false);
+        return;
+      }
+      if (path === '/cookies' || urlView === 'cookies') {
+        setView('cookies');
+        setLoading(false);
+        return;
+      }
+      if (path === '/reembolsos' || path === '/retracto' || urlView === 'reembolsos') {
+        setView('reembolsos');
         setLoading(false);
         return;
       }
@@ -380,9 +396,13 @@ function App() {
       if (currentPath === '/login') {
         setView('login');
       } else if (currentPath === '/privacy' || currentPath === '/privacidad') {
-        setView('privacy' as any);
+        setView('privacy');
       } else if (currentPath === '/terms' || currentPath === '/terminos') {
-        setView('terms' as any);
+        setView('terms');
+      } else if (currentPath === '/cookies') {
+        setView('cookies');
+      } else if (currentPath === '/reembolsos' || currentPath === '/retracto') {
+        setView('reembolsos');
       } else if (currentPath === '/' && !getStoredToken()) {
         if (isPwaLoginOnlyMode()) {
           setView('login');
@@ -611,7 +631,15 @@ function App() {
     );
   }
 
-  if (view === 'privacy' || view === 'terms') {
+  if (view === 'privacy' || view === 'terms' || view === 'cookies' || view === 'reembolsos') {
+    const mappedLegalTab =
+      view === 'privacy'
+        ? 'privacidad'
+        : view === 'cookies'
+        ? 'cookies'
+        : view === 'reembolsos'
+        ? 'reembolsos'
+        : 'terminos';
     const closeLegalRoute = () => {
       if (isPwaLoginOnlyMode()) {
         window.history.replaceState({}, '', '/login');
@@ -630,7 +658,7 @@ function App() {
           />
           <LegalDocsModal
             isOpen={true}
-            initialTab={view === 'privacy' ? 'privacidad' : 'terminos'}
+            initialTab={mappedLegalTab}
             onClose={closeLegalRoute}
           />
         </>
@@ -652,7 +680,7 @@ function App() {
         />
         <LegalDocsModal
           isOpen={true}
-          initialTab={view === 'privacy' ? 'privacidad' : 'terminos'}
+          initialTab={mappedLegalTab}
           onClose={closeLegalRoute}
         />
       </>

@@ -33,10 +33,14 @@ export function registerPublicSalesAndDiagnosticoRoutes(app: Express) {
       const businessType = String(req.body?.business_type || '').trim().slice(0, 100);
       const employeesRange = String(req.body?.employees_range || '').trim().slice(0, 60);
       const mainPain = String(req.body?.main_pain || '').trim().slice(0, 500);
+      const habeasAccepted = req.body?.habeas_data_accepted === true;
 
       const phone = normalizePhoneForSchedule(rawPhone);
       if (!name || !phone || !businessType || !mainPain) {
         return res.status(400).json({ success: false, error: 'Por favor completa tu nombre, WhatsApp, rubro y problema principal.' });
+      }
+      if (!habeasAccepted) {
+        return res.status(400).json({ success: false, error: 'Debes autorizar el tratamiento de datos (Ley 1581 / Habeas Data) para continuar.' });
       }
 
       await cancelPendingSalesNudge('admin', phone);
